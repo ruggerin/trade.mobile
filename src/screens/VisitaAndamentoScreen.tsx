@@ -1361,6 +1361,7 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
               navigation.navigate('PedidoVenda', {
                 pontoVenda: { id: pontoVenda.id, fantasia: pontoVenda.fantasia },
                 visitaServidorId: visita.servidorId ?? null,
+                visitaLocalId: visita.id,
               })
             }
           >

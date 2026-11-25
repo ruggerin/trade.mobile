@@ -3,6 +3,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { PedidosNaFila } from '../components/PedidosNaFila';
 import { buscarPedidoSemVisitaPermitido } from '../lib/api/parametros';
 import { listarMeusPedidosVenda } from '../lib/api/pedidosVenda';
 import { useRecarregarAoFocar } from '../lib/useRecarregarAoFocar';
@@ -49,11 +50,14 @@ export function PedidosVendaListScreen({ navigation }: Props) {
       {query.isLoading ? (
         <ActivityIndicator style={{ marginTop: espaco.xl }} size="large" color={cores.primaria} />
       ) : query.isError ? (
+        <View style={styles.lista}>
+          <PedidosNaFila onAbrirPedido={(id) => navigation.navigate('PedidoVenda', { pedidoId: id })} />
         <View style={styles.centro}>
           <Text style={styles.textoSecundario}>{mensagemErroPedido(query.error, 'Não foi possível carregar os pedidos.')}</Text>
           <Pressable style={styles.botaoRetry} onPress={() => void query.refetch()}>
             <Text style={styles.botaoRetryTexto}>Tentar novamente</Text>
           </Pressable>
+        </View>
         </View>
       ) : (
         <FlatList
@@ -61,6 +65,7 @@ export function PedidosVendaListScreen({ navigation }: Props) {
           keyExtractor={(p) => p.id}
           contentContainerStyle={styles.lista}
           refreshControl={<RefreshControl refreshing={atualizando} onRefresh={puxarParaAtualizar} />}
+          ListHeaderComponent={<PedidosNaFila onAbrirPedido={(id) => navigation.navigate('PedidoVenda', { pedidoId: id })} />}
           ListEmptyComponent={
             <View style={styles.centro}>
               <MaterialCommunityIcons name="cart-outline" size={40} color={cores.textoTerciario} />

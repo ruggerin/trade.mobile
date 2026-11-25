@@ -90,6 +90,16 @@ export async function buscarPedidoSemVisitaPermitido(): Promise<boolean> {
   return VALORES_VERDADEIROS.includes(parametro.valor.toLowerCase());
 }
 
+// Pedido de venda sem internet (PEDIDO_VENDA_OFFLINE, docs/120): o app guarda o pedido no aparelho
+// e a fila de envio manda quando a rede volta. Ausente/inativo = pedido só com internet. Vem do cache
+// local sem sinal, como os demais.
+export async function buscarPedidoVendaOffline(): Promise<boolean> {
+  const parametros = await buscarParametros();
+  const parametro = parametros.find((p) => p.chave === 'PEDIDO_VENDA_OFFLINE');
+  if (!parametro || !parametro.ativo) return false;
+  return VALORES_VERDADEIROS.includes(parametro.valor.toLowerCase());
+}
+
 // Se o pedido aprovado vai pra fila do ERP (App\Support\PedidoVendaIntegracaoErp, docs/118). Com
 // ela ligada, produto sem código do ERP não entra no pedido — o app bloqueia na busca, como faz com
 // produto sem preço; o backend recusa no envio de qualquer jeito.

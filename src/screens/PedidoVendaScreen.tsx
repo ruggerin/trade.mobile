@@ -1,11 +1,12 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
+  Share,
   Modal,
   Pressable,
   ScrollView,
@@ -20,15 +21,28 @@ import {
   acaoPedidoVenda,
   atualizarPedidoVenda,
   buscarPedidoVenda,
+  buscarUltimaCompra,
   criarPedidoVenda,
   type PedidoVendaDetailResponse,
+  type UltimaCompra,
 } from '../lib/api/pedidosVenda';
-import { buscarPedidoIntegracaoErp, buscarPedidoSemVisitaPermitido } from '../lib/api/parametros';
+import { buscarPedidoIntegracaoErp, buscarPedidoSemVisitaPermitido, buscarPedidoVendaOffline } from '../lib/api/parametros';
 import { listarPontosVenda } from '../lib/api/pontosVenda';
-import { listarProdutosCatalogo } from '../lib/api/produtosAuditoria';
+import { buscarCondicoesPagamento, type CondicoesPagamento } from '../lib/api/condicoesPagamento';
+import { buscarProdutosParaPedido } from '../lib/api/produtosAuditoria';
+import { avisoDoItem, avisoDoPagamento, cobrancasDoPlano, embalagemInicial, emUnidades } from '../lib/condicoesVenda';
+import { useAuth } from '../lib/auth/AuthContext';
+import { ehErroDeRede } from '../lib/db/database';
+import { criarPedidoLocal } from '../lib/db/filaPedidosVenda';
+import { processarFilaEnvio } from '../lib/filaEnvio';
+import { estaOnline } from '../lib/network';
+import { gerarUuidLocal } from '../lib/uuid';
 import {
   formatarMoeda,
+  haQuantoTempo,
+  itensParaRepetir,
   mensagemErroPedido,
+  textoDoPedidoParaCliente,
   numeroDigitado,
   paraCampo,
   precoMinimo,
@@ -37,7 +51,7 @@ import {
 } from '../lib/pedidoVenda';
 import { mascararMoeda, numeroParaMoeda } from '../lib/mascaraMoeda';
 import { useDebounce } from '../lib/useDebounce';
-import type { PedidoVenda, ProdutoCatalogo } from '../types/api';
+import type { EmbalagemProduto, PedidoVenda, ProdutoCatalogo } from '../types/api';
 import { cores, espaco, raio, sombraCard, sombraFlutuante, tipografia } from '../theme';
 
 // Registrada em PedidosStack (aba "Pedidos") e também em PontosVendaStack/AgendaStack, pra abrir
@@ -48,6 +62,8 @@ export type PedidoVendaParams = {
   // Pedido novo a partir da visita já nasce com a loja (e a visita, se já sincronizou).
   pontoVenda?: { id: string; fantasia: string };
   visitaServidorId?: string | null;
+  // Visita deste aparelho: com o check-in ainda sem sinal, o pedido na fila espera ele subir.
+  visitaLocalId?: string | null;
 };
 type Props = NativeStackScreenProps<{ PedidoVenda: PedidoVendaParams | undefined }, 'PedidoVenda'>;
 
@@ -57,8 +73,22 @@ interface LinhaItem {
   codigo: string | null;
   precoTabela: number;
   descontoMaximoPct: number | null;
+  // Na embalagem escolhida ("2" caixas); a API recebe em unidade (docs/120).
   quantidade: string;
   preco: string;
+  embalagens: EmbalagemProduto[];
+  embalagem: string | null;
+  fator: number;
+  multiplo: number | null;
+  aceitaFracao: boolean | null;
+  estoque: number | null;
+}
+
+// Sem dado comercial (pedido aberto do servidor, última compra): unidade, sem regra.
+const SEM_DADOS_DE_VENDA = { embalagens: [], embalagem: null, fator: 1, multiplo: null, aceitaFracao: null, estoque: null };
+
+function unidadesDaLinha(l: LinhaItem): number {
+  return emUnidades(numeroDigitado(l.quantidade), l.fator);
 }
 
 function linhasDoPedido(pedido: PedidoVenda): LinhaItem[] {
@@ -69,7 +99,10 @@ function linhasDoPedido(pedido: PedidoVenda): LinhaItem[] {
     // Snapshot do pedido — o servidor revalida contra o catálogo atual no envio.
     precoTabela: i.preco_tabela,
     descontoMaximoPct: i.desconto_maximo_pct,
-    quantidade: paraCampo(i.quantidade),
+    ...SEM_DADOS_DE_VENDA,
+    embalagem: i.codigo_barras_embalagem ?? null,
+    fator: i.fator_embalagem && i.fator_embalagem > 0 ? i.fator_embalagem : 1,
+    quantidade: paraCampo(i.fator_embalagem && i.fator_embalagem > 0 ? i.quantidade / i.fator_embalagem : i.quantidade),
     preco: numeroParaMoeda(i.preco),
   }));
 }
@@ -91,6 +124,19 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   const [escolhendoProduto, setEscolhendoProduto] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const { usuario } = useAuth();
+  // Pedido novo nasce com um uuid do aparelho (docs/120): se a rede cair no meio, a fila reenvia
+  // o mesmo pedido e o servidor devolve o que já existe, sem duplicar.
+  const uuidAparelho = useRef(params.pedidoId ? null : gerarUuidLocal()).current;
+  const offlineQuery = useQuery({ queryKey: ['pedido-venda-offline'], queryFn: buscarPedidoVendaOffline });
+  // Plano e cobrança (docs/120): null = padrão do cliente (o servidor preenche).
+  const [planoId, setPlanoId] = useState<string | null>(null);
+  const [cobrancaId, setCobrancaId] = useState<string | null>(null);
+  const condicoesQuery = useQuery({ queryKey: ['condicoes-pagamento'], queryFn: buscarCondicoesPagamento, retry: false });
+  const condicoes = condicoesQuery.data;
+  // Crédito do cliente vem na carteira (cache offline).
+  const carteiraQuery = useQuery({ queryKey: ['pontos-venda', 'carteira'], queryFn: () => listarPontosVenda() });
+  const podeEnfileirar = (offlineQuery.data ?? false) && uuidAparelho !== null && !!usuario;
 
   const query = useQuery({
     queryKey: ['pedidos-venda', pedidoId],
@@ -109,6 +155,13 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   const integracaoErpQuery = useQuery({ queryKey: ['pedido-integracao-erp'], queryFn: buscarPedidoIntegracaoErp });
   const exigeCodigoErp = integracaoErpQuery.data ?? false;
   const permissoes = query.data?.permissoes;
+  // Pedido novo: oferece repetir a última compra do cliente (docs/120). Só online; sem rede some.
+  const ultimaCompraQuery = useQuery({
+    queryKey: ['ultima-compra', pontoVenda?.id],
+    queryFn: () => buscarUltimaCompra(pontoVenda!.id),
+    enabled: !pedidoId && !!pontoVenda,
+    retry: false,
+  });
   const editavel = !pedidoId || !!permissoes?.editar;
 
   // Carrega o estado do servidor na grade — só quando não há edição local pendente (senão um
@@ -117,6 +170,8 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
     if (pedido && !alterado) {
       setLinhas(linhasDoPedido(pedido));
       setObservacao(pedido.observacao ?? '');
+      setPlanoId(pedido.plano_pagamento?.id ?? null);
+      setCobrancaId(pedido.cobranca?.id ?? null);
       if (pedido.ponto_venda) setPontoVenda({ id: pedido.ponto_venda.id, fantasia: pedido.ponto_venda.fantasia });
     }
   }, [pedido, alterado]);
@@ -130,7 +185,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
     let abaixo = 0;
     let invalidos = 0;
     for (const l of linhas) {
-      const q = numeroDigitado(l.quantidade);
+      const q = unidadesDaLinha(l);
       const p = numeroDigitado(l.preco);
       if (!(q > 0) || !(p > 0)) {
         invalidos++;
@@ -162,6 +217,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
       );
       return;
     }
+    const embalagem = embalagemInicial(produto.embalagens);
     mudar((atual) => [
       ...atual,
       {
@@ -172,6 +228,12 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
         descontoMaximoPct: produto.desconto_maximo_pct ?? null,
         quantidade: '1',
         preco: numeroParaMoeda(produto.preco_tabela!),
+        embalagens: produto.embalagens ?? [],
+        embalagem: embalagem?.codigo_barras ?? null,
+        fator: embalagem && embalagem.fator > 0 ? embalagem.fator : 1,
+        multiplo: produto.multiplo_venda ?? null,
+        aceitaFracao: produto.aceita_fracao ?? null,
+        estoque: produto.estoque_disponivel ?? null,
       },
     ]);
   }
@@ -192,21 +254,26 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   async function salvar(): Promise<string> {
     const itens = linhas.map((l) => ({
       produto_uuid: l.produtoId,
-      quantidade: numeroDigitado(l.quantidade),
+      quantidade: unidadesDaLinha(l),
       preco: numeroDigitado(l.preco),
+      ...(l.embalagem ? { codigo_barras_embalagem: l.embalagem } : {}),
     }));
+    // Escolhido pelo vendedor; null = o padrão do cliente (o servidor preenche, também na edição).
+    const pagamento = { plano_pagamento_uuid: planoId, cobranca_uuid: cobrancaId };
     if (!pedidoId) {
       const data = await criarPedidoVenda({
         ponto_venda_uuid: pontoVenda!.id,
         visita_uuid: params.visitaServidorId ?? null,
         observacao: observacao.trim() || null,
         itens,
+        ...pagamento,
+        ...(uuidAparelho ? { uuid_aparelho: uuidAparelho } : {}),
       });
       aplicar(data);
       return data.pedido_venda.id;
     }
     if (alterado) {
-      aplicar(await atualizarPedidoVenda(pedidoId, { observacao: observacao.trim() || null, itens }));
+      aplicar(await atualizarPedidoVenda(pedidoId, { observacao: observacao.trim() || null, itens, ...pagamento }));
     }
     return pedidoId;
   }
@@ -247,12 +314,58 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
     }, 'Não foi possível salvar o pedido.');
   }
 
+  // Sem internet (PEDIDO_VENDA_OFFLINE): grava no aparelho e a fila de envio manda depois.
+  async function enfileirar() {
+    await criarPedidoLocal({
+      id: uuidAparelho!,
+      usuarioId: usuario!.id,
+      criadoEm: new Date().toISOString(),
+      pontoVenda: pontoVenda!,
+      visitaServidorId: params.visitaServidorId ?? null,
+      visitaLocalId: params.visitaLocalId ?? null,
+      observacao: observacao.trim() || null,
+      itens: linhas.map((l) => ({
+        produto_uuid: l.produtoId,
+        descricao: l.descricao,
+        quantidade: unidadesDaLinha(l),
+        preco: numeroDigitado(l.preco),
+        codigo_barras_embalagem: l.embalagem,
+      })),
+      total: calculo.total,
+      planoPagamentoId: planoId,
+      cobrancaId,
+    });
+    void queryClient.invalidateQueries({ queryKey: ['pedidos-venda-fila'] });
+    void processarFilaEnvio(usuario!.id).catch(() => {});
+    Alert.alert('Pedido na fila', 'Sem internet agora. O pedido fica salvo no aparelho e é enviado sozinho quando a rede voltar.');
+    navigation.goBack();
+  }
+
   function enviar() {
     if (!validar()) return;
     const confirmar = () =>
       void executar(async () => {
-        const id = await salvar();
-        const data = await acaoPedidoVenda(id, 'enviar');
+        // Já sabe que está sem rede: nem tenta. Só quando o servidor ainda não tem edição desta tela
+        // por gravar (senão a fila mandaria a versão antiga).
+        if (podeEnfileirar && (!pedidoId || !alterado) && !(await estaOnline())) {
+          await enfileirar();
+          return;
+        }
+        let id: string;
+        try {
+          id = await salvar();
+        } catch (err) {
+          if (podeEnfileirar && !pedidoId && ehErroDeRede(err)) return enfileirar();
+          throw err;
+        }
+        let data: PedidoVendaDetailResponse;
+        try {
+          data = await acaoPedidoVenda(id, 'enviar');
+        } catch (err) {
+          // O servidor já tem o pedido como está na tela: a fila repete o "enviar" pelo mesmo uuid.
+          if (podeEnfileirar && ehErroDeRede(err)) return enfileirar();
+          throw err;
+        }
         aplicar(data);
         Alert.alert(
           data.pedido_venda.status === 'PENDENTE_AUTORIZACAO' ? 'Autorização solicitada' : 'Pedido enviado',
@@ -364,6 +477,32 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
           </View>
         </View>
 
+        <PagamentoDoPedido
+          condicoes={condicoes}
+          editavel={editavel}
+          planoId={planoId}
+          cobrancaId={cobrancaId}
+          onPlano={(id) => {
+            setPlanoId(id);
+            // A cobrança escolhida que não aceita o plano novo volta para o padrão.
+            if (id && cobrancaId && condicoes && !cobrancasDoPlano(condicoes.cobrancas, id).some((c) => c.id === cobrancaId)) {
+              setCobrancaId(null);
+            }
+            setAlterado(true);
+          }}
+          onCobranca={(id) => {
+            setCobrancaId(id);
+            setAlterado(true);
+          }}
+          aviso={avisoDoPagamento(
+            calculo.total,
+            condicoes?.planos_pagamento.find((p) => p.id === planoId) ?? null,
+            condicoes?.cobrancas.find((c) => c.id === cobrancaId) ?? null,
+            carteiraQuery.data?.pontos_venda.find((p) => p.id === pontoVenda.id)?.credito?.disponivel,
+          )}
+          credito={carteiraQuery.data?.pontos_venda.find((p) => p.id === pontoVenda.id)?.credito ?? null}
+        />
+
         {pedido?.erp?.situacao === 'ERRO' && (
           <Aviso icone="alert-circle-outline" cor={cores.erroTexto} fundo={cores.erroFundo}>
             {`O ERP recusou o pedido${pedido.erp.mensagem ? `: ${pedido.erp.mensagem}` : '.'} Corrija e envie de novo, ou fale com o escritório.`}
@@ -409,6 +548,26 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
         )}
 
         <Text style={styles.secaoLabel}>Itens</Text>
+        {editavel && linhas.length === 0 && ultimaCompraQuery.data && (
+          <RepetirUltimaCompra
+            ultima={ultimaCompraQuery.data}
+            exigeCodigoErp={exigeCodigoErp}
+            onRepetir={(itens) =>
+              mudar(() =>
+                itens.map((i) => ({
+                  produtoId: i.produto.id,
+                  descricao: i.produto.descricao,
+                  codigo: i.produto.codigo_externo ?? i.produto.codigo_barras ?? null,
+                  precoTabela: i.produto.preco_tabela,
+                  descontoMaximoPct: i.produto.desconto_maximo_pct,
+                  quantidade: paraCampo(i.quantidade),
+                  preco: numeroParaMoeda(i.produto.preco_tabela),
+                  ...SEM_DADOS_DE_VENDA,
+                })),
+              )
+            }
+          />
+        )}
         {linhas.length === 0 && <Text style={styles.textoSecundario}>Nenhum produto ainda.</Text>}
         {linhas.map((l, idx) => (
           <LinhaItemCard
@@ -416,6 +575,9 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
             linha={l}
             editavel={editavel}
             onMudar={(campo, valor) => mudar((atual) => atual.map((x, i) => (i === idx ? { ...x, [campo]: valor } : x)))}
+            onEmbalagem={(e) =>
+              mudar((atual) => atual.map((x, i) => (i === idx ? { ...x, embalagem: e.codigo_barras, fator: e.fator > 0 ? e.fator : 1 } : x)))
+            }
             onRemover={() => mudar((atual) => atual.filter((_, i) => i !== idx))}
           />
         ))}
@@ -456,6 +618,19 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
               </View>
             ))}
           </>
+        )}
+
+        {/* Cópia para o cliente (docs/120): depois de enviado, pelo compartilhar do celular. */}
+        {pedido && pedido.status !== 'RASCUNHO' && pedido.status !== 'CANCELADO' && (
+          <Pressable
+            style={styles.linkCompartilhar}
+            onPress={() =>
+              void Share.share({ message: textoDoPedidoParaCliente(pedido, usuario?.empresa?.nome_fantasia) }).catch(() => {})
+            }
+          >
+            <MaterialCommunityIcons name="share-variant-outline" size={18} color={cores.primaria} />
+            <Text style={styles.linkCompartilharTexto}>Enviar cópia ao cliente</Text>
+          </Pressable>
         )}
 
         {pedidoId && permissoes?.cancelar && (
@@ -518,18 +693,23 @@ function LinhaItemCard({
   linha,
   editavel,
   onMudar,
+  onEmbalagem,
   onRemover,
 }: {
   linha: LinhaItem;
   editavel: boolean;
   onMudar: (campo: 'quantidade' | 'preco', valor: string) => void;
+  onEmbalagem: (embalagem: EmbalagemProduto) => void;
   onRemover: () => void;
 }) {
   const minimo = precoMinimo(linha.precoTabela, linha.descontoMaximoPct);
   const preco = numeroDigitado(linha.preco);
-  const quantidade = numeroDigitado(linha.quantidade);
+  const quantidade = unidadesDaLinha(linha);
   const abaixo = preco > 0 && preco < minimo;
   const subtotal = quantidade > 0 && preco > 0 ? quantidade * preco : null;
+  const aviso = avisoDoItem(quantidade, linha);
+  const escolhida = linha.embalagens.find((e) => e.codigo_barras === linha.embalagem);
+  const rotuloEmbalagem = escolhida?.unidade ?? (linha.fator > 1 ? `× ${paraCampo(linha.fator)}` : null);
 
   return (
     <View style={[styles.itemCard, abaixo && styles.itemCardAbaixo]}>
@@ -538,6 +718,7 @@ function LinhaItemCard({
           <Text style={styles.itemDescricao}>{linha.descricao}</Text>
           <Text style={styles.textoSecundario}>
             Tabela {formatarMoeda(linha.precoTabela)} · mínimo {formatarMoeda(minimo)}
+            {linha.estoque !== null ? ` · estoque ${paraCampo(Math.max(0, linha.estoque))} un` : ''}
           </Text>
         </View>
         {editavel && (
@@ -546,9 +727,24 @@ function LinhaItemCard({
           </Pressable>
         )}
       </View>
+      {editavel && linha.embalagens.length > 1 && (
+        <View style={styles.embalagens}>
+          {linha.embalagens.map((e) => {
+            const marcada = e.codigo_barras === linha.embalagem;
+            return (
+              <Pressable key={e.codigo_barras} style={[styles.embalagem, marcada && styles.embalagemMarcada]} onPress={() => onEmbalagem(e)}>
+                <Text style={[styles.embalagemTexto, marcada && styles.embalagemTextoMarcada]}>
+                  {e.unidade ?? e.descricao ?? e.codigo_barras}
+                  {e.fator > 1 ? ` · ${paraCampo(e.fator)}` : ''}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
       <View style={styles.itemCampos}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.campoLabel}>Qtd.</Text>
+          <Text style={styles.campoLabel}>Qtd.{rotuloEmbalagem ? ` (${rotuloEmbalagem})` : ''}</Text>
           {editavel ? (
             <TextInput
               style={styles.input}
@@ -583,11 +779,123 @@ function LinhaItemCard({
           <Text style={styles.itemSubtotal}>{formatarMoeda(subtotal)}</Text>
         </View>
       </View>
+      {linha.fator > 1 && quantidade > 0 && (
+        <Text style={styles.textoSecundario}>= {paraCampo(quantidade)} unidades</Text>
+      )}
+      {aviso && (
+        <View style={styles.itemAviso}>
+          <MaterialCommunityIcons name="alert-outline" size={14} color={cores.acentoTexto} />
+          <Text style={styles.itemAvisoTexto}>{aviso}</Text>
+        </View>
+      )}
       {abaixo && (
         <View style={styles.itemAviso}>
           <MaterialCommunityIcons name="alert-outline" size={14} color={cores.acentoTexto} />
           <Text style={styles.itemAvisoTexto}>Abaixo do mínimo — vai precisar de autorização</Text>
         </View>
+      )}
+    </View>
+  );
+}
+
+// Plano e cobrança do pedido (docs/120). Só aparece quando a empresa tem planos ou cobranças.
+function PagamentoDoPedido({
+  condicoes,
+  editavel,
+  planoId,
+  cobrancaId,
+  onPlano,
+  onCobranca,
+  aviso,
+  credito,
+}: {
+  condicoes: CondicoesPagamento | undefined;
+  editavel: boolean;
+  planoId: string | null;
+  cobrancaId: string | null;
+  onPlano: (id: string | null) => void;
+  onCobranca: (id: string | null) => void;
+  aviso: string | null;
+  credito: { disponivel: number | null; titulos_vencidos: number | null } | null;
+}) {
+  const planos = condicoes?.planos_pagamento ?? [];
+  const cobrancas = cobrancasDoPlano(condicoes?.cobrancas ?? [], planoId);
+  if (planos.length === 0 && cobrancas.length === 0 && !credito) return null;
+
+  const Escolha = ({ id, rotulo, marcado, onPress }: { id: string; rotulo: string; marcado: boolean; onPress: () => void }) => (
+    <Pressable key={id} style={[styles.embalagem, marcado && styles.embalagemMarcada]} onPress={onPress} disabled={!editavel}>
+      <Text style={[styles.embalagemTexto, marcado && styles.embalagemTextoMarcada]}>{rotulo}</Text>
+    </Pressable>
+  );
+
+  return (
+    <View style={{ gap: espaco.sm }}>
+      {planos.length > 0 && (
+        <>
+          <Text style={styles.secaoLabel}>Plano de pagamento</Text>
+          <View style={styles.embalagens}>
+            <Escolha id="padrao" rotulo="Padrão do cliente" marcado={planoId === null} onPress={() => onPlano(null)} />
+            {planos.map((p) => (
+              <Escolha key={p.id} id={p.id} rotulo={p.descricao} marcado={p.id === planoId} onPress={() => onPlano(p.id)} />
+            ))}
+          </View>
+        </>
+      )}
+      {cobrancas.length > 0 && (
+        <>
+          <Text style={styles.secaoLabel}>Cobrança</Text>
+          <View style={styles.embalagens}>
+            <Escolha id="padrao" rotulo="Padrão do cliente" marcado={cobrancaId === null} onPress={() => onCobranca(null)} />
+            {cobrancas.map((c) => (
+              <Escolha key={c.id} id={c.id} rotulo={c.descricao} marcado={c.id === cobrancaId} onPress={() => onCobranca(c.id)} />
+            ))}
+          </View>
+        </>
+      )}
+      {credito && credito.disponivel !== null && (
+        <Text style={styles.textoSecundario}>
+          Crédito disponível {formatarMoeda(credito.disponivel)}
+          {credito.titulos_vencidos ? ` · vencido ${formatarMoeda(credito.titulos_vencidos)}` : ''}
+        </Text>
+      )}
+      {aviso && (
+        <Aviso icone="alert-outline" cor={cores.acentoTexto} fundo={cores.acentoClaro}>
+          {aviso}
+        </Aviso>
+      )}
+    </View>
+  );
+}
+
+function RepetirUltimaCompra({
+  ultima,
+  exigeCodigoErp,
+  onRepetir,
+}: {
+  ultima: UltimaCompra;
+  exigeCodigoErp: boolean;
+  onRepetir: (itens: UltimaCompra['itens']) => void;
+}) {
+  const itens = itensParaRepetir(ultima, exigeCodigoErp);
+  const fora = ultima.itens_fora + (ultima.itens.length - itens.length);
+  const [ano, mes, dia] = ultima.data.split('-');
+  return (
+    <View style={styles.ultimaCompra}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={styles.ultimaCompraTitulo}>
+          Última compra · {dia}/{mes}/{ano}
+          {ultima.numero_pedido ? ` · nº ${ultima.numero_pedido}` : ''}
+        </Text>
+        <Text style={styles.textoSecundario}>
+          {itens.length} {itens.length === 1 ? 'item' : 'itens'} com o preço de hoje
+          {fora > 0 ? ` · ${fora} fora de venda` : ''}
+        </Text>
+      </View>
+      {itens.length > 0 && (
+        <Pressable style={styles.ultimaCompraBotao} onPress={() => onRepetir(itens)}>
+          <MaterialCommunityIcons name="repeat" size={18} color={cores.onPrimaria} />
+          <Text style={styles.ultimaCompraBotaoTexto}>Repetir</Text>
+        </Pressable>
       )}
     </View>
   );
@@ -662,7 +970,7 @@ function EscolherProdutoModal({
   const buscaDebounced = useDebounce(busca, 300);
   const query = useQuery({
     queryKey: ['produtos-catalogo', 'pedido-venda', buscaDebounced],
-    queryFn: () => listarProdutosCatalogo({ busca: buscaDebounced }),
+    queryFn: () => buscarProdutosParaPedido(buscaDebounced),
     enabled: visivel,
   });
 
@@ -692,6 +1000,13 @@ function EscolherProdutoModal({
             keyboardShouldPersistTaps="handled"
           >
             {query.isError && <Text style={styles.textoSecundario}>{mensagemErroPedido(query.error, 'Erro ao buscar.')}</Text>}
+            {query.data?.doCache && (
+              <Text style={styles.textoSecundario}>
+                Sem internet: catálogo salvo no aparelho
+                {query.data.atualizadoEm ? `, atualizado ${haQuantoTempo(query.data.atualizadoEm)}` : ''}. O preço é
+                conferido de novo no envio.
+              </Text>
+            )}
             {(query.data?.produtos ?? []).map((p) => {
               const semPreco = p.preco_tabela === null || p.preco_tabela === undefined;
               const semCodigo = exigeCodigoErp && !p.codigo_externo;
@@ -777,9 +1092,42 @@ const styles = StyleSheet.create({
     paddingVertical: espaco.md,
   },
   botaoAdicionarTexto: { ...tipografia.botao, color: cores.primaria },
+  embalagens: { flexDirection: 'row', flexWrap: 'wrap', gap: espaco.xs },
+  embalagem: {
+    borderRadius: raio.pill,
+    borderWidth: 1,
+    borderColor: cores.borda,
+    backgroundColor: cores.fundoCard,
+    paddingHorizontal: espaco.md,
+    paddingVertical: 6,
+  },
+  embalagemMarcada: { backgroundColor: cores.primaria, borderColor: cores.primaria },
+  embalagemTexto: { ...tipografia.legenda, color: cores.textoSecundario },
+  embalagemTextoMarcada: { color: cores.onPrimaria },
+  ultimaCompra: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: espaco.md,
+    backgroundColor: cores.primariaClara,
+    borderRadius: raio.md,
+    padding: espaco.md,
+  },
+  ultimaCompraTitulo: { ...tipografia.destaque, color: cores.primariaEscura },
+  ultimaCompraBotao: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: espaco.xs,
+    backgroundColor: cores.primaria,
+    borderRadius: raio.pill,
+    paddingHorizontal: espaco.md,
+    paddingVertical: espaco.sm,
+  },
+  ultimaCompraBotaoTexto: { ...tipografia.botao, color: cores.onPrimaria },
   historicoItem: { borderLeftWidth: 2, borderLeftColor: cores.borda, paddingLeft: espaco.md, paddingVertical: 4 },
   historicoMotivo: { ...tipografia.corpoSecundario, color: cores.texto, marginTop: 2 },
   linkPerigo: { alignSelf: 'center', padding: espaco.md, marginTop: espaco.md },
+  linkCompartilhar: { flexDirection: 'row', alignItems: 'center', gap: espaco.xs, alignSelf: 'center', padding: espaco.md, marginTop: espaco.md },
+  linkCompartilharTexto: { ...tipografia.botao, color: cores.primaria },
   linkPerigoTexto: { ...tipografia.botao, color: cores.erroTexto },
   rodape: {
     backgroundColor: cores.fundoCard,

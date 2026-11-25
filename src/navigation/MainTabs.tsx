@@ -11,9 +11,10 @@ import { FaixaModoOffline } from '../components/FaixaModoOffline';
 import { OfertaBiometriaModal } from '../components/OfertaBiometriaModal';
 import { PermissaoRastreamentoModal } from '../components/PermissaoRastreamentoModal';
 import { AvisoRastreamento, BloqueioRastreamento } from '../components/RastreamentoExigencia';
+import { atualizarCatalogoVendaSeNecessario } from '../lib/api/produtosAuditoria';
 import { buscarPontuacaoHoje } from '../lib/api/xp';
 import { useAuth } from '../lib/auth/AuthContext';
-import { podeTirarPedido } from '../lib/pedidoVenda';
+import { modoVendas, podeTirarPedido } from '../lib/pedidoVenda';
 import { listarVisitasLocaisPendentesOuRejeitadas } from '../lib/db/filaVisitas';
 import { desligarRetentativaAutomatica, ligarRetentativaAutomatica, processarFilaEnvio } from '../lib/filaEnvio';
 import { aoReconectar } from '../lib/network';
@@ -30,11 +31,13 @@ import { HistoricoStack, type HistoricoStackParamList } from './HistoricoStack';
 import { PlanogramasStack } from './PlanogramasStack';
 import { PedidosStack } from './PedidosStack';
 import { PontosVendaStack } from './PontosVendaStack';
+import { VendasStack } from './VendasStack';
 
 type IconeMdi = keyof typeof MaterialCommunityIcons.glyphMap;
 
 const ICONES_TAB: Record<keyof MainTabsParamList, IconeMdi> = {
   Agenda: 'calendar-check-outline',
+  Carteira: 'account-group-outline',
   PontosVenda: 'storefront-outline',
   Pedidos: 'cart-outline',
   Planogramas: 'view-grid-outline',
@@ -52,6 +55,9 @@ export type MainTabsParamList = {
   // Aninhado: o Perfil abre "Minha pontuação" dentro desta aba (régua de XP, docs/88 §12).
   Agenda: NavigatorScreenParams<AgendaStackParamList> | undefined;
   PontosVenda: undefined;
+  // Modo vendas (docs/120, lib/pedidoVenda.ts modoVendas): carteira de clientes no lugar de Agenda
+  // e Lojas, numa empresa só de vendas.
+  Carteira: undefined;
   // Só existe no "modo Vendedor" (perfil com pedidos_venda.criar), ver docs/38-PEDIDO-VENDEDOR.md §4.
   Pedidos: undefined;
   Planogramas: undefined;
@@ -103,10 +109,17 @@ export function MainTabs() {
   // vêm do servidor e ficavam mostrando "Em andamento" até o app ser reaberto.
   const queryClient = useQueryClient();
   useAoServidorMudarPelaFila(() => {
-    for (const chave of ['ordens-servico-agenda', 'ordens-servico', 'visitas', 'historico-loja', 'pedidos-loja', 'comentarios-nao-lidos']) {
+    for (const chave of ['ordens-servico-agenda', 'ordens-servico', 'visitas', 'historico-loja', 'pedidos-loja', 'comentarios-nao-lidos', 'pedidos-venda-hoje', 'nao-vendas']) {
       void queryClient.invalidateQueries({ queryKey: [chave] });
     }
   });
+
+  // Catálogo de venda no aparelho (docs/120) — o pedido sem internet busca produto e preço nele.
+  // Só para quem tira pedido; baixa de novo quando passa da validade, nunca trava a tela.
+  const tiraPedido = podeTirarPedido(usuario);
+  useEffect(() => {
+    if (tiraPedido) void atualizarCatalogoVendaSeNecessario();
+  }, [tiraPedido, usuario?.id]);
 
   // Sincronização automática silenciosa de LEITURA (Fase 1, docs/07-ORDEM-DE-SERVICO.md) — ao
   // entrar nas tabs (sessão válida) e sempre que o app volta de background, compara a última
@@ -177,6 +190,7 @@ export function MainTabs() {
   // Selo da aba Pontos: quanto ele já fez hoje (mesma query da tela, sem buscar duas vezes).
   const xpHojeQuery = useQuery({ queryKey: ['xp', 'hoje'], queryFn: buscarPontuacaoHoje, enabled: xpVisivel(usuario) });
   const xpHoje = xpHojeQuery.data?.total ?? 0;
+  const vendas = modoVendas(usuario);
 
   return (
     <View style={styles.raiz}>
@@ -224,23 +238,38 @@ export function MainTabs() {
         headerTitleStyle: styles.headerTitulo,
       })}
     >
-      <Tab.Screen name="Agenda" component={AgendaStack} options={{ title: 'Agenda', headerShown: false }} />
-      <Tab.Screen
-        name="PontosVenda"
-        component={PontosVendaStack}
-        options={{ title: 'Lojas', headerShown: false }}
-      />
+      {vendas ? (
+        <Tab.Screen name="Carteira" component={VendasStack} options={{ title: 'Carteira', headerShown: false }} />
+      ) : (
+        <>
+          <Tab.Screen name="Agenda" component={AgendaStack} options={{ title: 'Agenda', headerShown: false }} />
+          <Tab.Screen
+            name="PontosVenda"
+            component={PontosVendaStack}
+            options={{ title: 'Lojas', headerShown: false }}
+          />
+        </>
+      )}
       {/* "Modo Vendedor" (docs/38-PEDIDO-VENDEDOR.md §4) — sem UserType novo, só a permissão
           pedidos_venda.criar no perfil do promotor. */}
       {podeTirarPedido(usuario) && (
         <Tab.Screen name="Pedidos" component={PedidosStack} options={{ title: 'Pedidos', headerShown: false }} />
       )}
+      {/* Planograma é do trade — some no modo vendas. */}
+      {!vendas && (
+        <Tab.Screen
+          name="Planogramas"
+          component={PlanogramasStack}
+          options={{ title: 'Planogramas', headerShown: false }}
+        />
+      )}
+      {/* No modo vendas o Histórico sai da barra, mas a rota fica: o sino e o toque no push abrem
+          notificações e o detalhe do pedido por ela. */}
       <Tab.Screen
-        name="Planogramas"
-        component={PlanogramasStack}
-        options={{ title: 'Planogramas', headerShown: false }}
+        name="Historico"
+        component={HistoricoStack}
+        options={{ title: 'Histórico', headerShown: false, tabBarItemStyle: vendas ? { display: 'none' } : undefined }}
       />
-      <Tab.Screen name="Historico" component={HistoricoStack} options={{ title: 'Histórico', headerShown: false }} />
       {/* Aba própria da pontuação (régua de XP, docs/88), só com a empresa mostrando ao promotor.
           O selo diz quanto ele já fez hoje. */}
       {xpVisivel(usuario) && (

@@ -305,6 +305,34 @@ async function abrirEMigrar(): Promise<SQLite.SQLiteDatabase> {
       ocorrido_em TEXT NOT NULL
     );
 
+    -- Pedido de venda fechado sem internet (docs/120). id = uuid_aparelho: reenviar devolve o mesmo
+    -- pedido no servidor, sem duplicar. Sai da fila quando o servidor aceita; ERRO = recusa de regra.
+    CREATE TABLE IF NOT EXISTS fila_pedidos_venda (
+      id TEXT PRIMARY KEY NOT NULL,
+      usuario_id TEXT NOT NULL,
+      dados_json TEXT NOT NULL,
+      status TEXT NOT NULL,
+      erro TEXT,
+      servidor_id TEXT,
+      criado_em TEXT NOT NULL,
+      atualizado_em TEXT NOT NULL
+    );
+
+    -- Planos de pagamento e cobranças (docs/120) — uma linha só, com o JSON da API. Cache de leitura.
+    CREATE TABLE IF NOT EXISTS condicoes_pagamento (
+      id TEXT PRIMARY KEY NOT NULL,
+      dados TEXT NOT NULL,
+      atualizado_em TEXT NOT NULL
+    );
+
+    -- Catálogo de venda (produtos com preço) para o pedido sem internet (docs/120). Cache de leitura.
+    CREATE TABLE IF NOT EXISTS produtos_venda (
+      id TEXT PRIMARY KEY NOT NULL,
+      busca TEXT NOT NULL,
+      dados TEXT NOT NULL,
+      atualizado_em TEXT NOT NULL
+    );
+
     -- Última resposta de cada consulta, pela chave (docs/122 §2.3). Ver db/consultasCache.ts.
     CREATE TABLE IF NOT EXISTS consultas_cache (
       chave TEXT PRIMARY KEY NOT NULL,
@@ -436,6 +464,8 @@ export async function limparCacheLocal(): Promise<void> {
     DELETE FROM ordem_servico_detalhe;
     DELETE FROM visitas_historico;
     DELETE FROM catalogo_auditoria;
+    DELETE FROM produtos_venda;
+    DELETE FROM condicoes_pagamento;
     DELETE FROM consultas_cache;
   `);
 }

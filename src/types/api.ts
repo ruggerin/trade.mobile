@@ -11,6 +11,8 @@ export interface Empresa {
   cnpj: string;
   // Módulo pago Pedido de Venda (docs/38-PEDIDO-VENDEDOR.md §12) — sem ele, nada de aba Pedidos.
   pedidos_venda_habilitado?: boolean;
+  // Trade (docs/120): desligado = empresa só de vendas, o app abre no modo vendas (lib/modoVendas.ts).
+  trade_habilitado?: boolean;
   // Régua de XP (docs/88): recurso de plano + o que o promotor pode ver (modo prévia, pendente, liga).
   controle_xp_habilitado?: boolean;
   xp?: { visivel_promotor: boolean; pendente_visivel_promotor: boolean; ranking_habilitado: boolean };
@@ -81,6 +83,8 @@ export interface PontoVenda {
   // Vendedores do ERP que atendem a loja (carteira, docs/73 §11.1) — só no detalhe (online). O
   // e-mail não vem pro promotor.
   vendedores?: VendedorDaLoja[];
+  // Crédito do cliente vindo do ERP (docs/120) — só para quem tira pedido; null = ERP não mandou.
+  credito?: { limite: number | null; disponivel: number | null; titulos_vencidos: number | null; atualizado_em: string } | null;
   ativo: boolean;
 }
 
@@ -443,6 +447,38 @@ export interface ProdutoCatalogo {
   // Pedido de Venda (docs/38 §6) — null = sem preço configurado, não pode entrar em pedido.
   preco_tabela?: number | null;
   desconto_maximo_pct?: number | null;
+  // Camada comercial (docs/120) — nulos/ausentes = sem restrição. Embalagens e estoque só vêm na
+  // busca do pedido (`para_pedido=1`).
+  multiplo_venda?: number | null;
+  aceita_fracao?: boolean | null;
+  embalagens?: EmbalagemProduto[];
+  estoque_disponivel?: number | null;
+}
+
+export interface EmbalagemProduto {
+  codigo_barras: string;
+  descricao: string | null;
+  unidade: string | null;
+  // Quantas unidades vêm nela.
+  fator: number;
+  padrao: boolean;
+}
+
+// Planos e cobranças para escolher no pedido (docs/120). `planos` da cobrança = os aceitos (vazio = qualquer).
+export interface PlanoPagamento {
+  id: string;
+  codigo_externo: string;
+  descricao: string;
+  valor_minimo: number | null;
+  prazo_medio_dias: number | null;
+}
+
+export interface Cobranca {
+  id: string;
+  codigo_externo: string;
+  descricao: string;
+  valor_minimo: number | null;
+  planos: string[];
 }
 
 // Pedido de Venda digitado pelo vendedor (docs/38-PEDIDO-VENDEDOR.md) — espelha
@@ -466,6 +502,9 @@ export interface PedidoVendaItem {
   desconto_pct: number;
   subtotal: number;
   requer_autorizacao: boolean;
+  // Embalagem escolhida (docs/120). Quantidade é sempre em unidade.
+  codigo_barras_embalagem?: string | null;
+  fator_embalagem?: number | null;
 }
 
 export interface PedidoVendaHistorico {
@@ -496,6 +535,9 @@ export interface PedidoVenda {
   erp?: PedidoVendaErp;
   ponto_venda?: { id: string; fantasia: string; razao_social: string | null; cnpj: string | null } | null;
   vendedor?: { id: string; nome: string } | null;
+  // Camada comercial (docs/120); null quando a empresa não usa.
+  plano_pagamento?: { id: string; descricao: string } | null;
+  cobranca?: { id: string; descricao: string } | null;
   visita_id?: string | null;
   observacao: string | null;
   total: number | null;
@@ -675,4 +717,20 @@ export interface RankingEquipe {
   escondidos: number;
   eu: { posicao: number; xp: number; plano: number; iniciativa: number; aproveitamento: number | null } | null;
   alvo: { nome: string; faltam: number; de: number; ate: number } | null;
+}
+
+// Não venda (docs/120): o vendedor passou no cliente e não vendeu — motivo do catálogo da empresa.
+export interface MotivoNaoCompra {
+  id: string;
+  descricao: string;
+  ativo: boolean;
+}
+
+export interface NaoVenda {
+  id: string;
+  uuid_aparelho: string | null;
+  ponto_venda?: { id: string; fantasia: string };
+  motivo?: { id: string; descricao: string };
+  observacao: string | null;
+  registrado_em: string | null;
 }

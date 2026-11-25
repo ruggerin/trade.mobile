@@ -22,6 +22,8 @@ import {
   reabrirVisitaLocal,
   type VisitaLocal,
 } from './db/filaVisitas';
+import { contarPedidosLocaisPendentes } from './db/filaPedidosVenda';
+import { enviarPedidosVendaPendentes } from './filaPedidosVenda';
 import { estaOnline } from './network';
 
 // Mesmo padrão de lib/api/client.ts (authEvents) — telas assinam isso pra saber quando reler
@@ -74,6 +76,9 @@ export interface ResultadoFilaEnvio {
   registrosEnviados: number;
   registrosComErro: number;
   checkoutsConfirmados: number;
+  // Pedido de venda fechado sem internet (docs/120, lib/filaPedidosVenda.ts).
+  pedidosEnviados: number;
+  pedidosComErro: number;
 }
 
 const RESULTADO_VAZIO: ResultadoFilaEnvio = {
@@ -82,6 +87,8 @@ const RESULTADO_VAZIO: ResultadoFilaEnvio = {
   registrosEnviados: 0,
   registrosComErro: 0,
   checkoutsConfirmados: 0,
+  pedidosEnviados: 0,
+  pedidosComErro: 0,
 };
 
 // Uma passada por vez (ex.: reconexão e volta de background quase juntas) — evita duplicar upload
@@ -134,6 +141,11 @@ export async function processarFilaEnvio(usuarioId: string): Promise<ResultadoFi
       const depois = await lerVisitaLocal(visita.id);
       if (depois && depois.status !== 'REJEITADA') anteriorEmAberto = true;
     }
+
+    // Depois das visitas: o pedido feito numa visita sem sinal precisa do check-in já aceito.
+    const pedidos = await enviarPedidosVendaPendentes(usuarioId);
+    resultado.pedidosEnviados += pedidos.enviados;
+    resultado.pedidosComErro += pedidos.comErro;
   } catch (err) {
     // Rede/API já são tratadas passo a passo dentro de processarVisita (enviarCheckin/
     // enviarRegistro/enviarCheckout, cada um com seu próprio try/catch) — isso aqui é o piso de
@@ -167,7 +179,7 @@ export async function processarFilaEnvio(usuarioId: string): Promise<ResultadoFi
 }
 
 function houveProgresso(resultado: ResultadoFilaEnvio): boolean {
-  return resultado.visitasEnviadas + resultado.registrosEnviados + resultado.checkoutsConfirmados > 0;
+  return resultado.visitasEnviadas + resultado.registrosEnviados + resultado.checkoutsConfirmados + resultado.pedidosEnviados > 0;
 }
 
 // ——— Retentativa periódica (docs/51 §3.2 / Fase 1) ———
@@ -238,7 +250,7 @@ export async function contarPendenciasEnvio(usuarioId: string): Promise<number> 
     const registros = await listarRegistrosLocais(visita.id);
     if (registros.some((r) => r.status === 'PENDENTE')) total += 1;
   }
-  return total;
+  return total + (await contarPedidosLocaisPendentes(usuarioId));
 }
 
 async function processarVisita(
