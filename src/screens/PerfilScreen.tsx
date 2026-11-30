@@ -7,9 +7,8 @@ import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useState } from 'react';
 import { useIsFocused } from '@react-navigation/native';
 import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
-import { PermissaoRastreamentoModal } from '../components/PermissaoRastreamentoModal';
 import { textoSituacao } from '../lib/textosRastreamento';
-import { useRastreamento } from '../lib/useRastreamento';
+import { useRastreamentoCompartilhado } from '../lib/useRastreamento';
 import { abrirDocumento } from '../lib/api/documentosLegais';
 import { atualizarFotoPerfil, removerFotoPerfil } from '../lib/api/perfil';
 import * as Updates from 'expo-updates';
@@ -72,15 +71,17 @@ export function PerfilScreen() {
 
   // Switch de compartilhar localização (docs/11-RASTREAMENTO-TEMPO-REAL.md) — só PROMOTOR, e só
   // aparece quando a empresa habilitou o rastreamento (situacao !== INDISPONIVEL).
-  const rastreamento = useRastreamento(usuario?.user_type === 'PROMOTOR', false);
+  // O estado é o do MainTabs (um só dono do rastreamento, docs/126); aqui só mostra e mexe no switch.
+  const rastreamentoCompartilhado = useRastreamentoCompartilhado();
   const perfilEmFoco = useIsFocused();
-  const { reavaliar: reavaliarRastreamento } = rastreamento;
+  const reavaliarRastreamento = rastreamentoCompartilhado?.reavaliar;
   useEffect(() => {
-    // A situação pode ter mudado enquanto outra aba estava em foco (ex.: permissão concedida na
-    // explicação aberta pelo MainTabs) — relê ao voltar pra cá.
-    if (perfilEmFoco) void reavaliarRastreamento();
+    // Permissão ou GPS mudados nas configurações do aparelho: relê ao abrir o Perfil.
+    if (perfilEmFoco && reavaliarRastreamento) void reavaliarRastreamento();
   }, [perfilEmFoco, reavaliarRastreamento]);
-  const mostrarRastreamento = usuario?.user_type === 'PROMOTOR' && rastreamento.situacao !== null && rastreamento.situacao !== 'INDISPONIVEL';
+  const mostrarRastreamento =
+    usuario?.user_type === 'PROMOTOR' && !!rastreamentoCompartilhado && rastreamentoCompartilhado.situacao !== null && rastreamentoCompartilhado.situacao !== 'INDISPONIVEL';
+  const rastreamento = rastreamentoCompartilhado!;
 
   const fotoMutation = useMutation({
     mutationFn: atualizarFotoPerfil,
@@ -163,7 +164,7 @@ export function PerfilScreen() {
       void queryClient.invalidateQueries();
       // Parâmetro de rastreamento mudou no admin (ligar/desligar, intervalo, exigência)? Aplica já
       // na tarefa em segundo plano, sem esperar o app ir e voltar do background.
-      void reavaliarRastreamento();
+      if (reavaliarRastreamento) void reavaliarRastreamento();
       if (resultado.falhas.length > 0) {
         Alert.alert(
           'Sincronizado em parte',
@@ -457,14 +458,6 @@ export function PerfilScreen() {
           />
         </View>
       )}
-
-      <PermissaoRastreamentoModal
-        visible={rastreamento.explicando}
-        enviando={rastreamento.pedindo}
-        onPermitir={() => void rastreamento.permitir()}
-        onAgoraNao={() => void rastreamento.agoraNao()}
-        podePausar={rastreamento.exigencia === 'OPCIONAL'}
-      />
 
       {/* docs/58 §6 — os textos que ele aceitou no primeiro acesso, sempre à mão. */}
       <View style={styles.documentos}>

@@ -23,7 +23,9 @@ export type TipoEvento =
   | 'registro_enviado'
   | 'visita_finalizada'
   | 'visita_removida'
-  | 'visita_reenviada';
+  | 'visita_reenviada'
+  // Rastreamento não ligou (docs/126): fica no aparelho mesmo sem Sentry, para o suporte ver.
+  | 'rastreamento_falhou';
 
 /** Por que uma foto local foi apagada — obrigatório em `apagarImagemPersistente`. */
 export type MotivoApagarFoto =

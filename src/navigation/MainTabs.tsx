@@ -19,7 +19,7 @@ import { desligarRetentativaAutomatica, ligarRetentativaAutomatica, processarFil
 import { aoReconectar } from '../lib/network';
 import { ouvirToquesNasNotificacoes, registrarPush } from '../lib/push';
 import { useAoServidorMudarPelaFila } from '../lib/useFilaEnvioAtualizada';
-import { useRastreamento } from '../lib/useRastreamento';
+import { RastreamentoContext, useRastreamento } from '../lib/useRastreamento';
 import { sincronizarSeNecessario } from '../lib/sync';
 import { formatarXp, xpVisivel } from '../lib/xp';
 import { PerfilScreen } from '../screens/PerfilScreen';
@@ -189,11 +189,13 @@ export function MainTabs() {
       onResolver={() => void rastreamento.resolver()}
       onSair={() => void logout()}
     />
+    {/* Único modal de permissão: o switch do Perfil abre este mesmo (estado compartilhado). */}
     <PermissaoRastreamentoModal
       visible={rastreamento.explicando}
       enviando={rastreamento.pedindo}
       onPermitir={() => void rastreamento.permitir()}
       onAgoraNao={() => void rastreamento.agoraNao()}
+      podePausar={rastreamento.exigencia === 'OPCIONAL'}
     />
     {/* Pergunta pós-login da biometria. Espera os avisos de localização: o iOS não abre dois
         Modals ao mesmo tempo. */}
@@ -205,6 +207,7 @@ export function MainTabs() {
     <FaixaModoOffline />
     {/* docs/112 — update OTA baixado: um toque aplica, sem "Forçar parada". Some durante visita. */}
     <FaixaAtualizacao />
+    <RastreamentoContext.Provider value={rastreamento}>
     <Tab.Navigator
       screenOptions={({ route }) => ({
         tabBarActiveTintColor: cores.primaria,
@@ -258,6 +261,7 @@ export function MainTabs() {
         options={{ title: 'Perfil', headerRight: () => <BotaoNotificacoes /> }}
       />
     </Tab.Navigator>
+    </RastreamentoContext.Provider>
     {rastreamento.avisar && (
       <AvisoRastreamento
         situacao={rastreamento.situacao}

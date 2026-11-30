@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import type { ExigenciaRastreamento } from './api/parametros';
 import {
@@ -18,8 +18,10 @@ import { buscarVisitaEmAndamento } from './visitaLocal';
 const REAVALIAR_EXIGENTE_MS = 30_000;
 
 /**
- * Estado do rastreamento pra tela (MainTabs pra manter o rastreamento vivo e mostrar aviso/
- * bloqueio, PerfilScreen pro switch). Reavalia ao montar e sempre que o app volta de background —
+ * Estado do rastreamento pra tela. Só o MainTabs chama este hook (mantém o rastreamento vivo e
+ * mostra aviso/bloqueio) e reparte o resultado pelo RastreamentoContext; o Perfil lê de lá
+ * (useRastreamentoCompartilhado) em vez de ter o seu. Dois donos reavaliando em paralelo
+ * religavam a tarefa ao mesmo tempo e davam TaskNotFoundException (docs/126). Reavalia ao montar e sempre que o app volta de background —
  * é o gatilho que religa o rastreamento depois do auto-desligar de 12h, e que pega mudança do
  * parâmetro da empresa ou da permissão feita nas configurações do aparelho.
  *
@@ -27,8 +29,7 @@ const REAVALIAR_EXIGENTE_MS = 30_000;
  * e `avisar` (AVISO irregular, ou OBRIGATÓRIO irregular com visita em andamento — deixa terminar a
  * visita, decisão 2 do §7) já vêm calculados.
  */
-// `automatico`: só o MainTabs abre a tela de explicação sozinho ao entrar; o Perfil só reflete a
-// situação e abre a explicação quando o promotor mexe no switch (senão os dois abririam juntos).
+// `automatico`: abre a tela de explicação sozinho ao entrar quando falta a permissão.
 export function useRastreamento(habilitado: boolean, automatico = true, usuarioId?: string) {
   const [estado, setEstado] = useState<EstadoRastreamento | null>(null);
   const [visitaEmAndamento, setVisitaEmAndamento] = useState(false);
@@ -131,4 +132,13 @@ export function useRastreamento(habilitado: boolean, automatico = true, usuarioI
     resolver,
     reavaliar,
   };
+}
+
+export type Rastreamento = ReturnType<typeof useRastreamento>;
+
+export const RastreamentoContext = createContext<Rastreamento | null>(null);
+
+/** O rastreamento do MainTabs, para telas dentro das abas (Perfil). Fora delas, null. */
+export function useRastreamentoCompartilhado(): Rastreamento | null {
+  return useContext(RastreamentoContext);
 }

@@ -8,6 +8,7 @@ import { buscarConfigRastreamento, type ExigenciaRastreamento } from './api/para
 import { deveDescarregar } from './cadenciaEnvio';
 import { contarPosicoesPendentes, descarregarPosicoes, encerrarFilaPosicoes, guardarPosicoes, guardarSituacao } from './filaLocalizacao';
 import type { BateriaLida } from './db/filaLocalizacoes';
+import { registrarEvento } from './diario';
 import { reportarErro } from './sentry';
 
 /**
@@ -185,10 +186,56 @@ export async function rastreamentoRodando(): Promise<boolean> {
   return Location.hasStartedLocationUpdatesAsync(NOME_TAREFA_RASTREAMENTO).catch(() => false);
 }
 
-export async function pararRastreamento(): Promise<void> {
+// Ligar e desligar a tarefa passam por uma fila: a aba principal e o Perfil têm cada um o seu
+// useRastreamento (com a reavaliação periódica e a da volta ao app), e a tarefa em segundo plano
+// também desliga. Em paralelo, dois "parar" viam a tarefa rodando, o primeiro a removia e o segundo
+// dava TaskNotFoundException, que caía como FALHA_AO_INICIAR na tela de bloqueio.
+let filaTarefa: Promise<unknown> = Promise.resolve();
+function naFila<T>(passo: () => Promise<T>): Promise<T> {
+  const resultado = filaTarefa.then(passo, passo);
+  filaTarefa = resultado.catch(() => {});
+  return resultado;
+}
+
+export function pararRastreamento(): Promise<void> {
+  return naFila(pararSemFila);
+}
+
+async function pararSemFila(): Promise<void> {
   if (await rastreamentoRodando()) {
-    await Location.stopLocationUpdatesAsync(NOME_TAREFA_RASTREAMENTO);
+    // O Location pode dizer "rodando" enquanto o TaskManager já não tem a tarefa registrada
+    // (ex.: logo após reboot) — aí o stop lança TaskNotFoundException. Objetivo (tarefa parada)
+    // já está cumprido, então só engolimos esse caso.
+    await Location.stopLocationUpdatesAsync(NOME_TAREFA_RASTREAMENTO).catch((err: unknown) => {
+      if (!String((err as Error)?.message ?? err).includes('TaskNotFoundException')) throw err;
+    });
   }
+}
+
+/** Espera antes da segunda tentativa: dá tempo de o Android terminar o que estava fazendo. */
+export const ESPERA_NOVA_TENTATIVA_MS = 3_000;
+
+/**
+ * Liga a tarefa; se falhar, tenta mais uma vez antes de o app bloquear (docs/126). Falha
+ * passageira do Android não pode travar o promotor. Toda falha vai para o Sentry e para o diário
+ * do aparelho, para a equipe saber antes de alguém reclamar. Devolve a mensagem do erro final, ou
+ * null se ligou.
+ */
+async function ligarComNovaTentativa(intervaloEmpresaSegundos: number): Promise<string | null> {
+  for (let tentativa = 1; tentativa <= 2; tentativa++) {
+    try {
+      await iniciarTarefa(intervaloEmpresaSegundos);
+      if (tentativa > 1) registrarEvento('rastreamento_falhou', { tentativa, recuperou: true });
+      return null;
+    } catch (err) {
+      const mensagem = err instanceof Error ? err.message.slice(0, 250) : String(err);
+      reportarErro(err, 'outro');
+      registrarEvento('rastreamento_falhou', { tentativa, recuperou: false, erro: mensagem });
+      if (tentativa === 2) return mensagem;
+      await new Promise((r) => setTimeout(r, ESPERA_NOVA_TENTATIVA_MS));
+    }
+  }
+  return null;
 }
 
 function intervaloEfetivo(intervaloEmpresaSegundos: number): number {
@@ -203,11 +250,15 @@ async function tarefaComIntervalo(intervaloEmpresaSegundos: number): Promise<boo
   return (await SecureStore.getItemAsync(CHAVE_INTERVALO_TAREFA)) === String(intervaloEfetivo(intervaloEmpresaSegundos));
 }
 
-async function iniciarTarefa(intervaloEmpresaSegundos: number): Promise<void> {
+function iniciarTarefa(intervaloEmpresaSegundos: number): Promise<void> {
+  return naFila(() => iniciarSemFila(intervaloEmpresaSegundos));
+}
+
+async function iniciarSemFila(intervaloEmpresaSegundos: number): Promise<void> {
   const intervalo = intervaloEfetivo(intervaloEmpresaSegundos);
   // Reiniciar quando já roda (ex.: a empresa mudou o intervalo) — updates antigos ficariam com o
   // intervalo velho.
-  await pararRastreamento();
+  await pararSemFila();
   await Location.startLocationUpdatesAsync(NOME_TAREFA_RASTREAMENTO, {
     accuracy: Location.Accuracy.Balanced,
     timeInterval: intervalo * 1000,
@@ -328,11 +379,8 @@ async function avaliar(): Promise<EstadoRastreamento> {
   // Liga se estiver parada, e RELIGA se a empresa mudou o intervalo desde que ela foi ligada —
   // antes só ligava quando parada, e a mudança do parâmetro nunca chegava na tarefa em execução.
   if (!(await rastreamentoRodando()) || !(await tarefaComIntervalo(config.intervaloSegundos))) {
-    try {
-      await iniciarTarefa(config.intervaloSegundos);
-    } catch (err) {
-      return estado('FALHA_AO_INICIAR', err instanceof Error ? err.message.slice(0, 250) : String(err));
-    }
+    const erro = await ligarComNovaTentativa(config.intervaloSegundos);
+    if (erro) return estado('FALHA_AO_INICIAR', erro);
   }
   return estado('ATIVO');
 }
