@@ -17,7 +17,7 @@ import { useAuth } from '../lib/auth/AuthContext';
 import { useEstaOnline } from '../lib/network';
 import { usePendenciasEnvio } from '../lib/useFilaEnvioAtualizada';
 import { buscarVisitaEmAndamento } from '../lib/visitaLocal';
-import { useSelosEnvio, type SeloEnvio } from '../lib/statusEnvioVisita';
+import { useSelosEnvio, visitaParaAbrirDoCompromisso, type SeloEnvio } from '../lib/statusEnvioVisita';
 import { SeloEnvioVisita } from '../components/SeloEnvioVisita';
 import type { AgendaStackParamList } from '../navigation/AgendaStack';
 import type { MainTabsParamList } from '../navigation/MainTabs';
@@ -178,7 +178,9 @@ export function AgendaScreen({ navigation }: Props) {
 
   async function abrirCompromisso(os: OrdemServico) {
     // Visita desta OS ainda na fila (finalizada aguardando envio ou recusada, docs/110): abre ela.
-    const visitaNaFila = selos.porOrdemServico.has(os.id) ? selos.visitaPorPontoVenda.get(os.ponto_venda.id) : undefined;
+    // Pela OS, não pela loja: duas visitas na mesma loja (uma recusada de outro dia + a do dia) abriam
+    // a errada e o promotor não conseguia finalizar a do dia (docs/128).
+    const visitaNaFila = visitaParaAbrirDoCompromisso(selos, os.id);
     if (visitaNaFila) {
       navigation.navigate('VisitaAndamento', { visitaLocalId: visitaNaFila });
       return;

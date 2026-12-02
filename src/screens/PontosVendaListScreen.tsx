@@ -1,5 +1,5 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useSelosEnvio, type SeloEnvio } from '../lib/statusEnvioVisita';
+import { useSelosEnvio, visitaParaAbrirDaLoja, type SeloEnvio } from '../lib/statusEnvioVisita';
 import { SeloEnvioVisita } from '../components/SeloEnvioVisita';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -307,9 +307,8 @@ export function PontosVendaListScreen({ navigation }: Props) {
               seloEnvio={selos.porPontoVenda.get(item.id)}
               onPress={() => {
                 // Visita desta loja finalizada aguardando envio ou recusada: abre ela, não um check-in novo.
-                const naFila = selos.visitaPorPontoVenda.get(item.id);
-                const selo = selos.porPontoVenda.get(item.id);
-                if (naFila && selo && selo.tipo !== 'EM_ANDAMENTO') navigation.navigate('VisitaAndamento', { visitaLocalId: naFila });
+                const naFila = visitaParaAbrirDaLoja(selos, item.id);
+                if (naFila) navigation.navigate('VisitaAndamento', { visitaLocalId: naFila });
                 else irParaCheckin(item);
               }}
             />

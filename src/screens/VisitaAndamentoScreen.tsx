@@ -53,6 +53,7 @@ import { useEstaOnline } from '../lib/network';
 import type { PontosVendaStackParamList } from '../navigation/PontosVendaStack';
 import type {
   AcompanhamentoAberto,
+  PontoVenda,
   ProdutoDisponivel,
   RespostaAcompanhamento,
   SortimentoPontoVenda,
@@ -76,6 +77,7 @@ import {
 import { useAoAtualizarFilaEnvio } from '../lib/useFilaEnvioAtualizada';
 import { descreverEmbalagem } from '../lib/embalagem';
 import { useDescarteVisita } from '../lib/useDescarteVisita';
+import { useReenvioAutorizado } from '../lib/useReenvioAutorizado';
 import { IconeTipoRegistro } from '../components/IconeTipoRegistro';
 import { amber, cores, espaco, indigo, neutro, raio, sombraCard, sombraFlutuante, tipografia, verde, vermelho } from '../theme';
 
@@ -140,6 +142,14 @@ function formatarCronometro(inicioISO: string): string {
   const h = Math.floor(seg / 3600);
   const min = Math.floor(seg / 60) % 60;
   return h > 0 ? `${h}h ${String(min).padStart(2, '0')}min` : `${min}min`;
+}
+
+// "Cód. 1234 · Centro, Manaus" abaixo do nome no cabeçalho — basta um print da tela pra saber qual
+// loja é, mesmo com fantasia repetida entre filiais (chamado #27). Partes ausentes somem.
+function identificacaoLoja(pdv: PontoVenda | null | undefined): string {
+  if (!pdv) return '';
+  const local = [pdv.bairro, pdv.cidade].filter(Boolean).join(', ');
+  return [pdv.codigo_externo ? `Cód. ${pdv.codigo_externo}` : null, local || null].filter(Boolean).join(' · ');
 }
 
 // Horas e minutos do "Saída detectada · 10:56 (5 min)" × "Se finalizar agora · 11:19 (28 min)" — docs/92.
@@ -808,6 +818,8 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
   // Saídas pra visita TRAVADA na fila — ver descartarVisitaLocalForcado / reabrirVisitaLocal em
   // lib/visitaLocal.ts. Funcionam sem rede e sem depender do parâmetro de cancelamento da empresa.
   const descarteSeguro = useDescarteVisita(() => navigation.popToTop());
+  // Check-in recusado: reenviar com o gestor (docs/116) direto daqui, sem caçar a aba Histórico (docs/128).
+  const reenvio = useReenvioAutorizado(usuario?.id);
 
   const descartarForcadoMutation = useMutation({
     mutationFn: () => descartarVisitaLocalForcado(visita!),
@@ -1178,14 +1190,24 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
           <Pressable onPress={() => navigation.goBack()} hitSlop={10} style={styles.botaoVoltar}>
             <MaterialCommunityIcons name="chevron-left" size={24} color={cores.primaria} />
           </Pressable>
-          <Text style={styles.pdvNome} numberOfLines={1}>
+          {/* Até 2 linhas: com 1 o nome cortava ("SUPERATACADO NO...") e o print que o promotor manda
+              não identificava a loja (chamado #27). */}
+          <Text style={styles.pdvNome} numberOfLines={2}>
             {pontoVenda?.fantasia}
           </Text>
           <View style={styles.cronometroPill}>
             <View style={[styles.cronometroPonto, !cronometroAtivo && { backgroundColor: neutro[400] }]} />
-            <Text style={styles.cronometroTexto}>{formatarCronometro(visita.inicioEm)}</Text>
+            {/* Recusada não está em andamento: o contador corria por dias (163h) e parecia visita aberta. */}
+            <Text style={styles.cronometroTexto}>
+              {visita.status === 'REJEITADA' ? 'Recusada' : formatarCronometro(visita.inicioEm)}
+            </Text>
           </View>
         </View>
+        {identificacaoLoja(pontoVenda) !== '' && (
+          <Text style={styles.lojaIdentificacao} numberOfLines={1}>
+            {identificacaoLoja(pontoVenda)}
+          </Text>
+        )}
         <Text style={styles.inicioTexto}>
           Iniciada às{' '}
           {new Date(visita.inicioEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
@@ -1228,9 +1250,18 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
             <Text style={styles.statusBoxTexto}>
               Check-in recusado pelo servidor{visita.erro ? `: ${visita.erro}` : ''}.
             </Text>
-            <Pressable style={styles.botaoDescartar} onPress={() => setAba('REGISTROS')}>
-              <Text style={styles.botaoDescartarTexto}>Descartar na aba Registros</Text>
-            </Pressable>
+            <Text style={styles.statusBoxTexto}>
+              Esta visita não conta no servidor. Reenvie com a autorização do gestor para não perder o que foi
+              registrado, ou descarte.
+            </Text>
+            <View style={styles.acoesRecusada}>
+              <Pressable style={[styles.botaoDescartar, styles.botaoReenviar]} onPress={() => reenvio.reenviar(visita)} disabled={reenvio.ocupado}>
+                <Text style={styles.botaoDescartarTexto}>{reenvio.ocupado ? 'Reenviando...' : 'Reenviar com o gestor'}</Text>
+              </Pressable>
+              <Pressable style={styles.botaoDescartar} onPress={() => descarteSeguro.descartar(visita)} disabled={descarteSeguro.ocupado}>
+                <Text style={styles.botaoDescartarTexto}>{descarteSeguro.ocupado ? 'Descartando...' : 'Descartar'}</Text>
+              </Pressable>
+            </View>
           </View>
         ) : visita.status === 'FINALIZADA_LOCAL' ? (
           // Visita finalizada aqui, mas o checkout ainda não foi confirmado pelo servidor. Antes esta
@@ -1666,6 +1697,7 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
       </View>
 
       {descarteSeguro.elemento}
+      {reenvio.elemento}
 
       <FinalizarVisitaModal
         visible={finalizarAberto}
@@ -2121,7 +2153,7 @@ const styles = StyleSheet.create({
   },
   cabecalhoTopo: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
     gap: espaco.sm,
   },
@@ -2136,6 +2168,9 @@ const styles = StyleSheet.create({
     ...tipografia.titulo,
     color: cores.texto,
     flex: 1,
+    // Primeira linha centrada nos 30px do voltar/cronômetro (o topo agora é flex-start p/ 2 linhas).
+    lineHeight: 26,
+    marginTop: 2,
   },
   cronometroPill: {
     flexDirection: 'row',
@@ -2190,6 +2225,11 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: cores.textoSecundario,
     marginTop: 4,
+  },
+  lojaIdentificacao: {
+    fontSize: 12,
+    color: cores.textoSecundario,
+    marginTop: 2,
   },
   mixStat: {
     fontSize: 13,
@@ -2284,6 +2324,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: raio.sm,
     backgroundColor: cores.erro,
+  },
+  acoesRecusada: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: espaco.sm,
+  },
+  botaoReenviar: {
+    backgroundColor: cores.primaria,
   },
   botaoDescartarTexto: {
     color: cores.branco,
