@@ -9,6 +9,7 @@ import { BotaoNotificacoes } from '../components/BotaoNotificacoes';
 import { FaixaSaidaDetectada } from '../components/FaixaSaidaDetectada';
 import { obterUltimaSincronizacao } from '../lib/db/database';
 import { listarOrdensServicoAgenda } from '../lib/api/ordensServico';
+import { buscarRoteiroPorSequencia } from '../lib/api/parametros';
 import { janelaAgenda } from '../lib/prazoAgenda';
 import { buscarPontuacaoHoje } from '../lib/api/xp';
 import { formatarXp, xpVisivel } from '../lib/xp';
@@ -23,7 +24,7 @@ import type { AgendaStackParamList } from '../navigation/AgendaStack';
 import type { MainTabsParamList } from '../navigation/MainTabs';
 import type { OrdemServico, StatusOrdemServico } from '../types/api';
 import { amber, cores, espaco, indigo, neutro, raio, sombraCard, tipografia, verde, vermelho } from '../theme';
-import { antesDaVez, exigeSequencia, filaDoDia, mensagemAntesDaVez } from '../lib/rotaObrigatoria';
+import { antesDaVez, compararRoteiro, exigeSequencia, filaDoDia, mensagemAntesDaVez } from '../lib/rotaObrigatoria';
 
 type Props = NativeStackScreenProps<AgendaStackParamList, 'AgendaLista'>;
 type Aba = 'hoje' | 'semana';
@@ -34,8 +35,15 @@ interface Grupo {
   itens: OrdemServico[];
 }
 
-function agrupar(ordensServico: OrdemServico[], aba: Aba): Grupo[] {
+function agrupar(ordensServico: OrdemServico[], aba: Aba, porSequencia: boolean): Grupo[] {
   const ordenados = [...ordensServico].sort((a, b) => a.prazo_fim.localeCompare(b.prazo_fim));
+  // Por sequência (ROTEIRO_ORDEM), cada dia na ordem do roteiro: 1ª, 2ª, 3ª loja.
+  if (porSequencia) {
+    ordenados.sort((a, b) => {
+      const dia = a.prazo_fim.slice(0, 10);
+      return dia.localeCompare(b.prazo_fim.slice(0, 10)) || compararRoteiro(dia, true)(a, b);
+    });
+  }
 
   if (aba === 'hoje') {
     return ordenados.length > 0 ? [{ titulo: 'Hoje', itens: ordenados }] : [];
@@ -133,6 +141,9 @@ export function AgendaScreen({ navigation }: Props) {
   // topo do notch/barra de status, então o cabeçalho próprio precisa do inset manualmente.
   const insets = useSafeAreaInsets();
   const [aba, setAba] = useState<Aba>('hoje');
+  // Ordem do roteiro da empresa (ROTEIRO_ORDEM): por sequência ou, o padrão, por horário.
+  const roteiroQuery = useQuery({ queryKey: ['parametros', 'roteiro-ordem'], queryFn: buscarRoteiroPorSequencia });
+  const porSequencia = roteiroQuery.data ?? false;
   const [ultimaSincronizacao, setUltimaSincronizacao] = useState<string | null>(null);
 
   const janela = useMemo(() => janelaAgenda(aba), [aba]);
@@ -213,11 +224,11 @@ export function AgendaScreen({ navigation }: Props) {
       pontoVenda,
       ordemServico: os,
       ordemServicoEscolhida: true,
-      foraDaVez: antes ? mensagemAntesDaVez(antes) : undefined,
+      foraDaVez: antes ? mensagemAntesDaVez(antes, porSequencia) : undefined,
     });
   }
 
-  const grupos = agrupar(agendaQuery.data ?? [], aba);
+  const grupos = agrupar(agendaQuery.data ?? [], aba, porSequencia);
 
   // Painel do dia — sempre sobre HOJE, independente da aba Hoje/Semana escolhida pra lista de
   // baixo: quando a aba é "semana" a resposta já inclui hoje, só filtra aqui; quando é "hoje" já
@@ -228,15 +239,16 @@ export function AgendaScreen({ navigation }: Props) {
   );
   // Sequência do dia (docs/74): só o primeiro da fila inicia; vazia pra quem não tem a marca.
   const fila = useMemo(
-    () => (usuario && exigeSequencia(usuario) ? filaDoDia(agendaQuery.data ?? [], usuario.id, hoje) : []),
-    [agendaQuery.data, usuario, hoje],
+    () => (usuario && exigeSequencia(usuario) ? filaDoDia(agendaQuery.data ?? [], usuario.id, hoje, porSequencia) : []),
+    [agendaQuery.data, usuario, hoje, porSequencia],
   );
   const proximaOS = useMemo(() => {
     const candidatas = ordensDeHoje.filter((os) => os.status === 'EM_ANDAMENTO' || os.status === 'PENDENTE');
     const emAndamento = candidatas.find((os) => os.status === 'EM_ANDAMENTO');
     if (emAndamento) return emAndamento;
+    if (porSequencia) return [...candidatas].sort(compararRoteiro(hoje, true))[0] ?? null;
     return [...candidatas].sort((a, b) => alvoDoCompromisso(a).getTime() - alvoDoCompromisso(b).getTime())[0] ?? null;
-  }, [ordensDeHoje]);
+  }, [ordensDeHoje, porSequencia, hoje]);
   const totalHoje = ordensDeHoje.filter((os) => os.status !== 'CANCELADA').length;
   const feitasHoje = ordensDeHoje.filter((os) => os.status === 'CONCLUIDA').length;
   const atrasadasHoje = ordensDeHoje.filter((os) => os.status === 'PENDENTE' && os.prazo_fim < new Date().toISOString()).length;

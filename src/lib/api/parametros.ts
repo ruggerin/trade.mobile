@@ -48,6 +48,12 @@ export async function buscarCheckinSemCoordenada(): Promise<ModoCheckinSemCoorde
   return valor === 'LIBERAR' || valor === 'CAPTURAR' ? valor : 'BLOQUEAR';
 }
 
+// Ordem do roteiro do dia (App\Support\RoteiroOrdem): ausente, inativo ou outro valor = por horário.
+export async function buscarRoteiroPorSequencia(): Promise<boolean> {
+  const parametros = await buscarParametros();
+  return parametros.find((p) => p.chave === 'ROTEIRO_ORDEM' && p.ativo)?.valor?.trim().toUpperCase() === 'SEQUENCIA';
+}
+
 // Autonomia do promotor sobre vincular produto existente ao sortimento do PDV — ver
 // docs/14-SORTIMENTO-PONTO-VENDA.md §9. Ausente/inativo/valor desconhecido cai no default.
 export async function buscarAutonomiaSortimento(): Promise<AutonomiaPromotor> {

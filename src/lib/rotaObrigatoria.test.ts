@@ -65,4 +65,23 @@ describe('rotaObrigatoria (docs/74)', () => {
     expect(antesDaVez(segunda, fila)?.id).toBe('a');
     expect(mensagemAntesDaVez(primeira)).toBe('Antes, atenda Mercado Centro (previsto 09:00).');
   });
+
+  it('por sequência (ROTEIRO_ORDEM), a posição manda e sem posição vai por último', () => {
+    const fila = filaDoDia(
+      [
+        os('a', 'Abre cedo', '08:00', { sequencia: 2 }),
+        os('b', 'Abre tarde', '15:00', { sequencia: 1 }),
+        os('c', 'Sem posição', '07:00', { sequencia: null }),
+      ],
+      'u1',
+      HOJE,
+      true,
+    );
+
+    expect(fila.map((o) => o.id)).toEqual(['b', 'a', 'c']);
+    // Sem o parâmetro, a mesma fila segue o horário.
+    expect(filaDoDia(fila, 'u1', HOJE).map((o) => o.id)).toEqual(['c', 'a', 'b']);
+    expect(mensagemAntesDaVez(fila[0], true)).toBe('Antes, atenda Abre tarde (1ª do dia).');
+    expect(mensagemAntesDaVez(fila[0])).toBe('Antes, atenda Abre tarde (previsto 15:00).');
+  });
 });

@@ -5,11 +5,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Alert, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { listarOrdensServicoAgenda } from '../lib/api/ordensServico';
+import { buscarRoteiroPorSequencia } from '../lib/api/parametros';
 import { buscarPontuacaoHoje, buscarPontuacaoVisita } from '../lib/api/xp';
 import { formatarXp, xpVisivel } from '../lib/xp';
 import { buscarPontoVenda, listarPontosVenda } from '../lib/api/pontosVenda';
 import { useAuth } from '../lib/auth/AuthContext';
-import { exigeSequencia, filaDoDia } from '../lib/rotaObrigatoria';
+import { compararRoteiro, exigeSequencia, filaDoDia } from '../lib/rotaObrigatoria';
 import type { OrdemServico, PontoVenda } from '../types/api';
 import { amber, cores, espaco, indigo, neutro, raio, verde } from '../theme';
 
@@ -58,6 +59,9 @@ export function VisitaConcluida({ resumo, enviado, online, onVoltarAgenda, onIrP
     retry: false,
   });
 
+  const roteiroQuery = useQuery({ queryKey: ['parametros', 'roteiro-ordem'], queryFn: buscarRoteiroPorSequencia });
+  const porSequencia = roteiroQuery.data ?? false;
+
   const dia = useMemo(() => {
     const ordens = (agendaQuery.data ?? []).filter((os) => os.status !== 'CANCELADA');
     if (ordens.length === 0) return null;
@@ -68,10 +72,12 @@ export function VisitaConcluida({ resumo, enviado, online, onVoltarAgenda, onIrP
     // Com sequência obrigatória (docs/74) a próxima é a primeira da fila; sem, a de horário mais cedo.
     const proxima =
       usuario && exigeSequencia(usuario)
-        ? (filaDoDia(restantes, usuario.id, hoje)[0] ?? null)
-        : ([...restantes].sort((a, b) => alvo(a) - alvo(b))[0] ?? null);
+        ? (filaDoDia(restantes, usuario.id, hoje, porSequencia)[0] ?? null)
+        : porSequencia
+          ? ([...restantes].sort(compararRoteiro(hoje, true))[0] ?? null)
+          : ([...restantes].sort((a, b) => alvo(a) - alvo(b))[0] ?? null);
     return { total: ordens.length, feitas, proxima };
-  }, [agendaQuery.data, resumo?.ordemServicoId, usuario, hoje]);
+  }, [agendaQuery.data, resumo?.ordemServicoId, usuario, hoje, porSequencia]);
 
   const [abrindoProxima, setAbrindoProxima] = useState(false);
   async function irParaProxima(os: OrdemServico) {

@@ -186,6 +186,8 @@ export interface OrdemServico {
   prioridade: PrioridadeVisita | null;
   // "HH:mm", só informativo — nunca vira janela rígida de prazo. Ver docs/10-AGENDA-VISITA.md.
   horario_previsto: string | null;
+  // Posição da loja no dia da rota fixa (ROTEIRO_ORDEM = SEQUENCIA); nulo = sem posição.
+  sequencia?: number | null;
   obrigatoria: boolean;
   prazo_inicio: string;
   prazo_fim: string;
