@@ -770,6 +770,8 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
     setForaDoRaio(null);
     const raioCheckout = configCheckout?.raioMetros ?? null;
     if (!finalizarAberto || raioCheckout === null || configCheckout?.foraDoRaio === 'REGISTRA' || !pontoVenda) return;
+    // Loja sem localização (docs/124 §2.4): não há o que medir, a API também não confere.
+    if (pontoVenda.latitude == null || pontoVenda.longitude == null) return;
     let cancelado = false;
     obterLocalizacaoAtual()
       .then((coords) => {

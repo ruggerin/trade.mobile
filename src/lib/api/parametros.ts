@@ -38,6 +38,16 @@ export async function buscarRaioCheckinMetros(): Promise<number> {
   return Number.isFinite(valor) ? valor : RAIO_CHECKIN_PADRAO_METROS;
 }
 
+// Check-in em loja sem localização (docs/124 §2.4) — mesmo padrão de
+// App\Support\CheckinSemCoordenada: ausente, inativo ou valor desconhecido = BLOQUEAR.
+export type ModoCheckinSemCoordenada = 'BLOQUEAR' | 'LIBERAR' | 'CAPTURAR';
+
+export async function buscarCheckinSemCoordenada(): Promise<ModoCheckinSemCoordenada> {
+  const parametros = await buscarParametros();
+  const valor = parametros.find((p) => p.chave === 'CHECKIN_LOJA_SEM_COORDENADA' && p.ativo)?.valor?.trim().toUpperCase();
+  return valor === 'LIBERAR' || valor === 'CAPTURAR' ? valor : 'BLOQUEAR';
+}
+
 // Autonomia do promotor sobre vincular produto existente ao sortimento do PDV — ver
 // docs/14-SORTIMENTO-PONTO-VENDA.md §9. Ausente/inativo/valor desconhecido cai no default.
 export async function buscarAutonomiaSortimento(): Promise<AutonomiaPromotor> {

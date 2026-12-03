@@ -21,7 +21,7 @@ import { listarPontosVenda } from '../lib/api/pontosVenda';
 import { BotaoNotificacoes } from '../components/BotaoNotificacoes';
 import { FaixaSaidaDetectada } from '../components/FaixaSaidaDetectada';
 import { useAuth } from '../lib/auth/AuthContext';
-import { calcularDistanciaMetros } from '../lib/location/distancia';
+import { calcularDistanciaMetros, temLocalizacao } from '../lib/location/distancia';
 import { useLocalizacaoAtual } from '../lib/location/useLocalizacaoAtual';
 import { listarVisitasLocaisAbertas } from '../lib/visitaLocal';
 import { useAoAtualizarFilaEnvio } from '../lib/useFilaEnvioAtualizada';
@@ -112,6 +112,7 @@ export function PontosVendaListScreen({ navigation }: Props) {
     const mapa = new Map<string, number>();
     if (!localizacao.coords) return mapa;
     for (const p of pontosVenda) {
+      if (!temLocalizacao(p)) continue;
       mapa.set(p.id, calcularDistanciaMetros(localizacao.coords.latitude, localizacao.coords.longitude, p.latitude, p.longitude));
     }
     return mapa;
@@ -324,7 +325,7 @@ export function PontosVendaListScreen({ navigation }: Props) {
 }
 
 function MapaPontosVenda({
-  pontosVenda,
+  pontosVenda: todas,
   posicao,
   onSelecionar,
 }: {
@@ -332,9 +333,12 @@ function MapaPontosVenda({
   posicao: { latitude: number; longitude: number } | null;
   onSelecionar: (pontoVenda: PontoVenda) => void;
 }) {
+  // Loja sem localização não tem pino (aparece na lista, docs/124 §2.4).
+  const pontosVenda = useMemo(() => todas.filter(temLocalizacao), [todas]);
   // Com a posição do promotor, enquadra ele + as lojas mais perto (docs/75 item 3) — a carteira
   // inteira pode estar espalhada pelo país e abria o mapa no Brasil todo. Sem posição, a carteira.
   const regiaoInicial = useMemo(() => {
+    if (!posicao && pontosVenda.length === 0) return undefined;
     if (!posicao) return calcularRegiao(pontosVenda);
     const maisPerto = [...pontosVenda]
       .sort((a, b) => distancia(posicao, a) - distancia(posicao, b))

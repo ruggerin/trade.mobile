@@ -55,8 +55,12 @@ export interface PontoVenda {
   codigo_externo: string | null;
   razao_social: string;
   fantasia: string;
-  latitude: number;
-  longitude: number;
+  // Nulas = loja sem localização (docs/124 §2.4): o check-in segue
+  // CHECKIN_LOJA_SEM_COORDENADA (lib/api/parametros.ts › buscarCheckinSemCoordenada).
+  latitude: number | null;
+  longitude: number | null;
+  // Coordenada veio do GPS de um check-in (modo CAPTURAR), não do cadastro. Ausente em cache antigo.
+  coordenada_capturada_em?: string | null;
   endereco: string;
   numero: string | null;
   bairro: string | null;
