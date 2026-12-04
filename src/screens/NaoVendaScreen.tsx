@@ -2,8 +2,13 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { listarMotivosNaoCompra, registrarNaoVenda } from '../lib/api/naoVendas';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { listarMotivosNaoCompra, registrarNaoVenda, type RegistrarNaoVendaPayload } from '../lib/api/naoVendas';
+import { useAuth } from '../lib/auth/AuthContext';
+import { ehErroDeRede } from '../lib/db/database';
+import { criarNaoVendaLocal } from '../lib/db/filaNaoVendas';
+import { processarFilaEnvio } from '../lib/filaEnvio';
+import { estaOnline } from '../lib/network';
 import { mensagemErroPedido } from '../lib/pedidoVenda';
 import { gerarUuidLocal } from '../lib/uuid';
 import type { VendasStackParamList } from '../navigation/VendasStack';
@@ -13,10 +18,12 @@ export type NaoVendaParams = { cliente: { id: string; fantasia: string }; visita
 type Props = NativeStackScreenProps<VendasStackParamList, 'NaoVenda'>;
 
 // "Passei e não vendeu" (docs/120): motivo do catálogo da empresa (admin › Motivos de não compra) e
-// uma observação opcional. Online por enquanto; o uuid_aparelho já deixa o reenvio sem duplicar.
+// uma observação opcional. Sem internet, fica na fila do aparelho e sobe sozinho (lib/filaNaoVendas.ts);
+// o uuid_aparelho deixa o reenvio sem duplicar.
 export function NaoVendaScreen({ navigation, route }: Props) {
   const { cliente, visitaServidorId } = route.params;
   const queryClient = useQueryClient();
+  const { usuario } = useAuth();
   const [motivoId, setMotivoId] = useState<string | null>(null);
   const [observacao, setObservacao] = useState('');
   // Um uuid por tela: tocar de novo depois de um erro de rede reenvia o mesmo registro.
@@ -25,18 +32,35 @@ export function NaoVendaScreen({ navigation, route }: Props) {
 
   const motivosQuery = useQuery({ queryKey: ['motivos-nao-compra'], queryFn: listarMotivosNaoCompra });
 
+  // 'enviado' = o servidor já tem; 'fila' = ficou no aparelho e sobe quando a rede voltar.
   const mutation = useMutation({
-    mutationFn: () =>
-      registrarNaoVenda({
+    mutationFn: async (): Promise<'enviado' | 'fila'> => {
+      const payload: RegistrarNaoVendaPayload = {
         ponto_venda_uuid: cliente.id,
         motivo_nao_compra_uuid: motivoId!,
         visita_uuid: visitaServidorId ?? null,
         observacao: observacao.trim() || null,
         uuid_aparelho: uuidAparelho,
         registrado_em: registradoEm,
-      }),
-    onSuccess: () => {
+      };
+      const enfileirar = async () => {
+        const motivo = motivosQuery.data?.find((m) => m.id === motivoId);
+        await criarNaoVendaLocal({ usuarioId: usuario!.id, payload, cliente, motivo: { id: motivoId!, descricao: motivo?.descricao ?? '' } });
+        void processarFilaEnvio(usuario!.id).catch(() => {});
+        return 'fila' as const;
+      };
+      if (usuario && !(await estaOnline())) return enfileirar();
+      try {
+        await registrarNaoVenda(payload);
+        return 'enviado';
+      } catch (err) {
+        if (usuario && ehErroDeRede(err)) return enfileirar();
+        throw err;
+      }
+    },
+    onSuccess: (resultado) => {
       void queryClient.invalidateQueries({ queryKey: ['nao-vendas'] });
+      if (resultado === 'fila') Alert.alert('Não venda na fila', 'Sem internet agora. Fica salva no aparelho e é enviada sozinha quando a rede voltar.');
       navigation.goBack();
     },
   });

@@ -81,6 +81,12 @@ jest.mock('./db/filaPedidosVenda', () => ({
 jest.mock('./filaPedidosVenda', () => ({
   enviarPedidosVendaPendentes: jest.fn().mockResolvedValue({ enviados: 0, comErro: 0 }),
 }));
+jest.mock('./db/filaNaoVendas', () => ({
+  contarNaoVendasLocaisPendentes: jest.fn().mockResolvedValue(0),
+}));
+jest.mock('./filaNaoVendas', () => ({
+  enviarNaoVendasPendentes: jest.fn().mockResolvedValue({ enviadas: 0, comErro: 0 }),
+}));
 
 const mockIniciarVisita = iniciarVisita as jest.MockedFunction<typeof iniciarVisita>;
 const mockCriarRegistro = criarRegistro as jest.MockedFunction<typeof criarRegistro>;
@@ -184,6 +190,8 @@ describe('processarFilaEnvio', () => {
       checkoutsConfirmados: 0,
       pedidosEnviados: 0,
       pedidosComErro: 0,
+      naoVendasEnviadas: 0,
+      naoVendasComErro: 0,
     });
     expect(mockListarVisitasLocaisPendentesOuRejeitadas).not.toHaveBeenCalled();
   });

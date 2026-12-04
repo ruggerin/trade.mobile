@@ -56,6 +56,7 @@ export async function enviarPedidosVendaPendentes(usuarioId: string): Promise<Re
         })),
         ...(pedido.planoPagamentoId ? { plano_pagamento_uuid: pedido.planoPagamentoId } : {}),
         ...(pedido.cobrancaId ? { cobranca_uuid: pedido.cobrancaId } : {}),
+        ...(pedido.cabecalho ?? {}),
         uuid_aparelho: pedido.id,
         criado_offline_em: pedido.criadoEm,
       });

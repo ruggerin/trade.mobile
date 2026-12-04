@@ -87,6 +87,17 @@ describe('pedidoVenda', () => {
     expect(modoVendas(null)).toBe(false);
   });
 
+  it('modo vendas pelo perfil: vendedor numa empresa com trade, ao lado do promotor', () => {
+    const empresa = { id: 'e', razao_social: 'X', nome_fantasia: 'X', cnpj: '1', ativo: true, pedidos_venda_habilitado: true, trade_habilitado: true };
+    const usuario = (permissoes: string[]) =>
+      ({ id: '1', nome: 'A', email: 'a@a', user_type: 'PROMOTOR', ativo: true, avatar_url: null, foto_url: null, empresa, perfil: { id: 'p', nome: 'P', permissoes } }) as Usuario;
+    expect(modoVendas(usuario(['pedidos_venda.criar', 'pedidos_venda.modo_vendedor']))).toBe(true);
+    // Promotor que também emite pedido segue no app de trade.
+    expect(modoVendas(usuario(['pedidos_venda.criar']))).toBe(false);
+    // A marca sozinha (sem emitir pedido) não vale.
+    expect(modoVendas(usuario(['pedidos_venda.modo_vendedor']))).toBe(false);
+  });
+
   it('selo do ERP: nada fora da fila, número e posição depois de importado (docs/118)', () => {
     const erp = { situacao: null, numero_pedido: null, mensagem: null, posicao: null, pedido: null };
     expect(seloErp(undefined)).toBeNull();

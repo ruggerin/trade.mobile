@@ -97,4 +97,14 @@ export const cores = {
 
   branco: neutro[0],
   preto: '#000000',
+
+  // Topo do pedido de venda (docs/121): cartão índigo escuro com o total e a linha âmbar do mínimo.
+  ticket: indigo[900],
+  ticketTexto: neutro[0],
+  ticketTextoSecundario: indigo[200],
+  ticketChip: 'rgba(255,255,255,0.12)',
+  ticketChipBorda: 'rgba(255,255,255,0.24)',
+  ticketChipMarcado: amber[300],
+  ticketMeta: amber[400],
+  ticketMetaTrilho: 'rgba(255,255,255,0.16)',
 } as const;

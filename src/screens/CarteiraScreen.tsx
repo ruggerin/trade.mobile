@@ -13,6 +13,7 @@ import { useRecarregarAoFocar } from '../lib/useRecarregarAoFocar';
 import { usePedidosNaFila } from '../components/PedidosNaFila';
 import type { VendasStackParamList } from '../navigation/VendasStack';
 import { cores, espaco, raio, sombraCard, tipografia } from '../theme';
+import { useAuth } from '../lib/auth/AuthContext';
 
 type Props = NativeStackScreenProps<VendasStackParamList, 'Carteira'>;
 type Aba = 'rota' | 'todos';
@@ -22,6 +23,7 @@ type Aba = 'rota' | 'todos';
 // precisam de rede — sem ela, a lista aparece sem a situação do dia.
 export function CarteiraScreen({ navigation }: Props) {
   const hoje = useMemo(() => dataLocal(new Date()), []);
+  const { usuario } = useAuth();
   const [aba, setAba] = useState<Aba>('rota');
   const [busca, setBusca] = useState('');
 
@@ -36,7 +38,7 @@ export function CarteiraScreen({ navigation }: Props) {
   });
   const naoVendasQuery = useQuery({
     queryKey: ['nao-vendas', hoje],
-    queryFn: () => listarMinhasNaoVendas({ de: hoje, ate: hoje }),
+    queryFn: () => listarMinhasNaoVendas({ de: hoje, ate: hoje }, usuario?.id),
   });
   const { atualizando, puxarParaAtualizar } = useRecarregarAoFocar(
     clientesQuery.refetch,

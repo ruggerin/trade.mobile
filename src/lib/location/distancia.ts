@@ -20,3 +20,11 @@ export function calcularDistanciaMetros(
 
   return raioTerraMetros * c;
 }
+
+// Loja sem localização (cliente do ERP sem coordenada, docs/124 §2.4) fica fora do mapa e da
+// distância; o check-in dela segue CHECKIN_LOJA_SEM_COORDENADA.
+export function temLocalizacao<T extends { latitude: number | null; longitude: number | null }>(
+  ponto: T,
+): ponto is T & { latitude: number; longitude: number } {
+  return ponto.latitude !== null && ponto.longitude !== null;
+}

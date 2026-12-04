@@ -1,4 +1,4 @@
-import type { Cobranca, PlanoPagamento } from '../../types/api';
+import type { Cobranca, Filial, PlanoPagamento, RegrasComerciais, TipoVenda } from '../../types/api';
 import { getDatabase, escrever } from '../db/database';
 import { redeComPrazo } from '../redeComPrazo';
 import { apiClient } from './client';
@@ -9,6 +9,10 @@ import { apiClient } from './client';
 export interface CondicoesPagamento {
   planos_pagamento: PlanoPagamento[];
   cobrancas: Cobranca[];
+  // docs/121 — ausentes na API anterior (e no cache salvo antes dela).
+  filiais?: Filial[];
+  tipos_venda?: TipoVenda[];
+  regras?: RegrasComerciais;
 }
 
 async function lerCache(): Promise<CondicoesPagamento | null> {

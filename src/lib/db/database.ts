@@ -318,7 +318,20 @@ async function abrirEMigrar(): Promise<SQLite.SQLiteDatabase> {
       atualizado_em TEXT NOT NULL
     );
 
+    -- "Não vendeu" feito sem internet (docs/120). id = uuid_aparelho: reenviar não duplica. Sai da
+    -- fila quando o servidor aceita; ERRO = recusa de regra. Ver lib/db/filaNaoVendas.ts.
+    CREATE TABLE IF NOT EXISTS fila_nao_vendas (
+      id TEXT PRIMARY KEY NOT NULL,
+      usuario_id TEXT NOT NULL,
+      dados_json TEXT NOT NULL,
+      status TEXT NOT NULL,
+      erro TEXT,
+      criado_em TEXT NOT NULL,
+      atualizado_em TEXT NOT NULL
+    );
+
     -- Planos de pagamento e cobranças (docs/120) — uma linha só, com o JSON da API. Cache de leitura.
+    -- A mesma tabela guarda, com id 'motivos_nao_compra', os motivos do "não vendeu".
     CREATE TABLE IF NOT EXISTS condicoes_pagamento (
       id TEXT PRIMARY KEY NOT NULL,
       dados TEXT NOT NULL,

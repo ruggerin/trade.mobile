@@ -1,3 +1,4 @@
+import { consultaComCache } from '../db/consultasCache';
 import { apiClient } from './client';
 
 // Histórico da loja (docs/28-RELATORIOS-FEEDBACK-HISTORICO.md §4): só consulta, online. Sem cache
@@ -60,8 +61,9 @@ export interface PedidoLoja {
 
 // Pedidos do ERP gravados por um integrador — nunca têm valor monetário (promotor não vê preço).
 export async function buscarPedidosLoja(pontoVendaUuid: string): Promise<PedidoLoja[]> {
-  const { data } = await apiClient.get<{ pedidos: PedidoLoja[] }>(`/pontos-venda/${pontoVendaUuid}/pedidos`);
-  return data.pedidos;
+  return consultaComCache(`pedidos-loja:${pontoVendaUuid}`, async () =>
+    (await apiClient.get<{ pedidos: PedidoLoja[] }>(`/pontos-venda/${pontoVendaUuid}/pedidos`)).data.pedidos,
+  );
 }
 
 /** Um pedido só — tela de detalhe (aberta pelo cartão da loja ou pelo sino). */
@@ -87,6 +89,7 @@ export interface AvisoPedido {
 }
 
 export async function buscarAvisosPedido(): Promise<{ total: number; avisos: AvisoPedido[] }> {
-  const { data } = await apiClient.get<{ total: number; avisos: AvisoPedido[] }>('/pedidos/notificacoes');
-  return data;
+  return consultaComCache('avisos-pedido', async () =>
+    (await apiClient.get<{ total: number; avisos: AvisoPedido[] }>('/pedidos/notificacoes')).data,
+  );
 }

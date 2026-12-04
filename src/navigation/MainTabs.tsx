@@ -6,8 +6,8 @@ import { useEffect, useRef, useState } from 'react';
 import { AppState, StyleSheet, View, type AppStateStatus } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BotaoNotificacoes } from '../components/BotaoNotificacoes';
+import { BotaoVoltarInicio } from '../components/BotaoVoltarInicio';
 import { FaixaAtualizacao } from '../components/FaixaAtualizacao';
-import { FaixaModoOffline } from '../components/FaixaModoOffline';
 import { OfertaBiometriaModal } from '../components/OfertaBiometriaModal';
 import { PermissaoRastreamentoModal } from '../components/PermissaoRastreamentoModal';
 import { AvisoRastreamento, BloqueioRastreamento } from '../components/RastreamentoExigencia';
@@ -29,9 +29,9 @@ import { cores, neutro } from '../theme';
 import { AgendaStack, type AgendaStackParamList } from './AgendaStack';
 import { HistoricoStack, type HistoricoStackParamList } from './HistoricoStack';
 import { PlanogramasStack } from './PlanogramasStack';
-import { PedidosStack } from './PedidosStack';
+import { PedidosStack, type PedidosStackParamList } from './PedidosStack';
 import { PontosVendaStack } from './PontosVendaStack';
-import { VendasStack } from './VendasStack';
+import { VendasStack, type VendasStackParamList } from './VendasStack';
 
 type IconeMdi = keyof typeof MaterialCommunityIcons.glyphMap;
 
@@ -57,9 +57,9 @@ export type MainTabsParamList = {
   PontosVenda: undefined;
   // Modo vendas (docs/120, lib/pedidoVenda.ts modoVendas): carteira de clientes no lugar de Agenda
   // e Lojas, numa empresa só de vendas.
-  Carteira: undefined;
+  Carteira: NavigatorScreenParams<VendasStackParamList> | undefined;
   // Só existe no "modo Vendedor" (perfil com pedidos_venda.criar), ver docs/38-PEDIDO-VENDEDOR.md §4.
-  Pedidos: undefined;
+  Pedidos: NavigatorScreenParams<PedidosStackParamList> | undefined;
   Planogramas: undefined;
   // Aninhado (não `undefined`) desde que o sino de notificações passou a navegar direto pra
   // dentro desta aba de qualquer lugar do app — ver components/BotaoNotificacoes.tsx e
@@ -115,7 +115,7 @@ export function MainTabs() {
   });
 
   // Catálogo de venda no aparelho (docs/120) — o pedido sem internet busca produto e preço nele.
-  // Só para quem tira pedido; baixa de novo quando passa da validade, nunca trava a tela.
+  // Só para quem emite pedido; baixa de novo quando passa da validade, nunca trava a tela.
   const tiraPedido = podeTirarPedido(usuario);
   useEffect(() => {
     if (tiraPedido) void atualizarCatalogoVendaSeNecessario();
@@ -217,12 +217,13 @@ export function MainTabs() {
       visible={Boolean(biometria?.perguntar) && !rastreamento.explicando && !rastreamento.bloquear}
       onResponder={definirBiometria}
     />
-    {/* docs/108 §5.5 — "entrou sem internet" / "sem internet ou conexão lenta". */}
-    <FaixaModoOffline />
     {/* docs/112 — update OTA baixado: um toque aplica, sem "Forçar parada". Some durante visita. */}
     <FaixaAtualizacao />
     <RastreamentoContext.Provider value={rastreamento}>
     <Tab.Navigator
+      // Modo vendas: sem barra de abas — a home do vendedor leva a tudo (as rotas continuam, para o
+      // sino e o toque no push abrirem notificações e pedidos).
+      tabBar={vendas ? () => null : undefined}
       screenOptions={({ route }) => ({
         tabBarActiveTintColor: cores.primaria,
         tabBarInactiveTintColor: neutro[400],
@@ -239,7 +240,7 @@ export function MainTabs() {
       })}
     >
       {vendas ? (
-        <Tab.Screen name="Carteira" component={VendasStack} options={{ title: 'Carteira', headerShown: false }} />
+        <Tab.Screen name="Carteira" component={VendasStack} options={{ title: 'Início', headerShown: false }} />
       ) : (
         <>
           <Tab.Screen name="Agenda" component={AgendaStack} options={{ title: 'Agenda', headerShown: false }} />
@@ -279,6 +280,7 @@ export function MainTabs() {
           options={{
             title: 'Pontos',
             headerTitle: 'Seus pontos',
+            headerLeft: vendas ? () => <BotaoVoltarInicio /> : undefined,
             tabBarBadge: xpHoje ? `+${formatarXp(xpHoje)}` : undefined,
             tabBarBadgeStyle: styles.selo,
           }}
@@ -287,7 +289,7 @@ export function MainTabs() {
       <Tab.Screen
         name="Perfil"
         component={PerfilScreen}
-        options={{ title: 'Perfil', headerRight: () => <BotaoNotificacoes /> }}
+        options={{ title: 'Perfil', headerRight: () => <BotaoNotificacoes />, headerLeft: vendas ? () => <BotaoVoltarInicio /> : undefined }}
       />
     </Tab.Navigator>
     </RastreamentoContext.Provider>

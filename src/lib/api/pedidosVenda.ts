@@ -1,4 +1,5 @@
 import type { PaginatedMeta, PedidoVenda, StatusPedidoVenda } from '../../types/api';
+import { consultaComCache } from '../db/consultasCache';
 import { apiClient } from './client';
 
 // Pedido de Venda ("modo Vendedor") — ação online na v1, sem fila offline: preço mínimo e
@@ -22,8 +23,24 @@ export async function listarMeusPedidosVenda(
     per_page?: number;
   } = {},
 ): Promise<PedidosVendaListResponse> {
-  const { data } = await apiClient.get<PedidosVendaListResponse>('/pedidos-venda', { params: filtros });
-  return data;
+  // Última resposta guardada por filtro (docs/122): home, carteira e ficha abrem sem internet.
+  return consultaComCache(`pedidos-venda:${JSON.stringify(filtros)}`, async () => {
+    const { data } = await apiClient.get<PedidosVendaListResponse>('/pedidos-venda', { params: filtros });
+    return data;
+  });
+}
+
+/**
+ * Todas as páginas do período (home e desempenho do vendedor): de 500 em 500 até a última. Um
+ * vendedor raramente passa de uma página no mês, mas o total não pode sair cortado quando passa.
+ */
+export async function listarTodosMeusPedidosVenda(filtros: { data_inicio: string; data_fim: string }): Promise<PedidoVenda[]> {
+  const pedidos: PedidoVenda[] = [];
+  for (let pagina = 1; ; pagina++) {
+    const { pedidos_venda, meta } = await listarMeusPedidosVenda({ ...filtros, per_page: 500, page: pagina });
+    pedidos.push(...pedidos_venda);
+    if (pagina >= (meta?.last_page ?? 1)) return pedidos;
+  }
 }
 
 // O que o usuário pode fazer AGORA com o pedido — calculado no backend.
@@ -43,6 +60,8 @@ export interface PedidoVendaDetailResponse {
 }
 
 export async function buscarPedidoVenda(uuid: string): Promise<PedidoVendaDetailResponse> {
+  // Sem cache de propósito: a tela de edição decide pelas `permissoes` — versão antiga deixaria
+  // editar pedido que já foi enviado.
   const { data } = await apiClient.get<PedidoVendaDetailResponse>(`/pedidos-venda/${uuid}`);
   return data;
 }
@@ -59,6 +78,12 @@ export interface ItemPedidoVendaPayload {
 export interface PagamentoPedidoPayload {
   plano_pagamento_uuid?: string | null;
   cobranca_uuid?: string | null;
+  // Cabeçalho (docs/121): null = o padrão (filial do cliente, tipo de venda padrão).
+  filial_uuid?: string | null;
+  tipo_venda_uuid?: string | null;
+  numero_pedido_cliente?: string | null;
+  previsao_entrega?: string | null;
+  observacao_entrega?: string | null;
 }
 
 export async function criarPedidoVenda(payload: PagamentoPedidoPayload & {
@@ -116,6 +141,9 @@ export interface UltimaCompra {
 }
 
 export async function buscarUltimaCompra(pontoVendaUuid: string): Promise<UltimaCompra | null> {
-  const { data } = await apiClient.get<{ ultima_compra: UltimaCompra | null }>(`/pontos-venda/${pontoVendaUuid}/ultima-compra`);
+  // Guarda a resposta inteira: `null` (cliente sem compra) também é resposta, não "sem cache".
+  const data = await consultaComCache(`ultima-compra:${pontoVendaUuid}`, async () =>
+    (await apiClient.get<{ ultima_compra: UltimaCompra | null }>(`/pontos-venda/${pontoVendaUuid}/ultima-compra`)).data,
+  );
   return data.ultima_compra;
 }

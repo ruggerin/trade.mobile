@@ -1,4 +1,4 @@
-import type { AutonomiaPromotor } from '../../types/api';
+import type { AutonomiaPromotor, Usuario } from '../../types/api';
 import { HORAS_OFFLINE_PADRAO } from '../auth/acessoOffline';
 import { lerParametrosCache, salvarParametrosCache } from '../db/parametrosCache';
 import { apiClient } from './client';
@@ -36,6 +36,16 @@ export async function buscarRaioCheckinMetros(): Promise<number> {
 
   const valor = Number(parametro.valor);
   return Number.isFinite(valor) ? valor : RAIO_CHECKIN_PADRAO_METROS;
+}
+
+// Check-in em loja sem localização (cliente do ERP sem coordenada, docs/124 §2.4) — mesmo
+// padrão de App\Support\CheckinSemCoordenada: ausente, inativo ou valor desconhecido = BLOQUEAR.
+export type ModoCheckinSemCoordenada = 'BLOQUEAR' | 'LIBERAR' | 'CAPTURAR';
+
+export async function buscarCheckinSemCoordenada(): Promise<ModoCheckinSemCoordenada> {
+  const parametros = await buscarParametros();
+  const valor = parametros.find((p) => p.chave === 'CHECKIN_LOJA_SEM_COORDENADA' && p.ativo)?.valor?.trim().toUpperCase();
+  return valor === 'LIBERAR' || valor === 'CAPTURAR' ? valor : 'BLOQUEAR';
 }
 
 // Autonomia do promotor sobre vincular produto existente ao sortimento do PDV — ver
@@ -80,10 +90,13 @@ export async function buscarCancelamentoVisitaPermitido(): Promise<boolean> {
   return VALORES_VERDADEIROS.includes(parametro.valor.toLowerCase());
 }
 
-// Se o vendedor pode tirar Pedido de Venda fora de uma visita — ver
+// Se o vendedor pode emitir Pedido de Venda fora de uma visita — ver
 // App\Support\PedidoVendaSemVisita. Ausente/inativo = false: pedido só dentro da visita em
-// andamento. Só controla o que o app oferece; quem barra de verdade é o backend.
-export async function buscarPedidoSemVisitaPermitido(): Promise<boolean> {
+// andamento. Só controla o que o app oferece; quem barra de verdade é o backend. O perfil sobrescreve
+// a empresa: com pedidos_venda.sem_visita (ex.: representante autônomo) o vendedor emite fora de
+// visita mesmo com o parâmetro desligado — mesma regra de PedidoVendaSemVisita::permitidoPara.
+export async function buscarPedidoSemVisitaPermitido(usuario?: Usuario | null): Promise<boolean> {
+  if (usuario?.perfil?.permissoes?.includes('pedidos_venda.sem_visita')) return true;
   const parametros = await buscarParametros();
   const parametro = parametros.find((p) => p.chave === 'PEDIDO_VENDA_SEM_VISITA_PERMITIDO');
   if (!parametro || !parametro.ativo) return false;

@@ -5,7 +5,9 @@ import { comTransacao, getDatabase } from './database';
 // Substitui tudo a cada carga — o que veio agora é o catálogo inteiro.
 
 export function textoDeBusca(p: ProdutoCatalogo): string {
-  return [p.descricao, p.codigo_barras, p.codigo_externo].filter(Boolean).join(' ').toLowerCase();
+  // Com o EAN de cada embalagem: sem internet, bipar a caixa também acha o produto.
+  const eans = (p.embalagens ?? []).map((e) => e.codigo_barras);
+  return [p.descricao, p.codigo_barras, p.codigo_externo, ...eans].filter(Boolean).join(' ').toLowerCase();
 }
 
 export async function salvarProdutosVendaCache(produtos: ProdutoCatalogo[]): Promise<void> {

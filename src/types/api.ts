@@ -57,8 +57,12 @@ export interface PontoVenda {
   codigo_externo: string | null;
   razao_social: string;
   fantasia: string;
-  latitude: number;
-  longitude: number;
+  // Nulas = loja sem localização (cliente do ERP sem coordenada, docs/124 §2.4): o check-in segue
+  // CHECKIN_LOJA_SEM_COORDENADA (lib/api/parametros.ts › buscarCheckinSemCoordenada).
+  latitude: number | null;
+  longitude: number | null;
+  // Coordenada veio do GPS de um check-in (modo CAPTURAR), não do cadastro. Ausente em cache antigo.
+  coordenada_capturada_em?: string | null;
   endereco: string;
   numero: string | null;
   bairro: string | null;
@@ -83,8 +87,30 @@ export interface PontoVenda {
   // Vendedores do ERP que atendem a loja (carteira, docs/73 §11.1) — só no detalhe (online). O
   // e-mail não vem pro promotor.
   vendedores?: VendedorDaLoja[];
-  // Crédito do cliente vindo do ERP (docs/120) — só para quem tira pedido; null = ERP não mandou.
-  credito?: { limite: number | null; disponivel: number | null; titulos_vencidos: number | null; atualizado_em: string } | null;
+  // Crédito do cliente vindo do ERP (docs/120) — só para quem emite pedido; null = ERP não mandou.
+  credito?: { limite: number | null; disponivel: number | null; titulos_vencidos: number | null; titulos_vencidos_qtd?: number | null; atualizado_em: string } | null;
+  // Bloqueio e cadastro comercial do ERP (docs/120 §4.2); só para quem emite pedido.
+  comercial?: {
+    bloqueado: boolean;
+    motivo_bloqueio: string | null;
+    filial_id: string | null;
+    regiao_id: string | null;
+    plano_pagamento_padrao_id: string | null;
+    cobranca_padrao_id: string | null;
+    planos_permitidos: string[];
+  };
+  // Cadastro do ERP para a aba Cadastro da ficha (docs/123 §2); null quando o ERP não manda,
+  // ausente em cache antigo.
+  tipo_pessoa?: 'F' | 'J' | null;
+  inscricao_estadual?: string | null;
+  complemento?: string | null;
+  ponto_referencia?: string | null;
+  email_nfe?: string | null;
+  cliente_desde?: string | null;
+  ultima_compra_em?: string | null;
+  observacao_comercial?: string | null;
+  contato_nome?: string | null;
+  contato_telefone?: string | null;
   ativo: boolean;
 }
 
@@ -453,6 +479,27 @@ export interface ProdutoCatalogo {
   aceita_fracao?: boolean | null;
   embalagens?: EmbalagemProduto[];
   estoque_disponivel?: number | null;
+  // Por filial (docs/120 §4.7): a linha da filial do pedido; sem ela, a de filial nula.
+  por_filial?: ProdutoNaFilial[];
+  // Preço por região nas 7 colunas (docs/120 §4.6); regiao_id nulo = tabela geral.
+  precos?: PrecoRegiao[];
+}
+
+export interface ProdutoNaFilial {
+  filial_id: string | null;
+  estoque_disponivel: number | null;
+  estoque_atualizado_em: string | null;
+  multiplo_venda: number | null;
+  aceita_fracao: boolean | null;
+  venda_bloqueada: boolean;
+}
+
+export interface PrecoRegiao {
+  regiao_id: string | null;
+  // Colunas 1 a 7; null = vazia (cai na 1).
+  colunas: (number | null)[];
+  desconto_maximo_pct: number | null;
+  preco_minimo: number | null;
 }
 
 export interface EmbalagemProduto {
@@ -471,6 +518,10 @@ export interface PlanoPagamento {
   descricao: string;
   valor_minimo: number | null;
   prazo_medio_dias: number | null;
+  // Coluna de preço (1 a 7) e filiais onde vale (vazio = todas). Ausentes na API anterior.
+  coluna_preco?: number;
+  tipo?: 'A_VISTA' | 'A_PRAZO' | 'BONIFICACAO';
+  filiais?: string[];
 }
 
 export interface Cobranca {
@@ -479,6 +530,41 @@ export interface Cobranca {
   descricao: string;
   valor_minimo: number | null;
   planos: string[];
+  prazo_maximo_dias?: number | null;
+  exige_credito?: boolean;
+  bonificacao?: boolean;
+  filial_id?: string | null;
+}
+
+// Cabeçalho do pedido (docs/121): de onde fatura e o tipo de venda.
+export interface Filial {
+  id: string;
+  codigo_externo: string;
+  nome: string;
+  uf: string | null;
+  aceita_venda_sem_estoque: boolean;
+}
+
+export interface TipoVenda {
+  id: string;
+  codigo_externo: string;
+  descricao: string;
+  natureza: 'VENDA' | 'BONIFICACAO' | 'TROCA';
+  exige_autorizacao: boolean;
+  padrao: boolean;
+}
+
+// Regras comerciais da empresa (docs/120 §6). O app só avisa; quem decide é o servidor.
+export type ModoRegra = 'DESLIGADO' | 'AVISA' | 'IMPEDE';
+
+export interface RegrasComerciais {
+  cliente_bloqueado: ModoRegra;
+  limite_credito: ModoRegra;
+  valor_minimo: ModoRegra;
+  estoque: ModoRegra;
+  multiplo: ModoRegra;
+  exige_plano: boolean;
+  mostrar_estoque: boolean;
 }
 
 // Pedido de Venda digitado pelo vendedor (docs/38-PEDIDO-VENDEDOR.md) — espelha
@@ -538,6 +624,12 @@ export interface PedidoVenda {
   // Camada comercial (docs/120); null quando a empresa não usa.
   plano_pagamento?: { id: string; descricao: string } | null;
   cobranca?: { id: string; descricao: string } | null;
+  // Cabeçalho (docs/121). Ausentes na API anterior.
+  filial?: { id: string; nome: string } | null;
+  tipo_venda?: { id: string; descricao: string; natureza: TipoVenda['natureza'] } | null;
+  numero_pedido_cliente?: string | null;
+  previsao_entrega?: string | null;
+  observacao_entrega?: string | null;
   visita_id?: string | null;
   observacao: string | null;
   total: number | null;

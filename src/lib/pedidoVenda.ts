@@ -12,11 +12,13 @@ export function podeTirarPedido(usuario: Usuario | null): boolean {
   return usuario.perfil?.permissoes?.includes('pedidos_venda.criar') ?? false;
 }
 
-// Modo vendas (docs/120): vendedor numa empresa só de vendas (trade desligado pelo superadmin). O
-// app abre na carteira de clientes e esconde lojas, planogramas e o histórico de visitas. Empresa
-// com trade e vendas segue no app de hoje, com a aba Pedidos a mais.
+// Modo vendas (docs/120): o app abre na home do vendedor e esconde lojas, planogramas e o
+// histórico de visitas. Vale para quem emite pedido numa empresa só de vendas (trade desligado pelo
+// superadmin) ou, em empresa com trade, para o perfil marcado "Usar o app como vendedor" — na mesma
+// empresa, o promotor segue no app de trade (com a aba Pedidos, se emite pedido).
 export function modoVendas(usuario: Usuario | null): boolean {
-  return podeTirarPedido(usuario) && usuario?.empresa?.trade_habilitado === false;
+  if (!podeTirarPedido(usuario)) return false;
+  return usuario?.empresa?.trade_habilitado === false || (usuario?.perfil?.permissoes?.includes('pedidos_venda.modo_vendedor') ?? false);
 }
 
 // Mesma fórmula do backend (PedidoVendaItem::precoMinimo) — só pra avisar enquanto digita; quem
@@ -117,4 +119,26 @@ export function textoDoPedidoParaCliente(pedido: PedidoVenda, empresa: string | 
   ]
     .filter((l) => l !== null)
     .join('\n');
+}
+
+// Previsão de entrega (docs/121): "26/11/2026" ↔ "2026-11-26". Data inválida ou antes de hoje = null.
+export function dataDigitadaParaIso(v: string, hoje: Date = new Date()): string | null {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(v.trim());
+  if (!m) return null;
+  const [, d, mes, a] = m;
+  const data = new Date(Number(a), Number(mes) - 1, Number(d));
+  if (data.getDate() !== Number(d) || data.getMonth() !== Number(mes) - 1) return null;
+  const inicioDeHoje = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+  return data < inicioDeHoje ? null : `${a}-${mes}-${d}`;
+}
+
+export function isoParaDataDigitada(iso: string | null | undefined): string {
+  const m = iso ? /^(\d{4})-(\d{2})-(\d{2})/.exec(iso) : null;
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : '';
+}
+
+/** Máscara dd/mm/aaaa enquanto digita (só dígitos). */
+export function mascararData(v: string): string {
+  const d = v.replace(/\D/g, '').slice(0, 8);
+  return [d.slice(0, 2), d.slice(2, 4), d.slice(4)].filter(Boolean).join('/');
 }

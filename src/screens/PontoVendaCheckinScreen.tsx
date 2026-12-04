@@ -15,9 +15,9 @@ import { useAuth } from '../lib/auth/AuthContext';
 import { buscarSaidaDetectada, liberarVisita, type LiberacaoVisita } from '../lib/api/visitas';
 import { exigeAgenda, exigeSequencia } from '../lib/rotaObrigatoria';
 import { escolherOrdemDaLoja, listarOrdensServicoPendentes } from '../lib/api/ordensServico';
-import { buscarConfigCheckout, buscarRaioCheckinMetros } from '../lib/api/parametros';
+import { buscarCheckinSemCoordenada, buscarConfigCheckout, buscarRaioCheckinMetros } from '../lib/api/parametros';
 import { buscarAgendaSemanal } from '../lib/api/pontosVenda';
-import { calcularDistanciaMetros } from '../lib/location/distancia';
+import { calcularDistanciaMetros, temLocalizacao } from '../lib/location/distancia';
 import { LocalizacaoDemorouError, obterLocalizacaoAtual, useLocalizacaoAtual } from '../lib/location/useLocalizacaoAtual';
 import type { PontosVendaStackParamList } from '../navigation/PontosVendaStack';
 import type { OrdemServico } from '../types/api';
@@ -195,6 +195,18 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
   });
   const raio = raioQuery.data ?? 200;
 
+  // Loja sem localização (docs/124 §2.4): sem pino, sem raio, sem distância. O check-in segue
+  // CHECKIN_LOJA_SEM_COORDENADA — a API decide de novo; aqui só evita criar uma visita local que
+  // seria recusada depois (BLOQUEAR).
+  const lojaComLocalizacao = temLocalizacao(pontoVenda) ? pontoVenda : null;
+  const modoSemLocalizacaoQuery = useQuery({
+    queryKey: ['parametros', 'checkin-sem-coordenada'],
+    queryFn: buscarCheckinSemCoordenada,
+    enabled: !lojaComLocalizacao,
+  });
+  const modoSemLocalizacao = lojaComLocalizacao ? null : (modoSemLocalizacaoQuery.data ?? 'BLOQUEAR');
+  const semLocalizacaoBloqueada = modoSemLocalizacao === 'BLOQUEAR';
+
   // Dias da semana com atendimento (destaque abaixo dos atalhos) — online-only e silencioso,
   // mesmo raciocínio do HistoricoLojaCard: dado secundário, sem cache, sem bloquear o check-in
   // se faltar rede (a seção some sozinha, ver diasAtendimento abaixo).
@@ -206,17 +218,20 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
   const diasAtendimento = agendaSemanalQuery.data ?? [];
 
   const distancia = useMemo(() => {
-    if (!localizacao.coords) return null;
+    if (!localizacao.coords || !lojaComLocalizacao) return null;
     return calcularDistanciaMetros(
       localizacao.coords.latitude,
       localizacao.coords.longitude,
-      pontoVenda.latitude,
-      pontoVenda.longitude,
+      lojaComLocalizacao.latitude,
+      lojaComLocalizacao.longitude,
     );
-  }, [localizacao.coords, pontoVenda.latitude, pontoVenda.longitude]);
+  }, [localizacao.coords, lojaComLocalizacao]);
 
   const semLimite = !Number.isFinite(raio);
-  const dentroDoRaio = semLimite || (distancia !== null && distancia <= raio);
+  // Sem localização liberada (LIBERAR/CAPTURAR) conta como "dentro": não há raio a respeitar.
+  const dentroDoRaio = lojaComLocalizacao
+    ? semLimite || (distancia !== null && distancia <= raio)
+    : !semLocalizacaoBloqueada;
 
   const checkinMutation = useMutation({
     mutationFn: async () => {
@@ -293,6 +308,10 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
       setPedindoAutorizacao(true);
       return;
     }
+    if (semLocalizacaoBloqueada) {
+      Alert.alert('Loja sem localização', 'Esta loja ainda não tem localização cadastrada. Peça ao seu gestor para marcar a loja no mapa.');
+      return;
+    }
     if (iniciandoRef.current) return;
     iniciandoRef.current = true;
     checkinMutation.mutate();
@@ -308,7 +327,11 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
   }, [iniciarAposFinalizar, visitaEmAndamento]);
 
   function abrirRota() {
-    void Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${pontoVenda.latitude},${pontoVenda.longitude}`);
+    // Sem localização, a rota vai pelo endereço.
+    const destino = lojaComLocalizacao
+      ? `${lojaComLocalizacao.latitude},${lojaComLocalizacao.longitude}`
+      : encodeURIComponent([pontoVenda.endereco, pontoVenda.numero, pontoVenda.bairro, pontoVenda.cidade, pontoVenda.uf].filter(Boolean).join(', '));
+    void Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${destino}`);
   }
 
   function ligar() {
@@ -337,25 +360,29 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
     );
   }
 
+  // Centro do mapa: a loja, ou você quando a loja não tem localização.
+  const centroMapa = lojaComLocalizacao ?? localizacao.coords;
   const marcadoresMapa = localizacao.coords && (
     <>
-      <Marker
-        coordinate={{ latitude: pontoVenda.latitude, longitude: pontoVenda.longitude }}
-        title={pontoVenda.fantasia}
-        anchor={{ x: 0.5, y: 1 }}
-      >
-        <View style={styles.pinLoja}>
-          <MaterialCommunityIcons name="storefront" size={17} color={cores.branco} style={styles.pinLojaIcone} />
-        </View>
-      </Marker>
+      {lojaComLocalizacao && (
+        <Marker
+          coordinate={{ latitude: lojaComLocalizacao.latitude, longitude: lojaComLocalizacao.longitude }}
+          title={pontoVenda.fantasia}
+          anchor={{ x: 0.5, y: 1 }}
+        >
+          <View style={styles.pinLoja}>
+            <MaterialCommunityIcons name="storefront" size={17} color={cores.branco} style={styles.pinLojaIcone} />
+          </View>
+        </Marker>
+      )}
       <Marker coordinate={localizacao.coords} title="Você" anchor={{ x: 0.5, y: 0.5 }}>
         <View style={styles.pontoUsuario} />
       </Marker>
       {/* raio Infinity (empresa desativou a validação de propósito, ver lib/api/parametros.ts)
           não tem um círculo geométrico válido pra desenhar. */}
-      {!semLimite && (
+      {!semLimite && lojaComLocalizacao && (
         <Circle
-          center={{ latitude: pontoVenda.latitude, longitude: pontoVenda.longitude }}
+          center={{ latitude: lojaComLocalizacao.latitude, longitude: lojaComLocalizacao.longitude }}
           radius={raio}
           strokeColor="rgba(79, 70, 229, 0.5)"
           fillColor="rgba(79, 70, 229, 0.12)"
@@ -372,13 +399,13 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
           onPress={() => localizacao.coords && setMapaExpandido(true)}
           disabled={!localizacao.coords}
         >
-          {localizacao.coords ? (
+          {localizacao.coords && centroMapa ? (
             <MapView
               userInterfaceStyle="light"
               style={styles.mapa}
               initialRegion={{
-                latitude: pontoVenda.latitude,
-                longitude: pontoVenda.longitude,
+                latitude: centroMapa.latitude,
+                longitude: centroMapa.longitude,
                 latitudeDelta: 0.01,
                 longitudeDelta: 0.01,
               }}
@@ -410,7 +437,7 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
               <View style={[styles.chipPonto, { backgroundColor: verde[600] }]} />
               <Text style={styles.chipTexto}>Você</Text>
             </View>
-            {!semLimite && (
+            {!semLimite && lojaComLocalizacao && (
               <View style={styles.chip}>
                 <View style={[styles.chipQuadrado, { backgroundColor: cores.primaria }]} />
                 <Text style={styles.chipTexto}>Raio {Math.round(raio)}m</Text>
@@ -436,10 +463,18 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
             </View>
             <View style={styles.distanciaTextos}>
               <Text style={[styles.distanciaTitulo, { color: dentroDoRaio ? cores.sucesso : amber[700] }]}>
-                {semLimite ? 'Sem limite de distância' : dentroDoRaio ? 'Dentro do raio' : 'Fora do raio'}
+                {!lojaComLocalizacao
+                  ? 'Loja sem localização'
+                  : semLimite ? 'Sem limite de distância' : dentroDoRaio ? 'Dentro do raio' : 'Fora do raio'}
               </Text>
               <Text style={styles.distanciaSubtitulo}>
-                {semLimite
+                {modoSemLocalizacao === 'BLOQUEAR'
+                  ? 'Check-in só depois que o gestor marcar a loja no mapa'
+                  : modoSemLocalizacao === 'LIBERAR'
+                    ? 'Check-in liberado sem conferir a distância'
+                    : modoSemLocalizacao === 'CAPTURAR'
+                      ? 'Seu local neste check-in vira a localização da loja'
+                      : semLimite
                   ? 'Check-in liberado de qualquer lugar'
                   : dentroDoRaio
                     ? 'Check-in liberado'
@@ -583,11 +618,19 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
             <Text style={styles.avisoForaRaioTexto}>Visita autorizada por {liberacao.autorizada_por.nome}.</Text>
           </View>
         )}
-        {!visitaEmAndamento && !bloqueioRota && !dentroDoRaio && !erroCheckin && (
+        {!visitaEmAndamento && !bloqueioRota && !dentroDoRaio && !erroCheckin && lojaComLocalizacao && (
           <View style={styles.avisoForaRaio}>
             <MaterialCommunityIcons name="alert-outline" size={16} color={amber[700]} />
             <Text style={styles.avisoForaRaioTexto}>
               Você ainda está fora do raio. Dá pra iniciar, mas o servidor pode recusar o check-in.
+            </Text>
+          </View>
+        )}
+        {!visitaEmAndamento && modoSemLocalizacao === 'CAPTURAR' && !erroCheckin && (
+          <View style={styles.avisoForaRaio}>
+            <MaterialCommunityIcons name="map-marker-plus-outline" size={16} color={amber[700]} />
+            <Text style={styles.avisoForaRaioTexto}>
+              Faça o check-in dentro da loja: o local de agora fica gravado como a localização dela.
             </Text>
           </View>
         )}
@@ -667,13 +710,13 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
           nenhuma ScrollView por perto brigando pelo gesto. */}
       <Modal visible={mapaExpandido} animationType="slide" onRequestClose={() => setMapaExpandido(false)}>
         <View style={styles.mapaExpandidoContainer}>
-          {localizacao.coords && (
+          {localizacao.coords && centroMapa && (
             <MapView
               userInterfaceStyle="light"
               style={styles.mapa}
               initialRegion={{
-                latitude: pontoVenda.latitude,
-                longitude: pontoVenda.longitude,
+                latitude: centroMapa.latitude,
+                longitude: centroMapa.longitude,
                 latitudeDelta: 0.006,
                 longitudeDelta: 0.006,
               }}
