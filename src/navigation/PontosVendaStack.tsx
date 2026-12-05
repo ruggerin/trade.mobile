@@ -36,7 +36,7 @@ export type PontosVendaStackParamList = {
   PedidoDetalhe: PedidoDetalheParams;
   // Régua de XP (docs/88 §12): Minha pontuação, pontuação da visita e ranking da equipe.
   PontuacaoVisita: PontuacaoVisitaParams;
-  // Pedido de Venda a partir da visita ("Tirar pedido") — mesma tela da aba Pedidos, ver
+  // Pedido de Venda a partir da visita ("Emitir pedido") — mesma tela da aba Pedidos, ver
   // PedidosStack.tsx e docs/38-PEDIDO-VENDEDOR.md §8.
   PedidoVenda: PedidoVendaParams | undefined;
 };

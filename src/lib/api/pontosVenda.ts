@@ -1,5 +1,6 @@
 import type { PaginatedMeta, PontoVenda } from '../../types/api';
 import { lerPontosVendaCache, salvarPontosVendaCache } from '../db/pontosVendaCache';
+import { consultaComCache } from '../db/consultasCache';
 import { apiClient } from './client';
 import { redeComPrazo } from '../redeComPrazo';
 
@@ -98,4 +99,23 @@ export async function enviarFachadaPromotor(uuid: string, imagemUri: string): Pr
     timeout: 90_000,
   });
   return data.ponto_venda;
+}
+
+// Títulos em aberto do cliente (docs/120 §4.2) — ficha do cliente, aba Financeiro. Só para quem vê
+// o crédito; a API devolve 403 para os demais.
+export interface TituloCliente {
+  codigo_externo: string;
+  documento: string | null;
+  parcela: string | null;
+  emissao: string | null;
+  vencimento: string;
+  valor: number;
+  cobranca: string | null;
+  vencido: boolean;
+}
+
+export async function buscarTitulosCliente(uuid: string): Promise<{ titulos: TituloCliente[]; resumo: { aberto: number; vencido: number; quantidade: number } }> {
+  return consultaComCache(`titulos:${uuid}`, async () =>
+    (await apiClient.get<{ titulos: TituloCliente[]; resumo: { aberto: number; vencido: number; quantidade: number } }>(`/pontos-venda/${uuid}/titulos`)).data,
+  );
 }

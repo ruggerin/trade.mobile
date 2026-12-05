@@ -1,4 +1,5 @@
 import type { PaginatedMeta, PedidoVenda, StatusPedidoVenda } from '../../types/api';
+import { consultaComCache } from '../db/consultasCache';
 import { apiClient } from './client';
 
 // Pedido de Venda ("modo Vendedor") — ação online na v1, sem fila offline: preço mínimo e
@@ -11,10 +12,35 @@ export interface PedidosVendaListResponse {
 }
 
 export async function listarMeusPedidosVenda(
-  filtros: { status?: StatusPedidoVenda[]; visita_uuid?: string; page?: number } = {},
+  filtros: {
+    status?: StatusPedidoVenda[];
+    visita_uuid?: string;
+    ponto_venda_uuid?: string;
+    // AAAA-MM-DD, pela data de criação (carteira do dia, docs/120).
+    data_inicio?: string;
+    data_fim?: string;
+    page?: number;
+    per_page?: number;
+  } = {},
 ): Promise<PedidosVendaListResponse> {
-  const { data } = await apiClient.get<PedidosVendaListResponse>('/pedidos-venda', { params: filtros });
-  return data;
+  // Última resposta guardada por filtro (docs/122): home, carteira e ficha abrem sem internet.
+  return consultaComCache(`pedidos-venda:${JSON.stringify(filtros)}`, async () => {
+    const { data } = await apiClient.get<PedidosVendaListResponse>('/pedidos-venda', { params: filtros });
+    return data;
+  });
+}
+
+/**
+ * Todas as páginas do período (home e desempenho do vendedor): de 500 em 500 até a última. Um
+ * vendedor raramente passa de uma página no mês, mas o total não pode sair cortado quando passa.
+ */
+export async function listarTodosMeusPedidosVenda(filtros: { data_inicio: string; data_fim: string }): Promise<PedidoVenda[]> {
+  const pedidos: PedidoVenda[] = [];
+  for (let pagina = 1; ; pagina++) {
+    const { pedidos_venda, meta } = await listarMeusPedidosVenda({ ...filtros, per_page: 500, page: pagina });
+    pedidos.push(...pedidos_venda);
+    if (pagina >= (meta?.last_page ?? 1)) return pedidos;
+  }
 }
 
 // O que o usuário pode fazer AGORA com o pedido — calculado no backend.
@@ -34,21 +60,40 @@ export interface PedidoVendaDetailResponse {
 }
 
 export async function buscarPedidoVenda(uuid: string): Promise<PedidoVendaDetailResponse> {
+  // Sem cache de propósito: a tela de edição decide pelas `permissoes` — versão antiga deixaria
+  // editar pedido que já foi enviado.
   const { data } = await apiClient.get<PedidoVendaDetailResponse>(`/pedidos-venda/${uuid}`);
   return data;
 }
 
 export interface ItemPedidoVendaPayload {
   produto_uuid: string;
+  // Sempre em unidade, mesmo com embalagem (docs/120).
   quantidade: number;
   preco: number;
+  codigo_barras_embalagem?: string | null;
 }
 
-export async function criarPedidoVenda(payload: {
+// Plano e cobrança (docs/120): ausente na criação = o padrão do cliente; na edição, ausente = não mexe.
+export interface PagamentoPedidoPayload {
+  plano_pagamento_uuid?: string | null;
+  cobranca_uuid?: string | null;
+  // Cabeçalho (docs/121): null = o padrão (filial do cliente, tipo de venda padrão).
+  filial_uuid?: string | null;
+  tipo_venda_uuid?: string | null;
+  numero_pedido_cliente?: string | null;
+  previsao_entrega?: string | null;
+  observacao_entrega?: string | null;
+}
+
+export async function criarPedidoVenda(payload: PagamentoPedidoPayload & {
   ponto_venda_uuid: string;
   visita_uuid?: string | null;
   observacao?: string | null;
   itens: ItemPedidoVendaPayload[];
+  // Pedido sem internet (docs/120): repetir o mesmo uuid devolve o pedido que já existe.
+  uuid_aparelho?: string;
+  criado_offline_em?: string;
 }): Promise<PedidoVendaDetailResponse> {
   const { data } = await apiClient.post<PedidoVendaDetailResponse>('/pedidos-venda', payload);
   return data;
@@ -57,7 +102,7 @@ export async function criarPedidoVenda(payload: {
 // Lista de itens sempre inteira — substitui a anterior.
 export async function atualizarPedidoVenda(
   uuid: string,
-  payload: { observacao?: string | null; itens: ItemPedidoVendaPayload[] },
+  payload: PagamentoPedidoPayload & { observacao?: string | null; itens: ItemPedidoVendaPayload[] },
 ): Promise<PedidoVendaDetailResponse> {
   const { data } = await apiClient.put<PedidoVendaDetailResponse>(`/pedidos-venda/${uuid}`, payload);
   return data;
@@ -73,4 +118,32 @@ export async function acaoPedidoVenda(
     motivo ? { motivo } : {},
   );
   return data;
+}
+
+// "Repetir a última compra" (docs/120): a compra mais recente do cliente (ERP ou Horus), só com o
+// que ainda dá para vender e o preço de hoje. `itens_fora` = itens daquela compra que não entram.
+export interface UltimaCompra {
+  origem: 'ERP' | 'HORUS';
+  data: string;
+  numero_pedido: string | null;
+  itens: {
+    produto: {
+      id: string;
+      descricao: string;
+      codigo_barras: string | null;
+      codigo_externo: string | null;
+      preco_tabela: number;
+      desconto_maximo_pct: number | null;
+    };
+    quantidade: number;
+  }[];
+  itens_fora: number;
+}
+
+export async function buscarUltimaCompra(pontoVendaUuid: string): Promise<UltimaCompra | null> {
+  // Guarda a resposta inteira: `null` (cliente sem compra) também é resposta, não "sem cache".
+  const data = await consultaComCache(`ultima-compra:${pontoVendaUuid}`, async () =>
+    (await apiClient.get<{ ultima_compra: UltimaCompra | null }>(`/pontos-venda/${pontoVendaUuid}/ultima-compra`)).data,
+  );
+  return data.ultima_compra;
 }

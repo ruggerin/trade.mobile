@@ -1,0 +1,53 @@
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { BotaoNotificacoes } from '../components/BotaoNotificacoes';
+import { CarteiraScreen } from '../screens/CarteiraScreen';
+import { DesempenhoScreen } from '../screens/DesempenhoScreen';
+import { HomeVendedorScreen } from '../screens/HomeVendedorScreen';
+import { MetasScreen } from '../screens/MetasScreen';
+import { ClienteScreen, type ClienteParams } from '../screens/ClienteScreen';
+import { NaoVendaScreen, type NaoVendaParams } from '../screens/NaoVendaScreen';
+import { PedidoDetalheScreen } from '../screens/PedidoDetalheScreen';
+import { PedidoVendaScreen } from '../screens/PedidoVendaScreen';
+import { PontoVendaCheckinScreen } from '../screens/PontoVendaCheckinScreen';
+import { PontuacaoVisitaScreen } from '../screens/PontuacaoVisitaScreen';
+import { ProdutosConsultaScreen } from '../screens/ProdutosConsultaScreen';
+import { ReagendarCompromissoScreen } from '../screens/ReagendarCompromissoScreen';
+import { VisitaAndamentoScreen } from '../screens/VisitaAndamentoScreen';
+import { VisitaDetalheScreen } from '../screens/VisitaDetalheScreen';
+import type { PontosVendaStackParamList } from './PontosVendaStack';
+
+// Modo vendas (docs/120): a home do vendedor é o ponto de partida (sem barra de abas) e abre a
+// carteira, os produtos e o desempenho. Check-in, visita e pedido são as mesmas telas do app de
+// trade — por isso as mesmas rotas do PontosVendaStack.
+export type VendasStackParamList = Omit<PontosVendaStackParamList, 'PontosVendaLista'> & {
+  Inicio: undefined;
+  Carteira: undefined;
+  Produtos: undefined;
+  Desempenho: undefined;
+  Metas: undefined;
+  Cliente: ClienteParams;
+  NaoVenda: NaoVendaParams;
+};
+
+const Stack = createNativeStackNavigator<VendasStackParamList>();
+
+export function VendasStack() {
+  return (
+    <Stack.Navigator screenOptions={{ headerTitleStyle: { fontWeight: '700' } }}>
+      <Stack.Screen name="Inicio" component={HomeVendedorScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="Carteira" component={CarteiraScreen} options={{ title: 'Clientes', headerRight: () => <BotaoNotificacoes /> }} />
+      <Stack.Screen name="Produtos" component={ProdutosConsultaScreen} options={{ title: 'Produtos' }} />
+      <Stack.Screen name="Desempenho" component={DesempenhoScreen} options={{ title: 'Desempenho no mês' }} />
+      <Stack.Screen name="Metas" component={MetasScreen} options={{ title: 'Metas' }} />
+      <Stack.Screen name="Cliente" component={ClienteScreen} options={{ title: 'Cliente' }} />
+      <Stack.Screen name="NaoVenda" component={NaoVendaScreen} options={{ title: 'Não vendeu' }} />
+      <Stack.Screen name="PedidoVenda" component={PedidoVendaScreen} options={{ title: 'Pedido' }} />
+      <Stack.Screen name="PontoVendaCheckin" component={PontoVendaCheckinScreen} options={{ title: 'Check-in' }} />
+      <Stack.Screen name="ReagendarCompromisso" component={ReagendarCompromissoScreen} options={{ title: 'Reagendar' }} />
+      <Stack.Screen name="VisitaAndamento" component={VisitaAndamentoScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="VisitaDetalhe" component={VisitaDetalheScreen} options={{ title: 'Detalhe da visita' }} />
+      <Stack.Screen name="PedidoDetalhe" component={PedidoDetalheScreen} options={{ title: 'Pedido' }} />
+      <Stack.Screen name="PontuacaoVisita" component={PontuacaoVisitaScreen} options={{ title: 'Pontuação da visita' }} />
+    </Stack.Navigator>
+  );
+}

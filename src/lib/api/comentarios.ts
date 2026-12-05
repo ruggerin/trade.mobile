@@ -1,3 +1,4 @@
+import { consultaComCache } from '../db/consultasCache';
 import { apiClient } from './client';
 
 // Feedback em registro de visita (docs/28-RELATORIOS-FEEDBACK-HISTORICO.md §3): feed entre o
@@ -40,6 +41,5 @@ export interface NaoLidos {
 }
 
 export async function buscarNaoLidos(): Promise<NaoLidos> {
-  const { data } = await apiClient.get<NaoLidos>('/comentarios/nao-lidos');
-  return data;
+  return consultaComCache('comentarios-nao-lidos', async () => (await apiClient.get<NaoLidos>('/comentarios/nao-lidos')).data);
 }

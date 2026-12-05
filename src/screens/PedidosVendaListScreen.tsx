@@ -3,8 +3,12 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { PedidosNaFila } from '../components/PedidosNaFila';
 import { buscarPedidoSemVisitaPermitido } from '../lib/api/parametros';
-import { listarMeusPedidosVenda } from '../lib/api/pedidosVenda';
+import { useAuth } from '../lib/auth/AuthContext';
+import { listarMeusPedidosVenda, listarTodosMeusPedidosVenda } from '../lib/api/pedidosVenda';
+import { dataLocal } from '../lib/acompanhamentos';
+import { ROTULO_SITUACAO, situacaoDoPedido } from '../lib/resumoVendedor';
 import { useRecarregarAoFocar } from '../lib/useRecarregarAoFocar';
 import { formatarMoeda, mensagemErroPedido, seloErp, STATUS_PEDIDO_VENDA } from '../lib/pedidoVenda';
 import type { PedidosStackParamList } from '../navigation/PedidosStack';
@@ -23,37 +27,64 @@ const ROTULO_FILTRO: Record<Filtro, string> = { abertos: 'Em aberto', concluidos
 
 // Aba "Pedidos" — só aparece no "modo Vendedor" (pedidos_venda.criar). Os pedidos do próprio
 // vendedor; a fila de autorização fica no admin web. Ver docs/38-PEDIDO-VENDEDOR.md §8.
-export function PedidosVendaListScreen({ navigation }: Props) {
+export function PedidosVendaListScreen({ navigation, route }: Props) {
   const [filtro, setFiltro] = useState<Filtro>('abertos');
+  // Vindo da home do vendedor: só os pedidos daquela situação, no mesmo período dos números dela.
+  const situacao = route.params?.situacao;
+  const desde = route.params?.desde;
   const query = useQuery({
-    queryKey: ['pedidos-venda-lista', filtro],
-    queryFn: () => listarMeusPedidosVenda({ status: STATUS_POR_FILTRO[filtro] }),
+    queryKey: ['pedidos-venda-lista', situacao ? `situacao:${situacao}:${desde}` : filtro],
+    queryFn: async () => {
+      if (!situacao) return (await listarMeusPedidosVenda({ status: STATUS_POR_FILTRO[filtro] })).pedidos_venda;
+      if (situacao === 'FILA') return [];
+      const todos = await listarTodosMeusPedidosVenda({ data_inicio: desde ?? dataLocal(new Date()), data_fim: dataLocal(new Date()) });
+      return todos.filter((p) => situacaoDoPedido(p) === situacao);
+    },
   });
-  const pedidos = query.data?.pedidos_venda ?? [];
+  const pedidos = query.data ?? [];
   // Pedido aprovado/rejeitado no admin aparece ao voltar pra aba (ver lib/useRecarregarAoFocar.ts).
   const { atualizando, puxarParaAtualizar } = useRecarregarAoFocar(query.refetch);
-  // PEDIDO_VENDA_SEM_VISITA_PERMITIDO desligado = pedido só nasce pelo "Tirar pedido" da visita.
-  const semVisitaQuery = useQuery({ queryKey: ['pedido-sem-visita-permitido'], queryFn: buscarPedidoSemVisitaPermitido });
+  // PEDIDO_VENDA_SEM_VISITA_PERMITIDO desligado = pedido só nasce pelo "Emitir pedido" da visita.
+  const { usuario } = useAuth();
+  const semVisitaQuery = useQuery({ queryKey: ['pedido-sem-visita-permitido', usuario?.id], queryFn: () => buscarPedidoSemVisitaPermitido(usuario) });
   const semVisitaPermitido = semVisitaQuery.data ?? false;
 
   return (
     <View style={styles.container}>
       <View style={styles.filtros}>
-        {(Object.keys(ROTULO_FILTRO) as Filtro[]).map((f) => (
-          <Pressable key={f} style={[styles.filtro, filtro === f && styles.filtroAtivo]} onPress={() => setFiltro(f)}>
-            <Text style={[styles.filtroTexto, filtro === f && styles.filtroTextoAtivo]}>{ROTULO_FILTRO[f]}</Text>
+        {situacao ? (
+          <Pressable
+            style={[styles.filtro, styles.filtroAtivo, { flexDirection: 'row', alignItems: 'center', gap: 6 }]}
+            onPress={() => navigation.setParams({ situacao: undefined, desde: undefined })}
+            accessibilityRole="button"
+            accessibilityLabel={`Tirar o filtro ${ROTULO_SITUACAO[situacao]}`}
+          >
+            <Text style={[styles.filtroTexto, styles.filtroTextoAtivo]}>
+              {ROTULO_SITUACAO[situacao]}
+              {desde ? ' no mês' : ''}
+            </Text>
+            <MaterialCommunityIcons name="close" size={14} color={cores.onPrimaria} />
           </Pressable>
-        ))}
+        ) : (
+          (Object.keys(ROTULO_FILTRO) as Filtro[]).map((f) => (
+            <Pressable key={f} style={[styles.filtro, filtro === f && styles.filtroAtivo]} onPress={() => setFiltro(f)}>
+              <Text style={[styles.filtroTexto, filtro === f && styles.filtroTextoAtivo]}>{ROTULO_FILTRO[f]}</Text>
+            </Pressable>
+          ))
+        )}
       </View>
 
       {query.isLoading ? (
         <ActivityIndicator style={{ marginTop: espaco.xl }} size="large" color={cores.primaria} />
       ) : query.isError ? (
+        <View style={styles.lista}>
+          <PedidosNaFila onAbrirPedido={(id) => navigation.navigate('PedidoVenda', { pedidoId: id })} />
         <View style={styles.centro}>
           <Text style={styles.textoSecundario}>{mensagemErroPedido(query.error, 'Não foi possível carregar os pedidos.')}</Text>
           <Pressable style={styles.botaoRetry} onPress={() => void query.refetch()}>
             <Text style={styles.botaoRetryTexto}>Tentar novamente</Text>
           </Pressable>
+        </View>
         </View>
       ) : (
         <FlatList
@@ -61,6 +92,7 @@ export function PedidosVendaListScreen({ navigation }: Props) {
           keyExtractor={(p) => p.id}
           contentContainerStyle={styles.lista}
           refreshControl={<RefreshControl refreshing={atualizando} onRefresh={puxarParaAtualizar} />}
+          ListHeaderComponent={<PedidosNaFila onAbrirPedido={(id) => navigation.navigate('PedidoVenda', { pedidoId: id })} />}
           ListEmptyComponent={
             <View style={styles.centro}>
               <MaterialCommunityIcons name="cart-outline" size={40} color={cores.textoTerciario} />
@@ -83,7 +115,7 @@ export function PedidosVendaListScreen({ navigation }: Props) {
           <View style={styles.dica}>
             <MaterialCommunityIcons name="information-outline" size={18} color={cores.primaria} />
             <Text style={styles.dicaTexto}>
-              Para tirar um pedido, faça check-in na loja e toque em "Tirar pedido" na visita.
+              Para emitir um pedido, faça check-in na loja e toque em "Emitir pedido" na visita.
             </Text>
           </View>
         )

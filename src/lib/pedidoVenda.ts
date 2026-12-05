@@ -1,5 +1,6 @@
 import axios from 'axios';
-import type { PedidoVendaErp, SituacaoErpPedidoVenda, StatusPedidoVenda, Usuario } from '../types/api';
+import type { UltimaCompra } from './api/pedidosVenda';
+import type { PedidoVenda, PedidoVendaErp, SituacaoErpPedidoVenda, StatusPedidoVenda, Usuario } from '../types/api';
 import { cores } from '../theme';
 
 // Utilitários do Pedido de Venda no app — ver docs/38-PEDIDO-VENDEDOR.md.
@@ -9,6 +10,15 @@ import { cores } from '../theme';
 export function podeTirarPedido(usuario: Usuario | null): boolean {
   if (!usuario?.empresa?.pedidos_venda_habilitado) return false;
   return usuario.perfil?.permissoes?.includes('pedidos_venda.criar') ?? false;
+}
+
+// Modo vendas (docs/120): o app abre na home do vendedor e esconde lojas, planogramas e o
+// histórico de visitas. Vale para quem emite pedido numa empresa só de vendas (trade desligado pelo
+// superadmin) ou, em empresa com trade, para o perfil marcado "Usar o app como vendedor" — na mesma
+// empresa, o promotor segue no app de trade (com a aba Pedidos, se emite pedido).
+export function modoVendas(usuario: Usuario | null): boolean {
+  if (!podeTirarPedido(usuario)) return false;
+  return usuario?.empresa?.trade_habilitado === false || (usuario?.perfil?.permissoes?.includes('pedidos_venda.modo_vendedor') ?? false);
 }
 
 // Mesma fórmula do backend (PedidoVendaItem::precoMinimo) — só pra avisar enquanto digita; quem
@@ -71,4 +81,64 @@ export function mensagemErroPedido(err: unknown, padrao: string): string {
     return err.response.data?.message ?? padrao;
   }
   return padrao;
+}
+
+// "há 5 min", "há 3 h", "há 2 dias" — idade do catálogo salvo no aparelho (pedido sem internet).
+export function haQuantoTempo(iso: string, agora: Date = new Date()): string {
+  const min = Math.max(0, Math.floor((agora.getTime() - new Date(iso).getTime()) / 60_000));
+  if (min < 60) return `há ${min} min`;
+  const horas = Math.floor(min / 60);
+  if (horas < 24) return `há ${horas} h`;
+  const dias = Math.floor(horas / 24);
+  return `há ${dias} ${dias === 1 ? 'dia' : 'dias'}`;
+}
+
+// Itens da última compra que entram no pedido novo. Com a fila do ERP ligada, produto sem código do
+// ERP fica de fora (a mesma trava da busca de produto, docs/118 §7).
+export function itensParaRepetir(ultima: UltimaCompra, exigeCodigoErp: boolean): UltimaCompra['itens'] {
+  return ultima.itens.filter((i) => !exigeCodigoErp || !!i.produto.codigo_externo);
+}
+
+// Cópia do pedido para o cliente (docs/120): texto simples, pelo compartilhar do celular
+// (WhatsApp, e-mail, SMS). Sem preço mínimo nem desconto — só o que o cliente comprou.
+export function textoDoPedidoParaCliente(pedido: PedidoVenda, empresa: string | null | undefined): string {
+  const qtd = (q: number) => q.toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+  const itens = (pedido.itens ?? []).map(
+    (i) => `• ${qtd(i.quantidade)} × ${i.produto?.descricao ?? 'Produto'} — ${formatarMoeda(i.preco)} = ${formatarMoeda(i.subtotal)}`,
+  );
+  return [
+    `Pedido${empresa ? ` ${empresa}` : ''}${pedido.erp?.numero_pedido ? ` nº ${pedido.erp.numero_pedido}` : ''}`,
+    pedido.ponto_venda?.fantasia ? `Cliente: ${pedido.ponto_venda.fantasia}` : null,
+    `Data: ${new Date(pedido.created_at).toLocaleDateString('pt-BR')}`,
+    '',
+    ...itens,
+    '',
+    `Total: ${formatarMoeda(pedido.total)}`,
+    pedido.observacao ? `Obs.: ${pedido.observacao}` : null,
+    pedido.vendedor?.nome ? `Vendedor: ${pedido.vendedor.nome}` : null,
+  ]
+    .filter((l) => l !== null)
+    .join('\n');
+}
+
+// Previsão de entrega (docs/121): "26/11/2026" ↔ "2026-11-26". Data inválida ou antes de hoje = null.
+export function dataDigitadaParaIso(v: string, hoje: Date = new Date()): string | null {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(v.trim());
+  if (!m) return null;
+  const [, d, mes, a] = m;
+  const data = new Date(Number(a), Number(mes) - 1, Number(d));
+  if (data.getDate() !== Number(d) || data.getMonth() !== Number(mes) - 1) return null;
+  const inicioDeHoje = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+  return data < inicioDeHoje ? null : `${a}-${mes}-${d}`;
+}
+
+export function isoParaDataDigitada(iso: string | null | undefined): string {
+  const m = iso ? /^(\d{4})-(\d{2})-(\d{2})/.exec(iso) : null;
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : '';
+}
+
+/** Máscara dd/mm/aaaa enquanto digita (só dígitos). */
+export function mascararData(v: string): string {
+  const d = v.replace(/\D/g, '').slice(0, 8);
+  return [d.slice(0, 2), d.slice(2, 4), d.slice(4)].filter(Boolean).join('/');
 }

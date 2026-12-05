@@ -1,6 +1,6 @@
 import { createNavigationContainerRef } from '@react-navigation/native';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
-import * as Notifications from 'expo-notifications';
+import type * as NotificationsTipo from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { apiClient } from './api/client';
@@ -38,25 +38,38 @@ const ACAO_FINALIZAR = 'finalizar';
 const ACAO_AINDA_NA_LOJA = 'ainda_na_loja';
 
 async function criarCategorias(): Promise<void> {
-  await Notifications.setNotificationCategoryAsync(CATEGORIA_SAIDA, [
+  await Notifications().setNotificationCategoryAsync(CATEGORIA_SAIDA, [
     { identifier: ACAO_FINALIZAR, buttonTitle: 'Finalizar', options: { opensAppToForeground: true } },
     { identifier: ACAO_AINDA_NA_LOJA, buttonTitle: 'Ainda estou na loja', options: { opensAppToForeground: true } },
   ]).catch(() => {});
 }
 
-// App aberto: mostra o aviso mesmo assim (banner), senão o promotor não fica sabendo.
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
-});
-
 /** Expo Go não recebe push desde o SDK 53 (docs/77 §4) — lá tudo aqui vira no-op. */
 function suportado(): boolean {
   return Constants.executionEnvironment !== ExecutionEnvironment.StoreClient;
+}
+
+/**
+ * expo-notifications é carregado só quando o push é suportado: o pacote exige módulos nativos já no
+ * import (ex.: ExpoTopicSubscriptionModule no Android) que o Expo Go não tem, e um import no topo
+ * derrubava o app no Expo Go antes de qualquer checagem de suportado().
+ */
+let notificacoes: typeof NotificationsTipo | null = null;
+function Notifications(): typeof NotificationsTipo {
+  if (!notificacoes) notificacoes = require('expo-notifications') as typeof NotificationsTipo;
+  return notificacoes;
+}
+
+// App aberto: mostra o aviso mesmo assim (banner), senão o promotor não fica sabendo.
+if (suportado()) {
+  Notifications().setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldPlaySound: true,
+      shouldSetBadge: false,
+    }),
+  });
 }
 
 async function criarCanais(): Promise<void> {
@@ -64,10 +77,10 @@ async function criarCanais(): Promise<void> {
   if (Platform.OS !== 'android') return;
   await Promise.all(
     CANAIS.map((c) =>
-      Notifications.setNotificationChannelAsync(c.id, {
+      Notifications().setNotificationChannelAsync(c.id, {
         name: c.nome,
         description: c.descricao,
-        importance: Notifications.AndroidImportance.HIGH,
+        importance: Notifications().AndroidImportance.HIGH,
         lightColor: '#4f46e5',
       }),
     ),
@@ -77,7 +90,7 @@ async function criarCanais(): Promise<void> {
 /** Situação da permissão sem pedir nada — usada pelo "Preparar o celular" (preparoAparelho.ts). */
 export async function permissaoNotificacoes(): Promise<{ status: string; canAskAgain: boolean }> {
   if (!suportado()) return { status: 'granted', canAskAgain: false };
-  const { status, canAskAgain } = await Notifications.getPermissionsAsync();
+  const { status, canAskAgain } = await Notifications().getPermissionsAsync();
   return { status, canAskAgain };
 }
 
@@ -85,7 +98,7 @@ export async function permissaoNotificacoes(): Promise<{ status: string; canAskA
 export async function pedirPermissaoNotificacoes(): Promise<void> {
   if (!suportado()) return;
   await criarCanais();
-  await Notifications.requestPermissionsAsync();
+  await Notifications().requestPermissionsAsync();
   await registrarPush();
 }
 
@@ -98,10 +111,10 @@ export async function registrarPush(): Promise<void> {
   if (!suportado()) return;
   try {
     await criarCanais();
-    if ((await Notifications.getPermissionsAsync()).status !== 'granted') return;
+    if ((await Notifications().getPermissionsAsync()).status !== 'granted') return;
 
     const projectId = Constants.expoConfig?.extra?.eas?.projectId as string | undefined;
-    const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
+    const { data: token } = await Notifications().getExpoPushTokenAsync({ projectId });
     if (__DEV__) console.log('[push] token', token);
     if ((await SecureStore.getItemAsync(CHAVE_TOKEN_ENVIADO)) === token) return;
 
@@ -152,6 +165,13 @@ function abrirDestino(dados: DadosPush, acao?: string): void {
   }
 }
 
+// A visita em andamento abre pela Agenda; no modo vendas (docs/120) não há Agenda, e a pilha da
+// Carteira tem a mesma tela.
+function abaDasVisitas(): 'Agenda' | 'Carteira' {
+  const abas = navegacaoRef.getRootState()?.routes.find((r) => r.state?.type === 'tab')?.state;
+  return abas?.routeNames?.includes('Carteira') ? 'Carteira' : 'Agenda';
+}
+
 async function abrirVisitaDoPush(tipo: string, visitaServidorId: string, acao?: string): Promise<void> {
   if (tipo === 'saida_detectada' && acao === ACAO_AINDA_NA_LOJA) {
     await contestarSaidaDetectada(visitaServidorId).catch(() => {});
@@ -160,7 +180,7 @@ async function abrirVisitaDoPush(tipo: string, visitaServidorId: string, acao?: 
   const visita = await lerVisitaLocalPorServidorId(visitaServidorId).catch(() => null);
   if (!visita || !navegacaoRef.isReady()) return;
   const navegar = navegacaoRef.navigate as (aba: string, params: object) => void;
-  navegar('Agenda', {
+  navegar(abaDasVisitas(), {
     screen: 'VisitaAndamento',
     params: { visitaLocalId: visita.id, abrirFinalizar: tipo === 'saida_detectada' },
   });
@@ -172,13 +192,13 @@ async function abrirVisitaDoPush(tipo: string, visitaServidorId: string, acao?: 
  */
 export function ouvirToquesNasNotificacoes(): () => void {
   if (!suportado()) return () => {};
-  const assinatura = Notifications.addNotificationResponseReceivedListener((resposta) => {
+  const assinatura = Notifications().addNotificationResponseReceivedListener((resposta) => {
     abrirDestino(resposta.notification.request.content.data as DadosPush, resposta.actionIdentifier);
   });
-  const ultima = Notifications.getLastNotificationResponse();
+  const ultima = Notifications().getLastNotificationResponse();
   if (ultima) {
     abrirDestino(ultima.notification.request.content.data as DadosPush, ultima.actionIdentifier);
-    Notifications.clearLastNotificationResponse();
+    Notifications().clearLastNotificationResponse();
   }
   return () => assinatura.remove();
 }

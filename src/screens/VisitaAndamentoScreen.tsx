@@ -1389,16 +1389,17 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
             visita. Se o check-in ainda não sincronizou, o pedido sai sem visita_id (mesma loja). */}
         {podeTirarPedido(usuario) && !!pontoVenda && visita.status !== 'REJEITADA' && (
           <Pressable
-            style={styles.botaoTirarPedido}
+            style={styles.botaoEmitirPedido}
             onPress={() =>
               navigation.navigate('PedidoVenda', {
                 pontoVenda: { id: pontoVenda.id, fantasia: pontoVenda.fantasia },
                 visitaServidorId: visita.servidorId ?? null,
+                visitaLocalId: visita.id,
               })
             }
           >
             <MaterialCommunityIcons name="cart-plus" size={18} color={cores.primaria} />
-            <Text style={styles.botaoTirarPedidoTexto}>Tirar pedido</Text>
+            <Text style={styles.botaoEmitirPedidoTexto}>Emitir pedido</Text>
           </Pressable>
         )}
       </View>
@@ -2066,7 +2067,7 @@ function RegistroCard({
 }
 
 const styles = StyleSheet.create({
-  botaoTirarPedido: {
+  botaoEmitirPedido: {
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
@@ -2079,7 +2080,7 @@ const styles = StyleSheet.create({
     borderColor: cores.primariaBorda,
     backgroundColor: cores.primariaClara,
   },
-  botaoTirarPedidoTexto: {
+  botaoEmitirPedidoTexto: {
     fontSize: 13,
     fontWeight: '700',
     color: cores.primaria,
