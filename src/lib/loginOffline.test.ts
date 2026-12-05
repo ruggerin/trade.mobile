@@ -63,6 +63,29 @@ describe('acessoOffline', () => {
     expect(await conferirAcessoOffline('outra@empresa.com', 'segredo', { agora: AGORA + HORA })).toEqual({ ok: false, motivo: 'sem_acesso' });
   });
 
+  it('docs/130: entra offline pelo usuário ou pelo e-mail da mesma conta', async () => {
+    await gravarAcessoOffline({
+      usuarioId: 'u1',
+      email: 'BoaMesa.Joao',
+      senha: 'segredo',
+      horasPermitidas: 24,
+      outrosLogins: ['joao@boamesa.com', 'boamesa.joao', null],
+      agora: AGORA,
+    });
+    const quando = { agora: AGORA + HORA };
+    expect((await conferirAcessoOffline('boamesa.joao', 'segredo', quando)).ok).toBe(true);
+    expect((await conferirAcessoOffline(' Joao@BoaMesa.com ', 'segredo', quando)).ok).toBe(true);
+    expect(await conferirAcessoOffline('boamesa.maria', 'segredo', quando)).toEqual({ ok: false, motivo: 'sem_acesso' });
+
+    // Acesso gravado antes do docs/130 (sem `outrosLogins`) continua valendo pelo e-mail.
+    const antigo = JSON.parse(mockMemoria.get('pdv_mobile_acesso_offline')!);
+    delete antigo.outrosLogins;
+    antigo.email = 'joao@boamesa.com';
+    mockMemoria.set('pdv_mobile_acesso_offline', JSON.stringify(antigo));
+    expect((await conferirAcessoOffline('joao@boamesa.com', 'segredo', quando)).ok).toBe(true);
+    expect(await conferirAcessoOffline('boamesa.joao', 'segredo', quando)).toEqual({ ok: false, motivo: 'sem_acesso' });
+  });
+
   it('respeita o prazo em horas e o 0 (empresa desligou)', async () => {
     await gravarAcessoOffline({ usuarioId: 'u1', email: 'ana@empresa.com', senha: 'segredo', horasPermitidas: 24, agora: AGORA });
     expect(validadeDoAcesso(await lerAcessoOffline())).toBe(AGORA + 24 * HORA);

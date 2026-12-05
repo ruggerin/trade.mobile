@@ -9,6 +9,7 @@ import { AtualizarAppScreen, DesbloqueioScreen } from '../screens/BloqueioScreen
 import { LoginScreen } from '../screens/LoginScreen';
 import { PrepararAparelhoScreen } from '../screens/PrepararAparelhoScreen';
 import { SplashScreen } from '../screens/SplashScreen';
+import { TrocarSenhaScreen } from '../screens/TrocarSenhaScreen';
 import { MainTabs } from './MainTabs';
 
 // docs/05-APP-MOBILE-UX.md §2 — Splash (checa sessão) → Login (sem sessão) | Tabs (com
@@ -19,7 +20,9 @@ export function RootNavigator() {
   const { isLoading, isAuthenticated, appDesatualizado, bloqueadoPorBiometria, usuario } = useAuth();
   // docs/58 §6 — Termos/Política com versão vigente sem aceite: a tela de aceite vem antes das abas.
   const aceitePendente = (usuario?.documentos_pendentes?.length ?? 0) > 0;
-  const preparo = usePreparoPendente(isAuthenticated && !bloqueadoPorBiometria && !aceitePendente);
+  // docs/130 D4 — senha definida por outra pessoa: a troca vem antes das abas (depois do aceite).
+  const senhaTemporaria = usuario?.senha_temporaria === true;
+  const preparo = usePreparoPendente(isAuthenticated && !bloqueadoPorBiometria && !aceitePendente && !senhaTemporaria);
 
   return (
     <NavigationContainer ref={navegacaoRef}>
@@ -33,6 +36,8 @@ export function RootNavigator() {
           <Stack.Screen name="Desbloqueio" component={DesbloqueioScreen} />
         ) : isAuthenticated && aceitePendente ? (
           <Stack.Screen name="AceiteTermos" component={AceiteTermosScreen} />
+        ) : isAuthenticated && senhaTemporaria ? (
+          <Stack.Screen name="TrocarSenha" component={TrocarSenhaScreen} />
         ) : isAuthenticated && preparo.pendente === null ? (
           // Lendo as permissões (milissegundos) — evita piscar as abas antes do checklist.
           <Stack.Screen name="Splash" component={SplashScreen} />

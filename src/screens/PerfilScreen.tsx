@@ -332,7 +332,7 @@ export function PerfilScreen() {
       </Pressable>
 
       <Text style={styles.nome}>{usuario?.nome}</Text>
-      <Text style={styles.email}>{usuario?.email}</Text>
+      <Text style={styles.email}>{usuario?.email ?? usuario?.usuario}</Text>
 
       {usuario?.empresa && (
         <View style={styles.empresaBox}>

@@ -30,7 +30,10 @@ export const HORAS_OFFLINE_PADRAO = 24;
 
 export interface AcessoOffline {
   usuarioId: string;
+  /** O que foi digitado no último login online: e-mail ou usuário (docs/130). */
   email: string;
+  /** Os outros jeitos de entrar da mesma conta (e-mail e usuário), já normalizados. */
+  outrosLogins?: string[];
   /** Sal aleatório (hex). */
   sal: string;
   /** PBKDF2-SHA256(senha, sal + deviceId) em hex. */
@@ -71,6 +74,7 @@ export async function lerAcessoOffline(): Promise<AcessoOffline | null> {
     return {
       usuarioId: acesso.usuarioId,
       email: acesso.email,
+      outrosLogins: Array.isArray(acesso.outrosLogins) ? acesso.outrosLogins : [],
       sal: acesso.sal,
       hash: acesso.hash,
       ultimoLoginOnline: Number(acesso.ultimoLoginOnline ?? 0),
@@ -87,6 +91,8 @@ export async function gravarAcessoOffline(dados: {
   email: string;
   senha: string;
   horasPermitidas: number;
+  /** E-mail e usuário da conta (resposta do login), para entrar offline com qualquer um. */
+  outrosLogins?: (string | null | undefined)[];
   agora?: number;
 }): Promise<void> {
   const sal = bytesToHex(Crypto.getRandomBytes(16));
@@ -94,6 +100,7 @@ export async function gravarAcessoOffline(dados: {
   const acesso: AcessoOffline = {
     usuarioId: dados.usuarioId,
     email: normalizarEmail(dados.email),
+    outrosLogins: (dados.outrosLogins ?? []).filter((l): l is string => !!l).map(normalizarEmail),
     sal,
     hash,
     ultimoLoginOnline: dados.agora ?? Date.now(),
@@ -131,7 +138,8 @@ export async function conferirAcessoOffline(
   opcoes: { agora?: number; deviceId?: string } = {},
 ): Promise<ResultadoOffline> {
   const acesso = await lerAcessoOffline();
-  if (!acesso || acesso.email !== normalizarEmail(email)) return { ok: false, motivo: 'sem_acesso' };
+  const digitado = normalizarEmail(email);
+  if (!acesso || (acesso.email !== digitado && !acesso.outrosLogins?.includes(digitado))) return { ok: false, motivo: 'sem_acesso' };
   if (acesso.horasPermitidas <= 0) return { ok: false, motivo: 'desligado' };
   const validade = validadeDoAcesso(acesso);
   if (validade === null || (opcoes.agora ?? Date.now()) >= validade) return { ok: false, motivo: 'vencido' };

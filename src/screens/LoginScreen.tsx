@@ -134,16 +134,18 @@ export function LoginScreen() {
           </View>
         )}
 
-        <Text style={styles.label}>E-mail</Text>
+        {/* docs/130: e-mail ou usuário (`empresa.nome`) — teclado comum, sem corretor. */}
+        <Text style={styles.label}>E-mail ou usuário</Text>
         <TextInput
           style={styles.input}
           value={email}
           onChangeText={setEmail}
           autoCapitalize="none"
           autoCorrect={false}
-          keyboardType="email-address"
+          textContentType="username"
+          autoComplete="username"
           editable={!carregando}
-          placeholder="voce@empresa.com.br"
+          placeholder="voce@empresa.com.br ou empresa.nome"
           placeholderTextColor={cores.textoTerciario}
         />
 

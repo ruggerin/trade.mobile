@@ -265,7 +265,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Já com o token no storage — o /parametros é autenticado. Falha aqui não derruba o login.
     try {
       const horasPermitidas = await buscarLoginOfflineHoras().catch(() => HORAS_OFFLINE_PADRAO);
-      await gravarAcessoOffline({ usuarioId: response.usuario.id, email, senha, horasPermitidas });
+      await gravarAcessoOffline({
+        usuarioId: response.usuario.id,
+        email,
+        senha,
+        horasPermitidas,
+        outrosLogins: [response.usuario.email, response.usuario.usuario],
+      });
       setAcessoOffline(await lerAcessoOffline());
     } catch (err) {
       if (__DEV__) console.log('[auth] acesso offline não gravado', err);

@@ -28,7 +28,11 @@ export interface Dispositivo {
 export interface Usuario {
   id: string;
   nome: string;
-  email: string;
+  // docs/130: e-mail opcional; sem ele, a pessoa entra pelo `usuario` (`boamesa.joao`).
+  email: string | null;
+  usuario?: string | null;
+  // Senha definida por outra pessoa: o app pede a troca antes das abas (docs/130 D4).
+  senha_temporaria?: boolean;
   user_type: UserType;
   ativo: boolean;
   avatar_url: string | null;

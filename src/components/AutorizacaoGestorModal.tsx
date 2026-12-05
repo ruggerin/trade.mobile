@@ -85,16 +85,15 @@ export function AutorizacaoGestorModal({
           ) : (
             <>
               <Text style={styles.texto}>
-                {motivo} Peça a um gestor para digitar o e-mail e a senha dele — ficam registrados na visita.
+                {motivo} Peça a um gestor para digitar o e-mail (ou usuário) e a senha dele — ficam registrados na visita.
               </Text>
               <TextInput
                 style={styles.input}
-                placeholder="E-mail do gestor"
+                placeholder="E-mail ou usuário do gestor"
                 value={email}
                 onChangeText={setEmail}
                 autoCapitalize="none"
                 autoCorrect={false}
-                keyboardType="email-address"
                 textContentType="username"
               />
               <TextInput
