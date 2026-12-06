@@ -3,7 +3,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   acaoPedidoVenda,
@@ -35,7 +35,6 @@ import {
   paraCampo,
   seloErp,
   STATUS_PEDIDO_VENDA,
-  textoDoPedidoParaCliente,
 } from '../lib/pedidoVenda';
 import { useDebounce } from '../lib/useDebounce';
 import { useEspacoInferior } from '../lib/useEspacoInferior';
@@ -47,6 +46,7 @@ import { AbaFechar } from './pedidoVenda/AbaFechar';
 import { AbaItens } from './pedidoVenda/AbaItens';
 import { AbaProdutos } from './pedidoVenda/AbaProdutos';
 import { AbasPedido, type AbaPedido } from './pedidoVenda/AbasPedido';
+import { CompartilharPedido } from './pedidoVenda/CompartilharPedido';
 import { DetalheItem } from './pedidoVenda/DetalheItem';
 import { EscolhaCondicao, type OpcaoCondicao } from './pedidoVenda/EscolhaCondicao';
 import {
@@ -103,6 +103,8 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   const [detalhe, setDetalhe] = useState<{ linha: LinhaItem; existe: boolean } | null>(null);
   const [escolha, setEscolha] = useState<ChaveCondicao | null>(null);
   const [resultado, setResultado] = useState<ResultadoEnvio | null>(null);
+  // Folha "Enviar cópia ao cliente": espelho em PDF, ver espelho ou resumo em texto (docs/135).
+  const [compartilhando, setCompartilhando] = useState(false);
   const [catalogoDoAparelho, setCatalogoDoAparelho] = useState(false);
   // Cabeçalho (docs/120/121): null = o padrão (o servidor preenche, também na edição).
   const [planoId, setPlanoId] = useState<string | null>(null);
@@ -510,7 +512,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   }
 
   function compartilhar() {
-    if (pedido) void Share.share({ message: textoDoPedidoParaCliente(pedido, usuario?.empresa?.nome_fantasia) }).catch(() => {});
+    if (pedido) setCompartilhando(true);
   }
 
   // ——— Telas antes do pedido ———
@@ -867,6 +869,16 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
           condicoes={`${nomePlano} · ${nomeCobranca}`}
           onCopia={resultado !== 'fila' && pedido ? compartilhar : null}
           onVoltar={() => navigation.goBack()}
+        />
+      )}
+
+      {pedido && (
+        <CompartilharPedido
+          visivel={compartilhando}
+          pedido={pedido}
+          empresa={usuario?.empresa?.nome_fantasia}
+          semEspelhoMotivo={alterado ? 'Há mudanças não salvas: o espelho em PDF mostra o pedido como está salvo. Salve antes de enviar o espelho.' : null}
+          onFechar={() => setCompartilhando(false)}
         />
       )}
     </KeyboardAvoidingView>

@@ -1,0 +1,51 @@
+import axios from 'axios';
+import type { PedidoVenda } from '../types/api';
+import { formatarMoeda, mensagemErroPedido } from './pedidoVenda';
+
+// Espelho do pedido em PDF (docs/135). O PDF é gerado no servidor; o app só pede um link assinado
+// (válido por PEDIDO_VENDA_ESPELHO_VALIDADE_DIAS) e manda pelo compartilhar do celular. Sem anexo:
+// anexar arquivo exige expo-sharing (APK novo), e esta entrega vai por OTA.
+
+/** "2026-12-13T15:00:00-03:00" → "13/12", no fuso do aparelho. Data inválida = null. */
+export function dataCurta(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+/** Mensagem curta que acompanha o link do espelho (WhatsApp, e-mail, SMS). */
+export function mensagemDoEspelho(
+  pedido: PedidoVenda,
+  empresa: string | null | undefined,
+  link: { url: string; expira_em: string },
+): string {
+  const numero = pedido.erp?.numero_pedido;
+  const validoAte = dataCurta(link.expira_em);
+  return [
+    `Espelho do pedido${empresa ? ` ${empresa}` : ''}${numero ? ` nº ${numero}` : ''}`,
+    pedido.ponto_venda?.fantasia ? `Cliente: ${pedido.ponto_venda.fantasia}` : null,
+    pedido.total !== null ? `Total: ${formatarMoeda(pedido.total)}` : null,
+    '',
+    link.url,
+    validoAte ? `Link válido até ${validoAte}.` : null,
+  ]
+    .filter((l) => l !== null)
+    .join('\n');
+}
+
+/** Erro ao gerar o link: sem rede tem texto próprio (o do pedido fala em "salvar"). */
+export function mensagemErroEspelho(err: unknown): string {
+  if (axios.isAxiosError(err) && !err.response) {
+    return 'Sem conexão — o espelho em PDF precisa de internet. Envie o resumo em texto ou tente de novo com rede.';
+  }
+  return mensagemErroPedido(err, 'Não foi possível gerar o espelho do pedido.');
+}
+
+/** Link ainda serve? Reaproveita na mesma folha para não gerar um link novo a cada toque. */
+export function linkAindaValido(link: { expira_em: string } | null, agora: Date = new Date()): boolean {
+  if (!link) return false;
+  const fim = new Date(link.expira_em).getTime();
+  // Margem de 1 h: o cliente pode abrir um pouco depois de receber.
+  return !Number.isNaN(fim) && fim - agora.getTime() > 60 * 60 * 1000;
+}

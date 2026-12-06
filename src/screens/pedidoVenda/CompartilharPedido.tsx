@@ -1,0 +1,145 @@
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import * as WebBrowser from 'expo-web-browser';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Modal, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { gerarLinkEspelho, type LinkEspelhoPedido } from '../../lib/api/pedidosVenda';
+import { linkAindaValido, mensagemDoEspelho, mensagemErroEspelho } from '../../lib/espelhoPedido';
+import { useEstaOnline } from '../../lib/network';
+import { textoDoPedidoParaCliente } from '../../lib/pedidoVenda';
+import { cores, espaco, raio, tipografia } from '../../theme';
+import type { PedidoVenda } from '../../types/api';
+import { Aviso, type Icone } from './ui';
+
+type Opcao = 'espelho' | 'ver' | 'texto';
+
+// "Enviar cópia ao cliente" (docs/135): folha de baixo, no padrão do EscolhaCondicao, com a escolha
+// explícita entre o espelho em PDF (link pelo compartilhar do celular), ver o espelho no navegador
+// e o resumo em texto de antes. Sem internet ou com mudanças não salvas, só o resumo em texto.
+export function CompartilharPedido({
+  visivel,
+  pedido,
+  empresa,
+  semEspelhoMotivo,
+  onFechar,
+}: {
+  visivel: boolean;
+  pedido: PedidoVenda;
+  empresa: string | null | undefined;
+  // Ex.: mudanças não salvas — o espelho sai do servidor e mostraria a versão anterior.
+  semEspelhoMotivo?: string | null;
+  onFechar: () => void;
+}) {
+  const insets = useSafeAreaInsets();
+  const online = useEstaOnline();
+  const [ocupado, setOcupado] = useState<Opcao | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  // Um link por pedido enquanto valer: tocar duas vezes não gera dois links no histórico.
+  const link = useRef<{ pedidoId: string; dados: LinkEspelhoPedido } | null>(null);
+
+  useEffect(() => {
+    if (visivel) setErro(null);
+  }, [visivel]);
+
+  const motivo = semEspelhoMotivo
+    ? semEspelhoMotivo
+    : !online
+      ? 'Sem internet agora: o espelho em PDF precisa de conexão para gerar o link. Dá para enviar o resumo em texto.'
+      : null;
+
+  async function obterLink(): Promise<LinkEspelhoPedido> {
+    const atual = link.current;
+    if (atual && atual.pedidoId === pedido.id && linkAindaValido(atual.dados)) return atual.dados;
+    const dados = await gerarLinkEspelho(pedido.id);
+    link.current = { pedidoId: pedido.id, dados };
+    return dados;
+  }
+
+  async function escolher(opcao: Opcao) {
+    if (ocupado) return;
+    setErro(null);
+    setOcupado(opcao);
+    try {
+      if (opcao === 'texto') {
+        onFechar();
+        await Share.share({ message: textoDoPedidoParaCliente(pedido, empresa) });
+        return;
+      }
+      const dados = await obterLink();
+      onFechar();
+      if (opcao === 'espelho') {
+        await Share.share({ message: mensagemDoEspelho(pedido, empresa, dados) });
+      } else {
+        await WebBrowser.openBrowserAsync(dados.url);
+      }
+    } catch (e) {
+      setErro(mensagemErroEspelho(e));
+    } finally {
+      setOcupado(null);
+    }
+  }
+
+  const opcoes: { id: Opcao; rotulo: string; sub: string; icone: Icone }[] = [
+    ...(motivo
+      ? []
+      : [
+          { id: 'espelho' as const, rotulo: 'Enviar espelho em PDF', sub: 'Manda um link do PDF pelo WhatsApp, e-mail ou SMS.', icone: 'file-pdf-box' as const },
+          { id: 'ver' as const, rotulo: 'Ver espelho', sub: 'Abre o PDF no navegador para conferir antes.', icone: 'eye-outline' as const },
+        ]),
+    { id: 'texto', rotulo: 'Enviar resumo em texto', sub: 'Itens e total escritos na mensagem, sem PDF.', icone: 'text-box-outline' },
+  ];
+
+  return (
+    <Modal visible={visivel} transparent animationType="slide" onRequestClose={onFechar} statusBarTranslucent>
+      <Pressable style={s.fundo} onPress={onFechar} accessibilityLabel="Fechar" />
+      <View style={[s.folha, { paddingBottom: insets.bottom + espaco.lg }]} accessibilityViewIsModal>
+        <View style={s.alca} />
+        <Text style={s.titulo}>Enviar cópia ao cliente</Text>
+        <Text style={s.ajuda}>Escolha como o cliente recebe o pedido.</Text>
+        {!!motivo && <Aviso nivel="avisa">{motivo}</Aviso>}
+        {!!erro && <Aviso nivel="impede">{erro}</Aviso>}
+        <View style={{ gap: espaco.sm }}>
+          {opcoes.map((o) => {
+            const carregando = ocupado === o.id;
+            return (
+              <Pressable
+                key={o.id}
+                style={({ pressed }) => [s.opcao, !!ocupado && !carregando && { opacity: 0.45 }, pressed && { opacity: 0.8 }]}
+                onPress={() => void escolher(o.id)}
+                disabled={!!ocupado}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: !!ocupado, busy: carregando }}
+              >
+                <View style={s.icone}>
+                  {carregando ? <ActivityIndicator color={cores.primaria} /> : <MaterialCommunityIcons name={o.icone} size={22} color={cores.primaria} />}
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.rotulo}>{o.rotulo}</Text>
+                  <Text style={s.sub}>{carregando ? 'Gerando o link do espelho…' : o.sub}</Text>
+                </View>
+                <MaterialCommunityIcons name="chevron-right" size={20} color={cores.textoTerciario} />
+              </Pressable>
+            );
+          })}
+        </View>
+        <Pressable style={s.voltar} onPress={onFechar} accessibilityRole="button">
+          <Text style={s.voltarTexto}>Voltar</Text>
+        </Pressable>
+      </View>
+    </Modal>
+  );
+}
+
+const s = StyleSheet.create({
+  fundo: { flex: 1, backgroundColor: 'rgba(17,24,39,0.45)' },
+  folha: { backgroundColor: cores.fundoCard, borderTopLeftRadius: raio.xl, borderTopRightRadius: raio.xl, paddingHorizontal: espaco.lg, paddingTop: espaco.sm, gap: espaco.sm },
+  alca: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: cores.bordaForte, marginBottom: espaco.sm },
+  titulo: { ...tipografia.titulo, color: cores.texto },
+  ajuda: { ...tipografia.corpoSecundario, color: cores.textoSecundario, marginBottom: espaco.sm },
+  opcao: { flexDirection: 'row', alignItems: 'center', gap: espaco.md, padding: espaco.md, borderRadius: raio.md, borderWidth: 1, borderColor: cores.borda },
+  icone: { width: 40, height: 40, borderRadius: 20, backgroundColor: cores.primariaClara, alignItems: 'center', justifyContent: 'center' },
+  rotulo: { ...tipografia.destaque, color: cores.texto },
+  sub: { ...tipografia.corpoSecundario, color: cores.textoSecundario, marginTop: 2 },
+  voltar: { height: 48, borderRadius: raio.md, alignItems: 'center', justifyContent: 'center', marginTop: espaco.xs },
+  voltarTexto: { ...tipografia.botao, color: cores.primaria },
+});

@@ -147,3 +147,17 @@ export async function buscarUltimaCompra(pontoVendaUuid: string): Promise<Ultima
   );
   return data.ultima_compra;
 }
+
+// Espelho do pedido em PDF (docs/135): link assinado e público, para o cliente abrir sem login.
+// Cada chamada gera um link novo e fica no histórico do pedido (ESPELHO_COMPARTILHADO).
+export interface LinkEspelhoPedido {
+  url: string;
+  expira_em: string;
+  validade_dias?: number;
+  nome_arquivo?: string;
+}
+
+export async function gerarLinkEspelho(pedidoUuid: string): Promise<LinkEspelhoPedido> {
+  const { data } = await apiClient.post<LinkEspelhoPedido>(`/pedidos-venda/${pedidoUuid}/espelho/link`);
+  return data;
+}
