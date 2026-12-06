@@ -12,10 +12,13 @@ import type { ContratoAtivo, PontoVenda, VendedorDaLoja } from '../types/api';
 import { cores, espaco, neutro, raio, sombraCard } from '../theme';
 import { comprimirFoto } from '../lib/compressaoFoto';
 
-const TIPO_CONTRATO: Record<ContratoAtivo['tipo'], string> = {
+const TIPO_CONTRATO: Record<NonNullable<ContratoAtivo['tipo']>, string> = {
   COMODATO: 'Comodato',
   PONTO_EXTRA: 'Ponto extra',
 };
+
+// Tipo cadastrado pela empresa vem com o nome; os dois de antes, pelo código (chamado #32).
+const nomeDoTipo = (c: ContratoAtivo) => c.tipo_nome ?? (c.tipo ? TIPO_CONTRATO[c.tipo] : 'Contrato');
 
 function Linha({ rotulo, valor }: { rotulo: string; valor: string | number | null | undefined }) {
   if (valor === null || valor === undefined || valor === '') return null;
@@ -223,17 +226,22 @@ export function DadosCadastraisLoja({ pontoVenda, depoisDaFachada }: { pontoVend
 
       <Text style={styles.secao}>
         {contratos.length > 0
-          ? `Comodato · ${contratos.length} ${contratos.length === 1 ? 'contrato ativo' : 'contratos ativos'}`
-          : 'Comodato'}
+          ? `Contratos · ${contratos.length} ${contratos.length === 1 ? 'ativo' : 'ativos'}`
+          : 'Contratos'}
       </Text>
       {contratos.length > 0 ? (
         contratos.map((contrato) => (
           <View key={contrato.id} style={styles.contrato}>
-            <Text style={styles.contratoTitulo}>{contrato.titulo ?? `Contrato de ${TIPO_CONTRATO[contrato.tipo].toLowerCase()}`}</Text>
+            <Text style={styles.contratoTitulo}>{contrato.titulo ?? `Contrato de ${nomeDoTipo(contrato).toLowerCase()}`}</Text>
             <View style={styles.contratoMeta}>
               <View style={styles.contratoChip}>
-                <Text style={styles.contratoChipTexto}>{TIPO_CONTRATO[contrato.tipo]}</Text>
+                <Text style={styles.contratoChipTexto}>{nomeDoTipo(contrato)}</Text>
               </View>
+              {contrato.de_rede && (
+                <View style={styles.contratoChip}>
+                  <Text style={styles.contratoChipTexto}>Da rede</Text>
+                </View>
+              )}
               {!!contrato.vigencia_fim && (
                 <Text style={styles.contratoVigencia}>
                   Vigente até {new Date(contrato.vigencia_fim).toLocaleDateString('pt-BR')}
@@ -245,8 +253,8 @@ export function DadosCadastraisLoja({ pontoVenda, depoisDaFachada }: { pontoVend
       ) : (
         <Text style={styles.vazio}>
           {loja.tem_contrato_ativo
-            ? 'Esta loja tem comodato ativo. Os detalhes aparecem quando houver conexão.'
-            : 'Esta loja não tem contrato de comodato ativo.'}
+            ? 'Esta loja tem contrato ativo. Os detalhes aparecem quando houver conexão.'
+            : 'Esta loja não tem contrato ativo.'}
         </Text>
       )}
     </View>

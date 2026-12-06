@@ -6,7 +6,9 @@ import type { PontoVenda, SortimentoPontoVenda, TipoRegistro } from '../types/ap
 //
 // - SEMPRE: sempre.
 // - CAMPANHA: alguma campanha desta visita bate com a do tipo.
-// - CONTRATO: PDV com contrato ativo (booleano pronto do backend).
+// - CONTRATO: PDV com contrato vigente (booleano pronto do backend; contrato da loja ou da rede dela).
+//   Com contratos/tipos escolhidos no formulário (chamado #32), só se algum contrato vigente da loja
+//   for um deles ou de um desses tipos.
 // - LOJA_REDE (docs/40-ACAO-OBRIGATORIA-LOJA-REDE.md): loja listada OU rede do PDV listada (OR);
 //   as duas listas vazias = todas as lojas.
 // - LINHA_AUSENTE (docs/80-MONITORAMENTO-LINHA-AUSENTE.md §5.1): nenhum item aprovado do Mix cobre
@@ -24,7 +26,7 @@ export interface ContextoIntervalo {
 
 export function acaoValeNestaVisita(
   tipo: TipoRegistro,
-  pontoVenda: (Pick<PontoVenda, 'id' | 'rede_loja' | 'tem_contrato_ativo'> & Partial<Pick<PontoVenda, 'ramo_atividade'>>) | null | undefined,
+  pontoVenda: (Pick<PontoVenda, 'id' | 'rede_loja' | 'tem_contrato_ativo'> & Partial<Pick<PontoVenda, 'ramo_atividade' | 'contratos_ativos'>>) | null | undefined,
   campanhasDaVisita: Set<string>,
   mix?: SortimentoPontoVenda[],
   intervalo: ContextoIntervalo = {},
@@ -41,8 +43,15 @@ export function acaoValeNestaVisita(
       return true;
     case 'CAMPANHA':
       return !!tipo.campanha_auditoria_uuid && campanhasDaVisita.has(tipo.campanha_auditoria_uuid);
-    case 'CONTRATO':
-      return pontoVenda?.tem_contrato_ativo ?? false;
+    case 'CONTRATO': {
+      if (!pontoVenda?.tem_contrato_ativo) return false;
+      const contratos = tipo.contratos_uuids ?? [];
+      const tipos = tipo.tipos_contrato_uuids ?? [];
+      if (contratos.length === 0 && tipos.length === 0) return true;
+      // Loja guardada antes da lista de contratos vir junto: fica com o booleano.
+      if (!pontoVenda.contratos_ativos) return true;
+      return pontoVenda.contratos_ativos.some((c) => contratos.includes(c.id) || (!!c.tipo_id && tipos.includes(c.tipo_id)));
+    }
     case 'LOJA_REDE': {
       const lojas = tipo.pontos_venda_uuids ?? [];
       const redes = tipo.redes_lojas_uuids ?? [];

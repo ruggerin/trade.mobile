@@ -452,7 +452,7 @@ function PontoVendaCard({
             {pontoVenda.tem_contrato_ativo && (
               <View style={styles.badgeContrato}>
                 <MaterialCommunityIcons name="handshake-outline" size={12} color={cores.primaria} />
-                <Text style={styles.badgeContratoTexto}>Comodato ativo</Text>
+                <Text style={styles.badgeContratoTexto}>Contrato ativo</Text>
               </View>
             )}
           </View>

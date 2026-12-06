@@ -208,3 +208,27 @@ describe('lista guiada pelo Mix da loja', () => {
     expect(acaoConcluida(presenca, [{ produtoAuditoriaUuid: 'a' }], [])).toBe(true);
   });
 });
+
+describe('escopo CONTRATO por contrato específico (chamado #32)', () => {
+  const semCampanha = new Set<string>();
+  const contrato = (id: string, tipo_id: string) => ({ id, tipo: null, tipo_id, titulo: 'x', vigencia_fim: null });
+  const loja = { ...pdv('l1', null), tem_contrato_ativo: true, contratos_ativos: [contrato('c1', 't1')] };
+
+  it('sem contrato nem tipo escolhido vale qualquer contrato vigente', () => {
+    expect(acaoValeNestaVisita(tipo({ escopo_acao: 'CONTRATO' }), loja, semCampanha)).toBe(true);
+  });
+
+  it('com contratos escolhidos só vale se a loja tiver um deles', () => {
+    expect(acaoValeNestaVisita(tipo({ escopo_acao: 'CONTRATO', contratos_uuids: ['c1'] }), loja, semCampanha)).toBe(true);
+    expect(acaoValeNestaVisita(tipo({ escopo_acao: 'CONTRATO', contratos_uuids: ['c9'] }), loja, semCampanha)).toBe(false);
+  });
+
+  it('com tipo escolhido vale qualquer contrato vigente do tipo', () => {
+    expect(acaoValeNestaVisita(tipo({ escopo_acao: 'CONTRATO', tipos_contrato_uuids: ['t1'] }), loja, semCampanha)).toBe(true);
+    expect(acaoValeNestaVisita(tipo({ escopo_acao: 'CONTRATO', tipos_contrato_uuids: ['t2'] }), loja, semCampanha)).toBe(false);
+  });
+
+  it('loja sem contrato vigente não cobra', () => {
+    expect(acaoValeNestaVisita(tipo({ escopo_acao: 'CONTRATO', contratos_uuids: ['c1'] }), { ...loja, tem_contrato_ativo: false }, semCampanha)).toBe(false);
+  });
+});

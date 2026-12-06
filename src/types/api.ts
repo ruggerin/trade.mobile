@@ -129,7 +129,12 @@ export interface VendedorDaLoja {
 
 export interface ContratoAtivo {
   id: string;
-  tipo: 'COMODATO' | 'PONTO_EXTRA';
+  // Código dos tipos de antes; null em tipo cadastrado pela empresa (chamado #32) — o nome vem em tipo_nome.
+  tipo: 'COMODATO' | 'PONTO_EXTRA' | null;
+  tipo_id?: string | null;
+  tipo_nome?: string | null;
+  // Contrato da rede inteira (vale para a loja por ser da rede).
+  de_rede?: boolean;
   titulo: string | null;
   vigencia_fim: string | null;
 }
@@ -316,6 +321,9 @@ export interface TipoRegistro {
   // cache antigo (antes da doc 40) não tem esses campos.
   pontos_venda_uuids?: string[];
   redes_lojas_uuids?: string[];
+  // Escopo CONTRATO por contrato/tipo específico (chamado #32); vazio = qualquer contrato vigente.
+  contratos_uuids?: string[];
+  tipos_contrato_uuids?: string[];
   // Escopo LINHA_AUSENTE (docs/80 §5.1) — recorte que não pode estar no Mix. A seção traz o
   // departamento dela (item DEPARTAMENTO do Mix cobre a seção). Opcional: cache antigo não tem.
   escopo_tipo_vinculo?: 'SECAO' | 'DEPARTAMENTO' | 'MARCA' | null;
