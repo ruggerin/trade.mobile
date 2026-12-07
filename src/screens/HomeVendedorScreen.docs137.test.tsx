@@ -1,5 +1,5 @@
 // docs/137 §1–2 — Início do vendedor em painel: sem "Emitir pedido", atalhos Carteira/Pedidos/
-// Desempenho/Produtos, Perfil e sino no topo, meta e pendências com os dados que existem.
+// Relatórios/Produtos, Perfil e sino no topo, meta e pendências com os dados que existem.
 
 const mockNavegarAbas = jest.fn();
 let mockMetas: unknown = { metas: [] };
@@ -87,7 +87,7 @@ it('não tem "Emitir pedido"; tem os atalhos, o perfil no topo e as pendências'
   const { arvore, navigation } = await montar();
   const t = textos(arvore);
   expect(t.some((x) => /Emitir pedido|Novo pedido/.test(x))).toBe(false);
-  expect(t).toEqual(expect.arrayContaining(['Carteira', 'Pedidos', 'Desempenho', 'Produtos', 'Pedidos com pendência']));
+  expect(t).toEqual(expect.arrayContaining(['Carteira', 'Pedidos', 'Relatórios', 'Produtos', 'Pedidos com pendência']));
   expect(t).toContain('Bloqueado');
   expect(t).toContain('ERP bloqueou: limite de crédito');
   // Sem meta cadastrada: aviso honesto, sem número inventado.

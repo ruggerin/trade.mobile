@@ -26,6 +26,10 @@ import { ClienteNovoAcompanharScreen } from '../screens/clienteNovo/ClienteNovoA
 import { ClienteNovoCadastroScreen } from '../screens/clienteNovo/ClienteNovoCadastroScreen';
 import { ClientesNovosScreen } from '../screens/clienteNovo/ClientesNovosScreen';
 import type { RotasClienteNovoParamList } from './rotasClienteNovo';
+import { CortesScreen } from '../screens/relatorios/CortesScreen';
+import { PositivacaoScreen } from '../screens/relatorios/PositivacaoScreen';
+import { RelatoriosScreen } from '../screens/relatorios/RelatoriosScreen';
+import { VendaPeriodoScreen } from '../screens/relatorios/VendaPeriodoScreen';
 
 // Modo vendas (docs/120): a home do vendedor é o ponto de partida (sem barra de abas) e abre a
 // carteira, os produtos e o desempenho. Check-in, visita e pedido são as mesmas telas do app de
@@ -36,6 +40,11 @@ export type VendasStackParamList = Omit<PontosVendaStackParamList, 'PontosVendaL
   Produtos: undefined;
   Desempenho: undefined;
   Metas: undefined;
+  // Relatórios do vendedor (docs/148).
+  Relatorios: undefined;
+  RelatorioVendas: undefined;
+  RelatorioPositivacao: undefined;
+  RelatorioCortes: undefined;
   Cliente: ClienteParams;
   NaoVenda: NaoVendaParams;
   SugestaoPedido: SugestaoPedidoParams;
@@ -52,6 +61,10 @@ export function VendasStack() {
       <Stack.Screen name="Produtos" component={ProdutosConsultaScreen} options={{ title: 'Produtos' }} />
       <Stack.Screen name="Desempenho" component={DesempenhoScreen} options={{ title: 'Desempenho no mês' }} />
       <Stack.Screen name="Metas" component={MetasScreen} options={{ title: 'Metas' }} />
+      <Stack.Screen name="Relatorios" component={RelatoriosScreen} options={{ title: 'Relatórios' }} />
+      <Stack.Screen name="RelatorioVendas" component={VendaPeriodoScreen} options={{ title: 'Venda por período' }} />
+      <Stack.Screen name="RelatorioPositivacao" component={PositivacaoScreen} options={{ title: 'Positivação' }} />
+      <Stack.Screen name="RelatorioCortes" component={CortesScreen} options={{ title: 'Cortes e faltas' }} />
       <Stack.Screen name="Cliente" component={ClienteScreen} options={{ title: 'Cliente' }} />
       <Stack.Screen name="NaoVenda" component={NaoVendaScreen} options={{ title: 'Não vendeu' }} />
       <Stack.Screen name="PedidoVenda" component={PedidoVendaScreen} options={{ title: 'Pedido' }} />

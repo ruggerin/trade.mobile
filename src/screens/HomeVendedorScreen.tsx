@@ -111,7 +111,7 @@ export function HomeVendedorScreen({ navigation }: Props) {
     carteira: () => navigation.navigate('Carteira'),
     pedidos: () => abas.navigate('Pedidos', { screen: 'PedidosLista', params: { aba: 'aberto' } }),
     produtos: () => navigation.navigate('Produtos'),
-    desempenho: () => navigation.navigate('Desempenho'),
+    relatorios: () => navigation.navigate('Relatorios'),
     metas: () => navigation.navigate('Metas'),
     pontos: () => abas.navigate('Pontos'),
     notificacoes: () => abas.navigate('Historico', { screen: 'Notificacoes' }),
@@ -241,7 +241,7 @@ export function HomeVendedorScreen({ navigation }: Props) {
         <View style={s.atalhos} accessibilityLabel="Atalhos">
           <Atalho icone="account-group-outline" titulo="Carteira" onPress={ir.carteira} />
           <Atalho icone="clipboard-text-outline" titulo="Pedidos" onPress={ir.pedidos} />
-          <Atalho icone="chart-bar" titulo="Desempenho" onPress={ir.desempenho} />
+          <Atalho icone="chart-bar" titulo="Relatórios" onPress={ir.relatorios} />
           <Atalho icone="package-variant-closed" titulo="Produtos" onPress={ir.produtos} />
           {xpVisivel(usuario) && <Atalho icone="trophy-outline" titulo="Pontos" onPress={ir.pontos} />}
           {clienteNovoQuery.data && <Atalho icone="account-plus-outline" titulo="Cliente novo" onPress={() => navigation.navigate('ClientesNovos')} />}
