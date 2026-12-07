@@ -5,7 +5,7 @@ let mockRotas: string[] = ['Cliente', 'PedidoVenda', 'PontoVendaCheckin', 'NaoVe
 let mockSemVisita = false;
 let mockPorFoto = false;
 let mockTrade = true;
-const mockDuplicar = jest.fn();
+let mockSugestao = false;
 const mockMix = jest.fn();
 const mockOcorrencias = jest.fn();
 
@@ -34,11 +34,11 @@ jest.mock('../../lib/auth/AuthContext', () => ({
     },
   }),
 }));
+jest.mock('../../lib/api/sugestaoPedido', () => ({ buscarSugestaoPedidoLigada: jest.fn(async () => mockSugestao) }));
 jest.mock('../../lib/api/fichaCliente', () => ({
   buscarCarteiraDiasSemCompra: jest.fn(async () => 30),
   buscarMixCliente: (...a: unknown[]) => mockMix(...a),
   buscarOcorrenciasTrade: (...a: unknown[]) => mockOcorrencias(...a),
-  duplicarPedidoVenda: (...a: unknown[]) => mockDuplicar(...a),
 }));
 jest.mock('../../lib/api/condicoesPagamento', () => ({ buscarCondicoesPagamento: jest.fn(async () => ({ planos_pagamento: [], cobrancas: [], filiais: [] })) }));
 jest.mock('../../lib/api/historicoLoja', () => ({ buscarPedidosLoja: jest.fn(async () => []) }));
@@ -92,7 +92,7 @@ let queryClient: QueryClient;
 
 beforeEach(() => {
   mockNavigate.mockClear();
-  mockDuplicar.mockReset();
+  mockSugestao = false;
   mockRotas = ['Cliente', 'PedidoVenda', 'PontoVendaCheckin', 'NaoVenda'];
   mockSemVisita = false;
   mockPorFoto = false;
@@ -224,48 +224,44 @@ describe('ficha do cliente', () => {
     const t = textos();
     expect(t).toEqual(expect.arrayContaining(['Resumo', 'Pedidos', 'Mix', 'Trade', 'Iniciar pedido', 'Registrar não venda', 'Crédito disponível', 'Condições', 'Cadastro do ERP']));
     expect(t).not.toContain('Financeiro');
-    // Sugestão é tela de outra frente: sem a rota registrada, o cartão não aparece.
+    // Sem PEDIDO_VENDA_SUGESTAO (ou sem a rota registrada), o cartão não aparece.
     expect(t).not.toContain('Ver sugestão de pedido');
   });
 
-  it('empresa sem trade não mostra a aba Trade; com a rota de sugestão, mostra o cartão', async () => {
+  it('empresa sem trade não mostra a aba Trade; com a sugestão ligada, o cartão abre o pedido e a sugestão por cima', async () => {
     mockTrade = false;
+    mockSugestao = true;
+    mockSemVisita = true;
     mockRotas = [...mockRotas, 'SugestaoPedido'];
     await abrirFicha();
     expect(textos()).not.toContain('Trade');
     await tocar('Ver sugestão de pedido');
-    expect(mockNavigate).toHaveBeenCalledWith('SugestaoPedido', { pontoVendaUuid: 'pdv-1' });
+    expect(mockNavigate).toHaveBeenCalledWith('PedidoVenda', { pontoVenda: { id: 'pdv-1', fantasia: CLIENTE.fantasia } });
+    expect(mockNavigate).toHaveBeenLastCalledWith('SugestaoPedido', { pontoVendaUuid: 'pdv-1', fantasia: CLIENTE.fantasia });
   });
 
-  it('Duplicar pedido chama o servidor e abre a cópia; Acompanhar cai no detalhe sem a rota nova', async () => {
-    mockDuplicar.mockResolvedValue({ pedido_venda: { id: 'novo' }, mudancas: [{ mensagem: 'Preço subiu' }] });
-    const alerta = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  it('sugestão com visita obrigatória abre a visita, como o Iniciar pedido', async () => {
+    mockSugestao = true;
+    mockSemVisita = false;
+    mockRotas = [...mockRotas, 'SugestaoPedido'];
+    await abrirFicha();
+    await tocar('Ver sugestão de pedido');
+    expect(mockNavigate).not.toHaveBeenCalledWith('SugestaoPedido', expect.anything());
+  });
+
+  it('a rota de sugestão registrada sem o parâmetro ligado não mostra o cartão', async () => {
+    mockRotas = [...mockRotas, 'SugestaoPedido'];
+    await abrirFicha();
+    expect(textos()).not.toContain('Ver sugestão de pedido');
+  });
+
+  it('Acompanhar e Duplicar pedido abrem as telas do pós-venda (docs/137)', async () => {
     await abrirFicha();
     await tocar('Pedidos');
     await tocar('Acompanhar');
-    expect(mockNavigate).toHaveBeenLastCalledWith('PedidoVenda', { pedidoId: 'ped-1' });
+    expect(mockNavigate).toHaveBeenLastCalledWith('AcompanhamentoPedido', { pedidoId: 'ped-1' });
     await tocar('Duplicar pedido');
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 0));
-    });
-    expect(mockDuplicar).toHaveBeenCalledWith('ped-1', 'uuid-local');
-    expect(mockNavigate).toHaveBeenLastCalledWith('PedidoVenda', { pedidoId: 'novo' });
-    expect(alerta).toHaveBeenCalledWith('O que mudou na cópia', '• Preço subiu');
-    alerta.mockRestore();
-  });
-
-  it('com a rota PedidoMudou registrada, a cópia abre nela', async () => {
-    mockRotas = [...mockRotas, 'PedidoMudou', 'AcompanhamentoPedido'];
-    mockDuplicar.mockResolvedValue({ pedido_venda: { id: 'novo' }, mudancas: [] });
-    await abrirFicha();
-    await tocar('Pedidos');
-    await tocar('Acompanhar');
-    expect(mockNavigate).toHaveBeenLastCalledWith('AcompanhamentoPedido', { pedidoUuid: 'ped-1' });
-    await tocar('Duplicar pedido');
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 0));
-    });
-    expect(mockNavigate).toHaveBeenLastCalledWith('PedidoMudou', { pedidoUuid: 'novo', mudancas: [] });
+    expect(mockNavigate).toHaveBeenLastCalledWith('DuplicarPedido', { pedidoId: 'ped-1' });
   });
 
   it('aba Mix carrega do servidor', async () => {

@@ -31,7 +31,7 @@ import { cores, espaco, raio, tipografia } from '../../theme';
 import { CompartilharPedido } from '../pedidoVenda/CompartilharPedido';
 import { AbasTicket, Aviso, Botao, EstadoServidor, moedaBR, Selo, TopoTicket, type Icone } from './ui';
 
-type Props = NativeStackScreenProps<NavegacaoPosVenda & { PedidosLista: { aba?: AbaPedidos } | undefined }, 'PedidosLista'>;
+type Props = NativeStackScreenProps<NavegacaoPosVenda & { PedidosLista: { aba?: AbaPedidos } | undefined; AlertasPedido: { pedidoId: string } }, 'PedidosLista'>;
 
 const ICONE: Record<IconePedido, { icone: Icone; cor: string; fundo: string }> = {
   critica: { icone: 'alert-octagon-outline', cor: cores.erroTexto, fundo: cores.erroFundo },
@@ -132,6 +132,7 @@ export function PedidosVendedorScreen({ navigation, route }: Props) {
     if (tipo === 'rascunho') {
       return [
         { nome: 'Continuar rascunho', icone: 'file-document-edit-outline', acao: () => abrir(p) },
+        { nome: 'Revisar e enviar', icone: 'clipboard-check-outline', acao: () => navigation.navigate('AlertasPedido', { pedidoId: p.id }) },
         duplicar('Duplicar pedido'),
         { nome: 'Cancelar rascunho', icone: 'close-circle-outline', perigo: true, acao: () => cancelarRascunho(p) },
       ];

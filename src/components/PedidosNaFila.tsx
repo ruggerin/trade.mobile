@@ -61,6 +61,8 @@ export function PedidosNaFila({ onAbrirPedido }: { onAbrirPedido: (pedidoId: str
               <Text style={styles.secundario}>
                 {new Date(p.criadoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })} · {p.itens.length}{' '}
                 {p.itens.length === 1 ? 'item' : 'itens'}
+                {/* Orçamento salvo sem internet (docs/140): a fila só cria, não envia. */}
+                {p.orcamento ? ' · Orçamento' : ''}
               </Text>
             </View>
             <Text style={styles.total}>{formatarMoeda(p.total)}</Text>

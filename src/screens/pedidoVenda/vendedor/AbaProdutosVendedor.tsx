@@ -51,16 +51,18 @@ export function AbaProdutosVendedor(
     linhas: LinhaItem[];
     exigeCodigoErp: boolean;
     mostrarEstoque: boolean;
-    // Produtos que o cliente compra (GET /mix-compras; sem ele, os da última compra).
+    // Produtos que o cliente compra (GET /compras-produtos; sem ele, os da última compra).
     mix: Set<string>;
     avisos: Map<string, PontoConferencia[]>;
     onRepetir: (() => void) | null;
     quantosRepetir: number;
     onPedidoPorFoto: (() => void) | null;
+    // Sugestão de pedido (docs/139): só com PEDIDO_VENDA_SUGESTAO ligado e a rota registrada.
+    onSugestao?: (() => void) | null;
     onCatalogoDoAparelho: (atualizadoEm: string | null) => void;
   },
 ) {
-  const { condicoes, linhas, exigeCodigoErp, mostrarEstoque, mix, avisos, onRepetir, quantosRepetir, onPedidoPorFoto, onCatalogoDoAparelho } = props;
+  const { condicoes, linhas, exigeCodigoErp, mostrarEstoque, mix, avisos, onRepetir, quantosRepetir, onPedidoPorFoto, onSugestao, onCatalogoDoAparelho } = props;
   const [busca, setBusca] = useState('');
   const [filtro, setFiltro] = useState<FiltroProdutos>('todos');
   const [menu, setMenu] = useState<ProdutoCatalogo | null>(null);
@@ -136,6 +138,12 @@ export function AbaProdutosVendedor(
             </Pressable>
           )}
         </View>
+        {!!onSugestao && (
+          <Pressable style={s.atalho} onPress={onSugestao} accessibilityRole="button">
+            <MaterialCommunityIcons name="creation" size={18} color={cores.primaria} />
+            <Text style={s.atalhoTexto}>Ver sugestão de pedido</Text>
+          </Pressable>
+        )}
         {onPedidoPorFoto && (
           <Pressable style={s.atalho} onPress={onPedidoPorFoto} accessibilityRole="button">
             <MaterialCommunityIcons name="camera-outline" size={18} color={cores.primaria} />

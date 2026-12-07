@@ -3,7 +3,9 @@ import { BotaoNotificacoes } from '../components/BotaoNotificacoes';
 import { BotaoVoltarInicio } from '../components/BotaoVoltarInicio';
 import { useAuth } from '../lib/auth/AuthContext';
 import { modoVendas } from '../lib/pedidoVenda';
+import { AlertasPedidoScreen, type AlertasPedidoParams } from '../screens/AlertasPedidoScreen';
 import { PedidoVendaScreen, type PedidoVendaParams } from '../screens/PedidoVendaScreen';
+import { SugestaoPedidoScreen, type SugestaoPedidoParams } from '../screens/sugestaoPedido/SugestaoPedidoScreen';
 import { PedidosVendaListScreen } from '../screens/PedidosVendaListScreen';
 import type { SituacaoPedido } from '../lib/resumoVendedor';
 import type { AbaPedidos } from '../lib/esteiraPedido';
@@ -22,6 +24,10 @@ export type PedidosStackParamList = RotasPosVendaParamList & {
   PedidosLista: { situacao?: SituacaoPedido; desde?: string; aba?: AbaPedidos } | undefined;
   // Mesma tela registrada em PontosVendaStack/AgendaStack (pedido a partir da visita).
   PedidoVenda: PedidoVendaParams | undefined;
+  // Modo vendas (docs/139, docs/140): o rascunho aberto daqui também tem a Sugestão e o painel de
+  // alertas, como no VendasStack.
+  SugestaoPedido: SugestaoPedidoParams;
+  AlertasPedido: AlertasPedidoParams;
 };
 
 const Stack = createNativeStackNavigator<PedidosStackParamList>();
@@ -46,6 +52,8 @@ export function PedidosStack() {
       <Stack.Screen name="Orcamento" component={OrcamentoScreen} options={{ headerShown: false }} />
       <Stack.Screen name="DuplicarPedido" component={DuplicarPedidoScreen} options={{ headerShown: false }} />
       <Stack.Screen name="OQueMudou" component={OQueMudouScreen} options={{ headerShown: false }} />
+      {vendas && <Stack.Screen name="SugestaoPedido" component={SugestaoPedidoScreen} options={{ title: 'Sugestão de pedido' }} />}
+      {vendas && <Stack.Screen name="AlertasPedido" component={AlertasPedidoScreen} options={{ headerShown: false }} />}
     </Stack.Navigator>
   );
 }

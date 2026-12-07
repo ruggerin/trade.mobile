@@ -2,6 +2,7 @@ import { useNavigation, type NavigationProp } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
 import { buscarPedidoPorFoto, buscarPedidoSemVisitaPermitido } from '../../lib/api/parametros';
 import type { UltimaCompra } from '../../lib/api/pedidosVenda';
+import { buscarSugestaoPedidoLigada } from '../../lib/api/sugestaoPedido';
 import { useAuth } from '../../lib/auth/AuthContext';
 import { destinoIniciarPedido, rotaExiste, ROTA_SUGESTAO_PEDIDO } from '../../lib/navegacaoVendedor';
 import { podeTirarPedido } from '../../lib/pedidoVenda';
@@ -30,7 +31,18 @@ export function useAcoesCliente(cliente: PontoVenda | null, ordemServico?: Ordem
     }
   }
 
-  const sugestaoDisponivel = rotaExiste(navigation as never, ROTA_SUGESTAO_PEDIDO);
+  // Sugestão de pedido (docs/139): só com PEDIDO_VENDA_SUGESTAO ligado (a mesma consulta do pedido) e
+  // a rota registrada. Ela devolve os itens ao pedido em edição, então abre por cima de um pedido
+  // novo do cliente; onde a empresa exige visita, abre a visita, como o "Iniciar pedido".
+  const sugestaoQuery = useQuery({ queryKey: ['pedido-venda-sugestao'], queryFn: buscarSugestaoPedidoLigada, enabled: emitePedido });
+  const sugestaoDisponivel = emitePedido && (sugestaoQuery.data ?? false) && rotaExiste(navigation as never, ROTA_SUGESTAO_PEDIDO);
+
+  function verSugestao() {
+    if (!cliente) return;
+    if (destino !== 'PedidoVenda') return iniciarPedido();
+    navigation.navigate('PedidoVenda', { pontoVenda: { id: cliente.id, fantasia: cliente.fantasia } });
+    navigation.navigate('SugestaoPedido', { pontoVendaUuid: cliente.id, fantasia: cliente.fantasia });
+  }
 
   return {
     podeSemVisita,
@@ -43,7 +55,6 @@ export function useAcoesCliente(cliente: PontoVenda | null, ordemServico?: Ordem
     registrarNaoVenda: () => cliente && navigation.navigate('NaoVenda', { cliente: { id: cliente.id, fantasia: cliente.fantasia } }),
     abrirFicha: () => cliente && navigation.navigate('Cliente', { cliente, ordemServico: ordemServico ?? undefined }),
     abrirVisita: () => cliente && navigation.navigate('PontoVendaCheckin', { pontoVenda: cliente, ordemServico: ordemServico ?? undefined }),
-    // Tela de outra frente (Sugestão, protótipo #434): só aparece quando a rota está registrada.
-    verSugestao: sugestaoDisponivel && cliente ? () => (navigation.navigate as (rota: string, params: object) => void)(ROTA_SUGESTAO_PEDIDO, { pontoVendaUuid: cliente.id }) : null,
+    verSugestao: sugestaoDisponivel && cliente ? verSugestao : null,
   };
 }

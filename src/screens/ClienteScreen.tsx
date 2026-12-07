@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { StatusBar } from 'expo-status-bar';
 import { useLayoutEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -10,7 +10,7 @@ import { useAcoesCliente } from '../components/cliente/useAcoesCliente';
 import { usePedidosNaFila } from '../components/PedidosNaFila';
 import { dataLocal } from '../lib/acompanhamentos';
 import { buscarCondicoesPagamento } from '../lib/api/condicoesPagamento';
-import { buscarCarteiraDiasSemCompra, buscarMixCliente, buscarOcorrenciasTrade, duplicarPedidoVenda, type ProdutoFicha } from '../lib/api/fichaCliente';
+import { buscarCarteiraDiasSemCompra, buscarMixCliente, buscarOcorrenciasTrade, type ProdutoFicha } from '../lib/api/fichaCliente';
 import { buscarPedidosLoja, type PedidoLoja } from '../lib/api/historicoLoja';
 import { listarMinhasNaoVendas } from '../lib/api/naoVendas';
 import { listarMeusPedidosVenda } from '../lib/api/pedidosVenda';
@@ -18,13 +18,10 @@ import { buscarTitulosCliente } from '../lib/api/pontosVenda';
 import { useAuth } from '../lib/auth/AuthContext';
 import { situacaoDoCliente } from '../lib/carteira';
 import { avisoDoCliente, chipsDoCliente, DIAS_SEM_COMPRA_PADRAO, resumoComercial, textoUltimaCompra } from '../lib/carteiraVendedor';
-import { rotaExiste, ROTA_ACOMPANHAMENTO_PEDIDO, ROTA_PEDIDO_MUDOU } from '../lib/navegacaoVendedor';
-import { estaOnline } from '../lib/network';
 import { diaMes } from '../lib/pedidoLoja';
-import { formatarMoeda, mensagemErroPedido, paraCampo, seloErp, STATUS_PEDIDO_VENDA } from '../lib/pedidoVenda';
+import { formatarMoeda, paraCampo, seloErp, STATUS_PEDIDO_VENDA } from '../lib/pedidoVenda';
 import { indicadoresDoCliente } from '../lib/resumoVendedor';
 import { useRecarregarAoFocar } from '../lib/useRecarregarAoFocar';
-import { gerarUuidLocal } from '../lib/uuid';
 import type { VendasStackParamList } from '../navigation/VendasStack';
 import { cores, espaco, raio, tipografia } from '../theme';
 import type { OrdemServico, PedidoVenda, PontoVenda } from '../types/api';
@@ -47,7 +44,6 @@ const STATUS_ERP: Record<PedidoLoja['status'], string> = { A_CAMINHO: 'A caminho
 export function ClienteScreen({ navigation, route }: Props) {
   const { cliente, ordemServico } = route.params;
   const insets = useSafeAreaInsets();
-  const queryClient = useQueryClient();
   const hoje = useMemo(() => dataLocal(new Date()), []);
   const ha90 = useMemo(() => dataLocal(new Date(Date.now() - 90 * 24 * 60 * 60 * 1000)), []);
   const { usuario } = useAuth();
@@ -130,33 +126,13 @@ export function ClienteScreen({ navigation, route }: Props) {
     .sort((a, b) => b.data.localeCompare(a.data))
     .slice(0, 3);
 
-  const duplicar = useMutation({
-    mutationFn: async (p: PedidoVenda) => {
-      if (!(await estaOnline())) throw new Error('offline');
-      return duplicarPedidoVenda(p.id, gerarUuidLocal());
-    },
-    onSuccess: ({ pedido_venda: novo, mudancas }) => {
-      void queryClient.invalidateQueries({ queryKey: ['pedidos-venda-cliente', cliente.id] });
-      if (rotaExiste(navigation, ROTA_PEDIDO_MUDOU)) {
-        (navigation.navigate as (rota: string, params: object) => void)(ROTA_PEDIDO_MUDOU, { pedidoUuid: novo.id, mudancas });
-        return;
-      }
-      navigation.navigate('PedidoVenda', { pedidoId: novo.id });
-      if (mudancas.length) Alert.alert('O que mudou na cópia', mudancas.map((m) => `• ${m.mensagem}`).join('\n'));
-    },
-    onError: (err) =>
-      Alert.alert(
-        'Não deu para duplicar',
-        err instanceof Error && err.message === 'offline' ? 'Duplicar precisa de internet: o preço e as regras de hoje são conferidos no servidor.' : mensagemErroPedido(err, 'Tente de novo em instantes.'),
-      ),
-  });
+  // Duplicar e acompanhar abrem as telas do pós-venda (docs/137): a de duplicar escolhe o cliente
+  // (este ou outro da carteira), confere a internet e mostra "O que mudou" depois.
+  const duplicar = (p: PedidoVenda) => navigation.navigate('DuplicarPedido', { pedidoId: p.id });
 
   function acompanhar(p: PedidoVenda) {
-    if (rotaExiste(navigation, ROTA_ACOMPANHAMENTO_PEDIDO)) {
-      (navigation.navigate as (rota: string, params: object) => void)(ROTA_ACOMPANHAMENTO_PEDIDO, { pedidoUuid: p.id });
-    } else {
-      navigation.navigate('PedidoVenda', { pedidoId: p.id });
-    }
+    if (p.orcamento && p.status === 'RASCUNHO') navigation.navigate('Orcamento', { pedidoId: p.id });
+    else navigation.navigate('AcompanhamentoPedido', { pedidoId: p.id });
   }
 
   function incluirNoPedido(produto: ProdutoFicha) {
@@ -424,8 +400,7 @@ export function ClienteScreen({ navigation, route }: Props) {
                       aberto={aberto === p.id}
                       onAlternar={() => setAberto(aberto === p.id ? null : p.id)}
                       onAcompanhar={() => acompanhar(p)}
-                      onDuplicar={acoes.emitePedido && (p.itens?.length ?? 0) > 0 ? () => duplicar.mutate(p) : undefined}
-                      duplicando={duplicar.isPending && duplicar.variables?.id === p.id}
+                      onDuplicar={acoes.emitePedido && (p.itens?.length ?? 0) > 0 ? () => duplicar(p) : undefined}
                     />
                   ))}
                 {filtro !== 'app' && pedidosErp.length > 0 && (

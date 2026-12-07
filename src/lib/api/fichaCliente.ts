@@ -1,4 +1,3 @@
-import type { PedidoVenda } from '../../types/api';
 import { DIAS_SEM_COMPRA_PADRAO } from '../carteiraVendedor';
 import { consultaComCache } from '../db/consultasCache';
 import { apiClient } from './client';
@@ -66,22 +65,6 @@ export async function buscarOcorrenciasTrade(pontoVendaUuid: string): Promise<Oc
   return consultaComCache(`ocorrencias-trade:${pontoVendaUuid}`, async () =>
     (await apiClient.get<OcorrenciasTrade>(`/pontos-venda/${pontoVendaUuid}/ocorrencias-trade`)).data,
   );
-}
-
-export interface MudancaDuplicar {
-  produto: { id: string; descricao: string } | null;
-  tipo: string;
-  de: number | string | null;
-  para: number | string | null;
-  mensagem: string;
-}
-
-/** POST /pedidos-venda/{uuid}/duplicar (docs/136 §2.1): rascunho novo para o mesmo cliente. Só online. */
-export async function duplicarPedidoVenda(pedidoUuid: string, uuidAparelho?: string): Promise<{ pedido_venda: PedidoVenda; mudancas: MudancaDuplicar[] }> {
-  const { data } = await apiClient.post<{ pedido_venda: PedidoVenda; mudancas: MudancaDuplicar[] }>(`/pedidos-venda/${pedidoUuid}/duplicar`, {
-    ...(uuidAparelho ? { uuid_aparelho: uuidAparelho } : {}),
-  });
-  return data;
 }
 
 // CARTEIRA_DIAS_SEM_COMPRA (App\Support\CarteiraVendedor): chip e filtro "Sem compra +N dias".

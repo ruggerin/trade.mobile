@@ -185,7 +185,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   const [historicoDe, setHistoricoDe] = useState<ProdutoCatalogo | null>(null);
   const orcamentoQuery = useQuery({ queryKey: ['pedido-venda-orcamento-config'], queryFn: buscarConfigOrcamento, enabled: vendedor });
   const mixQuery = useQuery({
-    queryKey: ['mix-compras', pontoVenda?.id],
+    queryKey: ['compras-produtos', pontoVenda?.id],
     queryFn: () => buscarMixCliente(pontoVenda!.id),
     enabled: vendedor && editavel && !!pontoVenda,
     retry: false,
@@ -1004,6 +1004,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
             onRepetir={itensUltima.length ? repetirUltimaCompra : null}
             quantosRepetir={itensUltima.length}
             onPedidoPorFoto={pedidoPorFotoLigado ? () => void abrirPedidoPorFoto() : null}
+            onSugestao={sugestaoLigada ? abrirSugestao : null}
             onCatalogoDoAparelho={(em) => setCatalogoDoAparelho(em !== null)}
           />
         )}

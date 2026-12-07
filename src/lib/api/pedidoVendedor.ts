@@ -12,7 +12,7 @@ export interface MixCliente {
 
 /** Produtos que o cliente comprou na janela PEDIDO_VENDA_MIX_DIAS. Guarda a última resposta (docs/122). */
 export async function buscarMixCliente(pontoVendaUuid: string): Promise<MixCliente> {
-  return consultaComCache(`mix-compras:${pontoVendaUuid}`, async () => (await apiClient.get<MixCliente>(`/pontos-venda/${pontoVendaUuid}/mix-compras`)).data);
+  return consultaComCache(`compras-produtos:${pontoVendaUuid}`, async () => (await apiClient.get<MixCliente>(`/pontos-venda/${pontoVendaUuid}/compras-produtos`)).data);
 }
 
 export interface CompraDoProduto {

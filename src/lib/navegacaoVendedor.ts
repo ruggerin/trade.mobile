@@ -1,9 +1,7 @@
-// Rotas do app do vendedor combinadas entre as frentes do protótipo #434 (docs/138 §3). Telas de
-// outra frente podem ainda não estar registradas neste navegador: quem chama confere antes e cai
-// numa alternativa que já existe.
-export const ROTA_SUGESTAO_PEDIDO = 'SugestaoPedido'; // params { pontoVendaUuid }
-export const ROTA_ACOMPANHAMENTO_PEDIDO = 'AcompanhamentoPedido'; // params { pedidoUuid }
-export const ROTA_PEDIDO_MUDOU = 'PedidoMudou'; // params { pedidoUuid, mudancas }
+// Rotas do app do vendedor combinadas entre as frentes do protótipo #434 (docs/138 §3). A Sugestão
+// de pedido só fica registrada no VendasStack e no PedidosStack do modo vendas: quem chama confere
+// antes. Acompanhamento, Orçamento, Duplicar e "O que mudou" estão em navigation/rotasPosVenda.ts.
+export const ROTA_SUGESTAO_PEDIDO = 'SugestaoPedido'; // params { pontoVendaUuid, pedidoUuid?, fantasia? }
 
 interface NavegadorComEstado {
   getState: () => { routeNames?: readonly string[] } | undefined;
