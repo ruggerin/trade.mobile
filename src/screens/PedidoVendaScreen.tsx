@@ -3,7 +3,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   acaoPedidoVenda,
@@ -14,7 +14,11 @@ import {
   type PedidoVendaDetailResponse,
   type UltimaCompra,
 } from '../lib/api/pedidosVenda';
-import { buscarPedidoIntegracaoErp, buscarPedidoPorFoto, buscarPedidoSemVisitaPermitido, buscarPedidoVendaOffline } from '../lib/api/parametros';
+import { buscarConfigOrcamento, buscarPedidoIntegracaoErp, buscarPedidoPorFoto, buscarPedidoSemVisitaPermitido, buscarPedidoVendaOffline } from '../lib/api/parametros';
+import { buscarAlertasPedido, buscarMixCliente } from '../lib/api/pedidoVendedor';
+import { alertasDaConferencia, alertasDoServidor, contarAlertas, type AcaoRapida } from '../lib/alertasPedido';
+import { numeroParaMoeda } from '../lib/mascaraMoeda';
+import { ehOrcamento, textoValidade, type PedidoComOrcamento } from '../lib/orcamentoPedido';
 import { listarPontosVenda } from '../lib/api/pontosVenda';
 import { produtosDaLeitura } from '../lib/api/leiturasPedido';
 import { buscarSugestaoPedidoLigada } from '../lib/api/sugestaoPedido';
@@ -45,7 +49,7 @@ import { useDebounce } from '../lib/useDebounce';
 import { useEspacoInferior } from '../lib/useEspacoInferior';
 import { gerarUuidLocal } from '../lib/uuid';
 import { cores, espaco, raio, tipografia } from '../theme';
-import type { Cobranca, PlanoPagamento, ProdutoCatalogo } from '../types/api';
+import type { Cobranca, EmbalagemProduto, PlanoPagamento, ProdutoCatalogo } from '../types/api';
 import { AbaCabecalho, type CelulaCondicao } from './pedidoVenda/AbaCabecalho';
 import { AbaFechar } from './pedidoVenda/AbaFechar';
 import { AbaItens } from './pedidoVenda/AbaItens';
@@ -56,6 +60,7 @@ import { DetalheItem } from './pedidoVenda/DetalheItem';
 import { EscolhaCondicao, type OpcaoCondicao } from './pedidoVenda/EscolhaCondicao';
 import {
   comCondicoes,
+  comEmbalagem,
   juntarLinhas,
   linhasDaFoto,
   linhasDaUltimaCompra,
@@ -72,6 +77,12 @@ import { FaixaLeitura, ModalPedidoPorFoto } from './pedidoVenda/porFoto/ModalPed
 import { usePedidoPorFoto } from './pedidoVenda/porFoto/usePedidoPorFoto';
 import { TicketPedido, type ChaveCondicao } from './pedidoVenda/TicketPedido';
 import { Aviso } from './pedidoVenda/ui';
+import { AbaFecharVendedor } from './pedidoVenda/vendedor/AbaFecharVendedor';
+import { AbaProdutosVendedor } from './pedidoVenda/vendedor/AbaProdutosVendedor';
+import { FolhaOrcamento } from './pedidoVenda/vendedor/FolhaOrcamento';
+import { HistoricoCompraFolha } from './pedidoVenda/vendedor/HistoricoCompraFolha';
+import { PainelAlertas } from './pedidoVenda/vendedor/PainelAlertas';
+import { resumoDeValores } from './pedidoVenda/vendedor/produtoVendedor';
 
 // Digitação do pedido de venda (docs/121, protótipo em docs/121-DIGITACAO-DO-PEDIDO-PROTOTIPO.html):
 // topo com cliente, condições e total; quatro abas (Cabeçalho, Produtos, Itens, Fechar); detalhe do
@@ -165,6 +176,26 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   // registrada na pilha (VendasStack). O modo promotor/trade não muda.
   const sugestaoQuery = useQuery({ queryKey: ['pedido-venda-sugestao'], queryFn: buscarSugestaoPedidoLigada });
   const [avisoSugestao, setAvisoSugestao] = useState<string | null>(null);
+  // Modo vendedor (docs/140): aba Produtos em cards, Fechar com orçamento e o painel de alertas.
+  // O modo promotor/trade segue com as telas de antes.
+  const vendedor = modoVendas(usuario);
+  const [painelAlertas, setPainelAlertas] = useState(false);
+  const [resolvidos, setResolvidos] = useState<string[]>([]);
+  const [folhaOrcamento, setFolhaOrcamento] = useState(false);
+  const [historicoDe, setHistoricoDe] = useState<ProdutoCatalogo | null>(null);
+  const orcamentoQuery = useQuery({ queryKey: ['pedido-venda-orcamento-config'], queryFn: buscarConfigOrcamento, enabled: vendedor });
+  const mixQuery = useQuery({
+    queryKey: ['mix-compras', pontoVenda?.id],
+    queryFn: () => buscarMixCliente(pontoVenda!.id),
+    enabled: vendedor && editavel && !!pontoVenda,
+    retry: false,
+  });
+  const alertasQuery = useQuery({
+    queryKey: ['pedido-venda-alertas', pedidoId, query.dataUpdatedAt],
+    queryFn: () => buscarAlertasPedido(pedidoId!),
+    enabled: vendedor && editavel && !!pedidoId && !alterado,
+    retry: false,
+  });
 
   // Carrega o estado do servidor — só sem edição local pendente (senão um refetch apagaria o que o
   // vendedor está digitando).
@@ -311,6 +342,17 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   const ultimaCompra = ultimaCompraQuery.data ?? null;
   const itensUltima = ultimaCompra ? itensParaRepetir(ultimaCompra, exigeCodigoErp) : [];
   const mapaUltima = useMemo(() => new Map(itensUltima.map((i) => [i.produto.id, i.quantidade])), [ultimaCompra, exigeCodigoErp]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Mix do cliente (docs/140): compras da janela PEDIDO_VENDA_MIX_DIAS; sem resposta, a última compra.
+  const mixDoCliente = useMemo(
+    () => new Set(mixQuery.data ? mixQuery.data.produtos.map((p) => p.produto_id) : [...mapaUltima.keys()]),
+    [mixQuery.data, mapaUltima],
+  );
+  // Alertas do vendedor: do servidor com o pedido salvo e sem mudança na tela; senão, do aparelho.
+  const linhasDoAlerta = linhas.map((l) => ({ produtoId: l.produtoId, descricao: l.descricao, piso: l.piso, preco: numeroDigitado(l.preco) }));
+  const alertasDoPedidoSalvo = vendedor && pedidoId && !alterado && alertasQuery.data ? alertasDoServidor(alertasQuery.data, linhasDoAlerta) : null;
+  const alertas = alertasDoPedidoSalvo ?? alertasDaConferencia(conferencia, linhasDoAlerta);
+  const contagemAlertas = contarAlertas(alertas);
+  const orcamentoDoPedido = pedido && ehOrcamento(pedido) ? (pedido as PedidoComOrcamento) : null;
 
   // Topo próprio (o ticket) no lugar do cabeçalho da pilha, quando o pedido está aberto.
   const bloqueadoSemVisita = !pedidoId && !params.visitaServidorId && semVisitaQuery.isSuccess && !semVisitaQuery.data;
@@ -353,6 +395,73 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   function abrirItem(produtoId: string) {
     const l = linhas.find((x) => x.produtoId === produtoId);
     if (l) setDetalhe({ linha: l, existe: true });
+  }
+
+  // ——— Modo vendedor (docs/140) ———
+  function incluirNaEmbalagem(produto: ProdutoCatalogo, embalagem: EmbalagemProduto | null) {
+    if (exigeCodigoErp && !produto.codigo_externo) return;
+    if (linhas.some((l) => l.produtoId === produto.id)) return somar(produto.id, 1);
+    const nova = novaLinha(produto, condicoesAtuais);
+    if (!nova) return;
+    const linha = embalagem && embalagem.codigo_barras !== nova.embalagem ? comEmbalagem(nova, embalagem, regras) : nova;
+    mudar((atual) => [...atual, linha]);
+  }
+
+  function trocarEmbalagemDaLinha(produtoId: string, embalagem: EmbalagemProduto) {
+    mudar((atual) => atual.map((l) => (l.produtoId === produtoId ? comEmbalagem(l, embalagem, regras) : l)));
+  }
+
+  function removerItem(produtoId: string) {
+    mudar((atual) => atual.filter((l) => l.produtoId !== produtoId));
+  }
+
+  function acaoRapida(acao: AcaoRapida) {
+    if (acao.tipo === 'remover') {
+      removerItem(acao.produtoId);
+      setResolvidos((r) => [...r, `${acao.descricao} removido`]);
+    } else {
+      mudar((atual) => atual.map((l) => (l.produtoId === acao.produtoId ? { ...l, preco: numeroParaMoeda(acao.preco) } : l)));
+      setResolvidos((r) => [...r, `${acao.descricao} no preço mínimo`]);
+    }
+  }
+
+  // "Revisar e enviar": com pontos, passa pelo painel; sem nenhum, envia direto como antes.
+  function revisarEEnviar() {
+    if (!validar()) return;
+    if (contagemAlertas.total > 0) {
+      setResolvidos([]);
+      setPainelAlertas(true);
+      if (alertasDoPedidoSalvo) void alertasQuery.refetch();
+      return;
+    }
+    enviarAgora();
+  }
+
+  function corrigirDoPainel() {
+    setPainelAlertas(false);
+    const primeiro = alertas.find((a) => a.destino);
+    if (primeiro?.destino) irPara(primeiro.destino);
+    else setAba('itens');
+  }
+
+  function salvarOrcamento(validade: string) {
+    if (!validar()) return;
+    setFolhaOrcamento(false);
+    void executar(async () => {
+      if (pedidoId) {
+        await salvar({ orcamento_validade: validade });
+        Alert.alert('Orçamento salvo', `${textoValidade(validade)}.`);
+        return;
+      }
+      if (podeEnfileirar && !(await estaOnline())) return enfileirar({ validade });
+      try {
+        await salvar({ orcamento: true, orcamento_validade: validade });
+      } catch (err) {
+        if (podeEnfileirar && ehErroDeRede(err)) return enfileirar({ validade });
+        throw err;
+      }
+      Alert.alert('Orçamento salvo', `${textoValidade(validade)}. Ele não vai ao ERP: mande o espelho ao cliente por "Enviar cópia ao cliente" e, quando ele aprovar, transforme em pedido.`);
+    }, 'Não foi possível salvar o orçamento.');
   }
 
   function irPara(alvo: AlvoConferencia) {
@@ -465,7 +574,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   }
 
   // Grava o que está na tela (se mudou) e devolve o id do pedido no servidor.
-  async function salvar(): Promise<string> {
+  async function salvar(orcamento?: { orcamento?: true; orcamento_validade?: string }): Promise<string> {
     const itens = linhas.map((l) => ({
       produto_uuid: l.produtoId,
       quantidade: unidadesDaLinha(l),
@@ -481,11 +590,14 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
         itens,
         ...pagamento,
         ...(uuidAparelho ? { uuid_aparelho: uuidAparelho } : {}),
+        ...(orcamento?.orcamento ? { orcamento: true, orcamento_validade: orcamento.orcamento_validade } : {}),
       });
       aplicar(data);
       return data.pedido_venda.id;
     }
-    if (alterado) aplicar(await atualizarPedidoVenda(pedidoId, { observacao: observacao.trim() || null, itens, ...pagamento }));
+    // Orçamento já salvo: o PUT só muda a validade (docs/136 §2.2: pedido não vira orçamento).
+    const validade = orcamento?.orcamento_validade ? { orcamento_validade: orcamento.orcamento_validade } : {};
+    if (alterado || orcamento?.orcamento_validade) aplicar(await atualizarPedidoVenda(pedidoId, { observacao: observacao.trim() || null, itens, ...pagamento, ...validade }));
     return pedidoId;
   }
 
@@ -525,12 +637,13 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
     if (!validar()) return;
     void executar(async () => {
       await salvar();
-      Alert.alert('Rascunho salvo', 'Você pode continuar depois pela aba Pedidos.');
+      if (orcamentoDoPedido) Alert.alert('Orçamento salvo', 'As mudanças ficaram no orçamento.');
+      else Alert.alert('Rascunho salvo', 'Você pode continuar depois pela aba Pedidos.');
     }, 'Não foi possível salvar o pedido.');
   }
 
   // Sem internet (PEDIDO_VENDA_OFFLINE): grava no aparelho e a fila de envio manda depois.
-  async function enfileirar() {
+  async function enfileirar(orcamento?: { validade: string }) {
     await criarPedidoLocal({
       id: uuidAparelho!,
       usuarioId: usuario!.id,
@@ -550,9 +663,16 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
       planoPagamentoId: planoId,
       cobrancaId,
       cabecalho: cabecalho(),
+      ...(orcamento ? { orcamento } : {}),
     });
     void queryClient.invalidateQueries({ queryKey: ['pedidos-venda-fila'] });
     void processarFilaEnvio(usuario!.id).catch(() => {});
+    if (orcamento) {
+      // Orçamento sem internet (docs/140): a fila só cria, nunca envia.
+      Alert.alert('Orçamento guardado no aparelho', `${textoValidade(orcamento.validade)}. Ele sobe quando a internet voltar e não vai ao ERP.`);
+      navigation.goBack();
+      return;
+    }
     setResultado('fila');
   }
 
@@ -563,29 +683,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
       setAba('fechar');
       return;
     }
-    const confirmar = () =>
-      void executar(async () => {
-        // Já sabe que está sem rede: nem tenta. Só quando o servidor ainda não tem edição desta tela
-        // por gravar (senão a fila mandaria a versão antiga).
-        if (podeEnfileirar && (!pedidoId || !alterado) && !(await estaOnline())) return enfileirar();
-        let id: string;
-        try {
-          id = await salvar();
-        } catch (err) {
-          if (podeEnfileirar && !pedidoId && ehErroDeRede(err)) return enfileirar();
-          throw err;
-        }
-        let data: PedidoVendaDetailResponse;
-        try {
-          data = await acaoPedidoVenda(id, 'enviar');
-        } catch (err) {
-          // O servidor já tem o pedido como está na tela: a fila repete o "enviar" pelo mesmo uuid.
-          if (podeEnfileirar && ehErroDeRede(err)) return enfileirar();
-          throw err;
-        }
-        aplicar(data);
-        setResultado(data.pedido_venda.status === 'PENDENTE_AUTORIZACAO' ? 'autorizacao' : 'aprovado');
-      }, 'Não foi possível enviar o pedido.');
+    const confirmar = () => enviarAgora();
 
     if (calculo.abaixo > 0) {
       Alert.alert(
@@ -596,6 +694,33 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
     } else {
       confirmar();
     }
+  }
+
+  // O envio em si. O promotor chega aqui pela pergunta de autorização; o vendedor, pelo painel de
+  // alertas (que já mostrou o que vai para autorização).
+  function enviarAgora() {
+    void executar(async () => {
+      // Já sabe que está sem rede: nem tenta. Só quando o servidor ainda não tem edição desta tela
+      // por gravar (senão a fila mandaria a versão antiga).
+      if (podeEnfileirar && (!pedidoId || !alterado) && !(await estaOnline())) return enfileirar();
+      let id: string;
+      try {
+        id = await salvar();
+      } catch (err) {
+        if (podeEnfileirar && !pedidoId && ehErroDeRede(err)) return enfileirar();
+        throw err;
+      }
+      let data: PedidoVendaDetailResponse;
+      try {
+        data = await acaoPedidoVenda(id, 'enviar');
+      } catch (err) {
+        // O servidor já tem o pedido como está na tela: a fila repete o "enviar" pelo mesmo uuid.
+        if (podeEnfileirar && ehErroDeRede(err)) return enfileirar();
+        throw err;
+      }
+      aplicar(data);
+      setResultado(data.pedido_venda.status === 'PENDENTE_AUTORIZACAO' ? 'autorizacao' : 'aprovado');
+    }, 'Não foi possível enviar o pedido.');
   }
 
   function descartar() {
@@ -794,7 +919,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
 
   const acoesFechar = [
     ...(editavel ? [{ rotulo: 'Salvar rascunho', icone: 'content-save-outline' as const, onPress: salvarRascunho, desabilitada: salvando || (!!pedidoId && !alterado) }] : []),
-    ...(pedido && pedido.status !== 'RASCUNHO' && pedido.status !== 'CANCELADO' ? [{ rotulo: 'Enviar cópia ao cliente', icone: 'share-variant-outline' as const, onPress: compartilhar }] : []),
+    ...(pedido && ((pedido.status !== 'RASCUNHO' && pedido.status !== 'CANCELADO') || (vendedor && orcamentoDoPedido)) ? [{ rotulo: 'Enviar cópia ao cliente', icone: 'share-variant-outline' as const, onPress: compartilhar }] : []),
     ...(!pedidoId ? [{ rotulo: 'Descartar', icone: 'delete-outline' as const, perigo: true, onPress: descartar }] : []),
     ...(pedidoId && permissoes?.cancelar ? [{ rotulo: 'Cancelar pedido', icone: 'close-circle-outline' as const, perigo: true, onPress: cancelarPedido, desabilitada: salvando }] : []),
   ];
@@ -806,10 +931,14 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
     : abaAtual === 'cabecalho'
       ? { rotulo: 'Escolher produtos', onPress: () => setAba('produtos') }
       : abaAtual === 'produtos'
-        ? { rotulo: 'Ver itens', onPress: () => setAba('itens') }
+        ? vendedor
+          ? { rotulo: 'Fechar pedido', onPress: () => setAba('fechar') }
+          : { rotulo: 'Ver itens', onPress: () => setAba('itens') }
         : abaAtual === 'itens'
           ? { rotulo: 'Fechar pedido', onPress: () => setAba('fechar') }
-          : mostrarEnviar
+          : mostrarEnviar && vendedor
+            ? { rotulo: 'Revisar e enviar', onPress: revisarEEnviar, desabilitado: salvando || linhas.length === 0 }
+            : mostrarEnviar
             ? { rotulo: calculo.abaixo > 0 ? 'Solicitar autorização' : 'Enviar pedido', onPress: enviar, desabilitado: salvando || impede || linhas.length === 0, destaque: calculo.abaixo > 0 }
             : { rotulo: 'Salvar', onPress: salvarRascunho, desabilitado: salvando || (!!pedidoId && !alterado) };
   const faltaMinimo = contexto.valorMinimo && calculo.total < contexto.valorMinimo ? contexto.valorMinimo - calculo.total : 0;
@@ -858,7 +987,27 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
             />
           </ScrollView>
         )}
-        {abaAtual === 'produtos' && (
+        {abaAtual === 'produtos' && vendedor && (
+          <AbaProdutosVendedor
+            condicoes={condicoesAtuais}
+            linhas={linhas}
+            exigeCodigoErp={exigeCodigoErp}
+            mostrarEstoque={mostrarEstoque}
+            mix={mixDoCliente}
+            avisos={avisosPorItem}
+            onIncluir={incluirNaEmbalagem}
+            onSomar={somar}
+            onTrocarEmbalagem={trocarEmbalagemDaLinha}
+            onAbrir={abrirProduto}
+            onHistorico={setHistoricoDe}
+            onRemover={removerItem}
+            onRepetir={itensUltima.length ? repetirUltimaCompra : null}
+            quantosRepetir={itensUltima.length}
+            onPedidoPorFoto={pedidoPorFotoLigado ? () => void abrirPedidoPorFoto() : null}
+            onCatalogoDoAparelho={(em) => setCatalogoDoAparelho(em !== null)}
+          />
+        )}
+        {abaAtual === 'produtos' && !vendedor && (
           <AbaProdutos
             condicoes={condicoesAtuais}
             linhas={linhas}
@@ -888,7 +1037,40 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
             avisoSugestao={avisoSugestao}
           />
         )}
-        {abaAtual === 'fechar' && (
+        {abaAtual === 'fechar' && vendedor && (
+          <AbaFecharVendedor
+            situacao={situacao}
+            editavel={editavel}
+            contagem={contagemAlertas}
+            onAlertas={() => {
+              setResolvidos([]);
+              setPainelAlertas(true);
+            }}
+            condicoes={{ valor: `${nomePlano} · ${nomeCobranca}`, sub: [tipoVenda?.descricao, filiais.length > 1 ? filial?.nome : null].filter(Boolean).join(' · ') }}
+            onCondicoes={() => setAba('cabecalho')}
+            itens={linhas.length}
+            volumes={calculo.volumes}
+            valores={resumoDeValores(linhas)}
+            observacao={observacao}
+            observacaoEntrega={observacaoEntrega}
+            onTexto={(campo, valor) => {
+              if (campo === 'obs') setObservacao(valor);
+              else setObservacaoEntrega(valor);
+              setAlterado(true);
+            }}
+            historico={pedido?.historico ?? []}
+            orcamento={
+              orcamentoDoPedido?.orcamento_validade
+                ? { validade: textoValidade(orcamentoDoPedido.orcamento_validade), vencido: !!orcamentoDoPedido.orcamento_vencido }
+                : null
+            }
+            onSalvarOrcamento={editavel && ((!pedidoId && orcamentoQuery.data?.habilitado) || orcamentoDoPedido) ? () => setFolhaOrcamento(true) : null}
+            onSalvarRascunho={editavel ? salvarRascunho : null}
+            rascunhoDesabilitado={salvando || (!!pedidoId && !alterado)}
+            outrasAcoes={acoesFechar.filter((a) => a.rotulo !== 'Salvar rascunho')}
+          />
+        )}
+        {abaAtual === 'fechar' && !vendedor && (
           <AbaFechar
             conferencia={conferencia}
             onIr={irPara}
@@ -981,6 +1163,53 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
       {pedidoPorFotoLigado && (
         <ModalPedidoPorFoto porFoto={porFoto} loja={pontoVenda.fantasia} condicoes={condicoesAtuais} exigeCodigoErp={exigeCodigoErp} />
       )}
+
+      {vendedor && painelAlertas && (
+        <Modal visible animationType="slide" onRequestClose={() => setPainelAlertas(false)} statusBarTranslucent>
+          <PainelAlertas
+            cliente={lojaCarteira?.razao_social || pedido?.ponto_venda?.razao_social || pontoVenda.fantasia}
+            total={calculo.total}
+            itens={linhas.length}
+            alertas={alertas}
+            origem={alertasDoPedidoSalvo ? 'servidor' : 'aparelho'}
+            resolvidos={resolvidos}
+            topo={insets.top}
+            base={espacoInferior}
+            enviando={salvando}
+            onVoltar={() => setPainelAlertas(false)}
+            onIr={(destino) => {
+              setPainelAlertas(false);
+              irPara(destino);
+            }}
+            onRapida={editavel ? acaoRapida : null}
+            onCorrigir={corrigirDoPainel}
+            onConfirmar={
+              mostrarEnviar && editavel
+                ? () => {
+                    setPainelAlertas(false);
+                    if (validar()) enviarAgora();
+                  }
+                : null
+            }
+            rotuloSemEnvio={orcamentoDoPedido ? 'Isto é um orçamento: transforme em pedido para enviar.' : undefined}
+          />
+        </Modal>
+      )}
+
+      {vendedor && (
+        <FolhaOrcamento
+          visivel={folhaOrcamento}
+          validadePadrao={orcamentoQuery.data?.validadeDias ?? 7}
+          pontos={contagemAlertas.total}
+          semInternet={catalogoDoAparelho}
+          salvando={salvando}
+          jaEhOrcamento={!!orcamentoDoPedido}
+          onSalvar={salvarOrcamento}
+          onFechar={() => setFolhaOrcamento(false)}
+        />
+      )}
+
+      {vendedor && <HistoricoCompraFolha pontoVenda={pontoVenda} produto={historicoDe} onFechar={() => setHistoricoDe(null)} />}
 
       {resultado && (
         <PedidoConcluido

@@ -14,7 +14,21 @@ export interface PontoConferencia {
   nivel: NivelConferencia;
   texto: string;
   alvo: AlvoConferencia;
+  // Mesmas chaves do `tipo` de GET /pedidos-venda/{uuid}/alertas (docs/136 §2.4): o painel de alertas
+  // do vendedor (lib/alertasPedido.ts) junta as duas fontes por elas. Só rótulo; não muda a regra.
+  tipo?: TipoConferencia;
 }
+
+export type TipoConferencia =
+  | 'cliente_bloqueado'
+  | 'plano_obrigatorio'
+  | 'limite_credito'
+  | 'valor_minimo'
+  | 'venda_bloqueada_filial'
+  | 'multiplo'
+  | 'estoque'
+  | 'preco_abaixo_minimo'
+  | 'tipo_venda_autorizacao';
 
 export interface LinhaParaConferir {
   produtoId: string;
@@ -88,13 +102,13 @@ export function arredondarAoPasso(quantidade: number, passo: number): number {
 export function avisosDaLinha(l: LinhaParaConferir, ctx: Pick<ContextoConferencia, 'regras' | 'filialNome' | 'filialVendeSemEstoque' | 'agora'>): PontoConferencia[] {
   const alvo = { produtoId: l.produtoId };
   const na = ctx.filialNome ? ` na ${ctx.filialNome}` : '';
-  if (l.bloqueado) return [{ nivel: 'impede', texto: `Venda bloqueada${na}. Tire do pedido ou troque a filial.`, alvo }];
+  if (l.bloqueado) return [{ nivel: 'impede', texto: `Venda bloqueada${na}. Tire do pedido ou troque a filial.`, alvo, tipo: 'venda_bloqueada_filial' }];
   const out: PontoConferencia[] = [];
   if (l.unidades > 0) {
     const m = nivelDe(modo(ctx.regras, 'multiplo'));
     if (m) {
-      if (l.aceitaFracao === false && !inteiro(l.unidades)) out.push({ nivel: m, texto: 'Vendido só em quantidade inteira.', alvo });
-      else if (l.multiplo && !inteiro(l.unidades / l.multiplo)) out.push({ nivel: m, texto: `Vende de ${numero(l.multiplo)} em ${numero(l.multiplo)} unidades${na}.`, alvo });
+      if (l.aceitaFracao === false && !inteiro(l.unidades)) out.push({ nivel: m, texto: 'Vendido só em quantidade inteira.', alvo, tipo: 'multiplo' });
+      else if (l.multiplo && !inteiro(l.unidades / l.multiplo)) out.push({ nivel: m, texto: `Vende de ${numero(l.multiplo)} em ${numero(l.multiplo)} unidades${na}.`, alvo, tipo: 'multiplo' });
     }
     const e = nivelDe(modo(ctx.regras, 'estoque'));
     if (e && l.estoque !== null && l.unidades > l.estoque) {
@@ -106,10 +120,11 @@ export function avisosDaLinha(l: LinhaParaConferir, ctx: Pick<ContextoConferenci
         nivel,
         texto: l.estoque <= 0 ? `Sem estoque${na}.` : mostra ? `Acima do estoque: ${numero(l.estoque)} un disponíveis.` : `Acima do estoque${na}.`,
         alvo,
+        tipo: 'estoque',
       });
     }
   }
-  if (l.preco > 0 && l.preco < l.piso - 1e-9) out.push({ nivel: 'info', texto: 'Abaixo do preço mínimo: vai para autorização.', alvo });
+  if (l.preco > 0 && l.preco < l.piso - 1e-9) out.push({ nivel: 'info', texto: 'Abaixo do preço mínimo: vai para autorização.', alvo, tipo: 'preco_abaixo_minimo' });
   return out;
 }
 
@@ -120,12 +135,12 @@ export function conferirPedido(linhas: LinhaParaConferir[], ctx: ContextoConfere
   const out: PontoConferencia[] = [];
   const bloq = nivelDe(modo(ctx.regras, 'cliente_bloqueado'));
   if (ctx.clienteBloqueado && bloq) {
-    out.push({ nivel: bloq, texto: `Cliente bloqueado no ERP${ctx.motivoBloqueio ? `: ${ctx.motivoBloqueio}` : '.'}`, alvo: 'cabecalho' });
+    out.push({ nivel: bloq, texto: `Cliente bloqueado no ERP${ctx.motivoBloqueio ? `: ${ctx.motivoBloqueio}` : '.'}`, alvo: 'cabecalho', tipo: 'cliente_bloqueado' });
   }
-  if (ctx.faltaPlano) out.push({ nivel: 'impede', texto: 'Escolha o plano de pagamento.', alvo: 'cabecalho' });
+  if (ctx.faltaPlano) out.push({ nivel: 'impede', texto: 'Escolha o plano de pagamento.', alvo: 'cabecalho', tipo: 'plano_obrigatorio' });
   const cred = nivelDe(modo(ctx.regras, 'limite_credito'));
   if (cred && ctx.usaCredito && ctx.creditoDisponivel !== null && ctx.total > ctx.creditoDisponivel) {
-    out.push({ nivel: cred, texto: `Passa do crédito disponível do cliente (${moeda(ctx.creditoDisponivel)}).`, alvo: 'cabecalho' });
+    out.push({ nivel: cred, texto: `Passa do crédito disponível do cliente (${moeda(ctx.creditoDisponivel)}).`, alvo: 'cabecalho', tipo: 'limite_credito' });
   }
   const min = nivelDe(modo(ctx.regras, 'valor_minimo'));
   if (min && ctx.valorMinimo && ctx.total > 0 && ctx.total < ctx.valorMinimo) {
@@ -133,11 +148,12 @@ export function conferirPedido(linhas: LinhaParaConferir[], ctx: ContextoConfere
       nivel: min,
       texto: `Faltam ${moeda(ctx.valorMinimo - ctx.total)} para o mínimo${ctx.minimoDe ? ` de ${ctx.minimoDe}` : ''} (${moeda(ctx.valorMinimo)}).`,
       alvo: 'produtos',
+      tipo: 'valor_minimo',
     });
   }
   for (const l of linhas) {
     for (const a of avisosDaLinha(l, ctx)) out.push({ ...a, texto: `${l.descricao}: ${a.texto}` });
   }
-  if (ctx.tipoVenda?.exige_autorizacao) out.push({ nivel: 'info', texto: `${ctx.tipoVenda.descricao} vai para autorização do gestor.`, alvo: 'cabecalho' });
+  if (ctx.tipoVenda?.exige_autorizacao) out.push({ nivel: 'info', texto: `${ctx.tipoVenda.descricao} vai para autorização do gestor.`, alvo: 'cabecalho', tipo: 'tipo_venda_autorizacao' });
   return out.sort((a, b) => ORDEM[a.nivel] - ORDEM[b.nivel]);
 }

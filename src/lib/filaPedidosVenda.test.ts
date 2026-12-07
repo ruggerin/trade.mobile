@@ -69,6 +69,25 @@ describe('enviarPedidosVendaPendentes', () => {
     expect(excluirPedidoLocal).toHaveBeenCalledWith('uuid-1');
   });
 
+  it('orçamento salvo sem internet (docs/140): cria com a marca e a validade, nunca envia', async () => {
+    mockListar.mockResolvedValue([pedidoLocal({ orcamento: { validade: '2026-11-20' } })]);
+    mockCriar.mockResolvedValue(resposta('RASCUNHO'));
+
+    expect(await enviarPedidosVendaPendentes('u')).toEqual({ enviados: 1, comErro: 0 });
+    expect(mockCriar).toHaveBeenCalledWith(expect.objectContaining({ uuid_aparelho: 'uuid-1', orcamento: true, orcamento_validade: '2026-11-20' }));
+    expect(mockAcao).not.toHaveBeenCalled();
+    expect(excluirPedidoLocal).toHaveBeenCalledWith('uuid-1');
+  });
+
+  it('pedido comum na fila não manda a marca de orçamento', async () => {
+    mockListar.mockResolvedValue([pedidoLocal()]);
+    mockCriar.mockResolvedValue(resposta('RASCUNHO'));
+    mockAcao.mockResolvedValue(resposta('APROVADO'));
+
+    await enviarPedidosVendaPendentes('u');
+    expect(mockCriar.mock.calls[0][0]).not.toHaveProperty('orcamento');
+  });
+
   it('reenvio de um pedido que já chegou: não envia de novo, só tira da fila', async () => {
     mockListar.mockResolvedValue([pedidoLocal()]);
     mockCriar.mockResolvedValue(resposta('PENDENTE_AUTORIZACAO'));

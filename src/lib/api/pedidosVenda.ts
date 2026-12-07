@@ -97,6 +97,9 @@ export async function criarPedidoVenda(payload: PagamentoPedidoPayload & {
   // Pedido sem internet (docs/120): repetir o mesmo uuid devolve o pedido que já existe.
   uuid_aparelho?: string;
   criado_offline_em?: string;
+  // Orçamento (docs/136): só com PEDIDO_VENDA_ORCAMENTO ligado; a validade é AAAA-MM-DD.
+  orcamento?: boolean;
+  orcamento_validade?: string;
 }): Promise<PedidoVendaDetailResponse> {
   const { data } = await apiClient.post<PedidoVendaDetailResponse>('/pedidos-venda', payload);
   return data;
@@ -105,7 +108,8 @@ export async function criarPedidoVenda(payload: PagamentoPedidoPayload & {
 // Lista de itens sempre inteira — substitui a anterior.
 export async function atualizarPedidoVenda(
   uuid: string,
-  payload: PagamentoPedidoPayload & { observacao?: string | null; itens: ItemPedidoVendaPayload[] },
+  // orcamento_validade: muda a validade de um orçamento (docs/136 §2.2); num pedido comum é ignorado.
+  payload: PagamentoPedidoPayload & { observacao?: string | null; itens: ItemPedidoVendaPayload[]; orcamento_validade?: string },
 ): Promise<PedidoVendaDetailResponse> {
   const { data } = await apiClient.put<PedidoVendaDetailResponse>(`/pedidos-venda/${uuid}`, payload);
   return data;

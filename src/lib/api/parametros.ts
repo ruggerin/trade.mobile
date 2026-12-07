@@ -148,6 +148,21 @@ export async function buscarPedidoPorFoto(): Promise<boolean> {
   return VALORES_VERDADEIROS.includes(parametro.valor.toLowerCase());
 }
 
+// Orçamento do pedido (docs/136, docs/140): PEDIDO_VENDA_ORCAMENTO liga o "Salvar como orçamento";
+// PEDIDO_VENDA_ORCAMENTO_VALIDADE_DIAS é a validade padrão (1 a 90, 7 sem a linha). Lido dos
+// parâmetros (e não do GET /pedidos-venda) porque vem do cache sem internet: o orçamento também é
+// salvo sem sinal. O servidor recusa (422) se estiver desligado de qualquer jeito.
+export async function buscarConfigOrcamento(): Promise<{ habilitado: boolean; validadeDias: number }> {
+  const parametros = await buscarParametros();
+  const ligado = parametros.find((p) => p.chave === 'PEDIDO_VENDA_ORCAMENTO');
+  const validade = parametros.find((p) => p.chave === 'PEDIDO_VENDA_ORCAMENTO_VALIDADE_DIAS');
+  const dias = validade?.ativo ? Number(validade.valor) : NaN;
+  return {
+    habilitado: !!ligado?.ativo && VALORES_VERDADEIROS.includes(ligado.valor.toLowerCase()),
+    validadeDias: Number.isFinite(dias) ? Math.max(1, Math.min(90, Math.trunc(dias))) : 7,
+  };
+}
+
 // Se o pedido aprovado vai pra fila do ERP (App\Support\PedidoVendaIntegracaoErp, docs/118). Com
 // ela ligada, produto sem código do ERP não entra no pedido — o app bloqueia na busca, como faz com
 // produto sem preço; o backend recusa no envio de qualquer jeito.

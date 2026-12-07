@@ -29,6 +29,9 @@ export interface PedidoLocal {
   cobrancaId?: string | null;
   // Cabeçalho (docs/121), já com os nomes da API. Pedido antigo na fila não tem.
   cabecalho?: CabecalhoPedidoLocal;
+  // Orçamento salvo sem internet (docs/136 §1.7, docs/140): a fila só cria, nunca envia. A validade
+  // vai como foi escolhida, mesmo que chegue vencida.
+  orcamento?: { validade: string };
   criadoEm: string;
   status: 'PENDENTE' | 'ERRO';
   erro: string | null;
@@ -38,7 +41,7 @@ export interface PedidoLocal {
 
 export type CabecalhoPedidoLocal = Pick<PagamentoPedidoPayload, 'filial_uuid' | 'tipo_venda_uuid' | 'numero_pedido_cliente' | 'previsao_entrega' | 'observacao_entrega'>;
 
-type Dados = Pick<PedidoLocal, 'pontoVenda' | 'visitaServidorId' | 'visitaLocalId' | 'observacao' | 'itens' | 'total' | 'planoPagamentoId' | 'cobrancaId' | 'cabecalho'>;
+type Dados = Pick<PedidoLocal, 'pontoVenda' | 'visitaServidorId' | 'visitaLocalId' | 'observacao' | 'itens' | 'total' | 'planoPagamentoId' | 'cobrancaId' | 'cabecalho' | 'orcamento'>;
 
 interface Linha {
   id: string;

@@ -10,7 +10,7 @@ import { mensagemErroPedido } from './pedidoVenda';
 // pedido vai ligado à visita.
 //
 // Cada pedido: POST /pedidos-venda com o uuid_aparelho (repetir devolve o que já existe, sem
-// duplicar) e, se ele ainda estiver em rascunho, "enviar". Rede caída ou 5xx: fica na fila para a
+// duplicar) e, se ele ainda estiver em rascunho, "enviar" (o orçamento só é criado, docs/140). Rede caída ou 5xx: fica na fila para a
 // próxima passada. Recusa de regra (4xx): vira ERRO com o motivo, para o vendedor ver e corrigir.
 
 export interface ResultadoPedidos {
@@ -57,11 +57,12 @@ export async function enviarPedidosVendaPendentes(usuarioId: string): Promise<Re
         ...(pedido.planoPagamentoId ? { plano_pagamento_uuid: pedido.planoPagamentoId } : {}),
         ...(pedido.cobrancaId ? { cobranca_uuid: pedido.cobrancaId } : {}),
         ...(pedido.cabecalho ?? {}),
+        ...(pedido.orcamento ? { orcamento: true, orcamento_validade: pedido.orcamento.validade } : {}),
         uuid_aparelho: pedido.id,
         criado_offline_em: pedido.criadoEm,
       });
       servidorId = criado.pedido_venda.id;
-      if (criado.pedido_venda.status === 'RASCUNHO') {
+      if (criado.pedido_venda.status === 'RASCUNHO' && !pedido.orcamento) {
         await acaoPedidoVenda(servidorId, 'enviar');
       }
       await excluirPedidoLocal(pedido.id);

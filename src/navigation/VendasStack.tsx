@@ -1,5 +1,6 @@
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { BotaoNotificacoes } from '../components/BotaoNotificacoes';
+import { AlertasPedidoScreen, type AlertasPedidoParams } from '../screens/AlertasPedidoScreen';
 import { CarteiraScreen } from '../screens/CarteiraScreen';
 import { DesempenhoScreen } from '../screens/DesempenhoScreen';
 import { HomeVendedorScreen } from '../screens/HomeVendedorScreen';
@@ -34,6 +35,7 @@ export type VendasStackParamList = Omit<PontosVendaStackParamList, 'PontosVendaL
   Cliente: ClienteParams;
   NaoVenda: NaoVendaParams;
   SugestaoPedido: SugestaoPedidoParams;
+  AlertasPedido: AlertasPedidoParams;
 };
 
 const Stack = createNativeStackNavigator<VendasStackParamList>();
@@ -50,6 +52,7 @@ export function VendasStack() {
       <Stack.Screen name="NaoVenda" component={NaoVendaScreen} options={{ title: 'Não vendeu' }} />
       <Stack.Screen name="PedidoVenda" component={PedidoVendaScreen} options={{ title: 'Pedido' }} />
       <Stack.Screen name="SugestaoPedido" component={SugestaoPedidoScreen} options={{ title: 'Sugestão de pedido' }} />
+      <Stack.Screen name="AlertasPedido" component={AlertasPedidoScreen} options={{ headerShown: false }} />
       <Stack.Screen name="PontoVendaCheckin" component={PontoVendaCheckinScreen} options={{ title: 'Check-in' }} />
       <Stack.Screen name="ReagendarCompromisso" component={ReagendarCompromissoScreen} options={{ title: 'Reagendar' }} />
       <Stack.Screen name="VisitaAndamento" component={VisitaAndamentoScreen} options={{ headerShown: false }} />
