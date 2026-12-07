@@ -6,6 +6,7 @@ import { DesempenhoScreen } from '../screens/DesempenhoScreen';
 import { HomeVendedorScreen } from '../screens/HomeVendedorScreen';
 import { MetasScreen } from '../screens/MetasScreen';
 import { ClienteScreen, type ClienteParams } from '../screens/ClienteScreen';
+import { LimiteAumentoScreen, type LimiteAumentoParams } from '../screens/cliente/LimiteAumentoScreen';
 import { NaoVendaScreen, type NaoVendaParams } from '../screens/NaoVendaScreen';
 import { PedidoDetalheScreen } from '../screens/PedidoDetalheScreen';
 import { PedidoVendaScreen } from '../screens/PedidoVendaScreen';
@@ -53,6 +54,7 @@ export type VendasStackParamList = Omit<PontosVendaStackParamList, 'PontosVendaL
   RelatorioPositivacao: undefined;
   RelatorioCortes: undefined;
   Cliente: ClienteParams;
+  LimiteAumento: LimiteAumentoParams;
   NaoVenda: NaoVendaParams;
   SugestaoPedido: SugestaoPedidoParams;
   AlertasPedido: AlertasPedidoParams;
@@ -75,6 +77,7 @@ export function VendasStack() {
       <Stack.Screen name="RelatorioPositivacao" component={PositivacaoScreen} options={{ title: 'Positivação' }} />
       <Stack.Screen name="RelatorioCortes" component={CortesScreen} options={{ title: 'Cortes e faltas' }} />
       <Stack.Screen name="Cliente" component={ClienteScreen} options={{ title: 'Cliente' }} />
+      <Stack.Screen name="LimiteAumento" component={LimiteAumentoScreen} options={{ title: 'Pedir aumento de limite' }} />
       <Stack.Screen name="NaoVenda" component={NaoVendaScreen} options={{ title: 'Não vendeu' }} />
       <Stack.Screen name="PedidoVenda" component={PedidoVendaScreen} options={{ title: 'Pedido' }} />
       <Stack.Screen name="SugestaoPedido" component={SugestaoPedidoScreen} options={{ title: 'Sugestão de pedido' }} />

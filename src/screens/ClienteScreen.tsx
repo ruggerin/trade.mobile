@@ -4,7 +4,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
 import { StatusBar } from 'expo-status-bar';
 import { useLayoutEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChipSituacao } from '../components/cliente/ChipSituacao';
 import { useAcoesCliente } from '../components/cliente/useAcoesCliente';
@@ -13,11 +13,13 @@ import { dataLocal } from '../lib/acompanhamentos';
 import { buscarCondicoesPagamento } from '../lib/api/condicoesPagamento';
 import { buscarCarteiraDiasSemCompra, buscarMixCliente, buscarOcorrenciasTrade, type ErroDaAba, type ProdutoFicha } from '../lib/api/fichaCliente';
 import { buscarPedidosLoja, type PedidoLoja } from '../lib/api/historicoLoja';
+import { buscarPedidosLimite } from '../lib/api/limiteCredito';
 import { listarMinhasNaoVendas } from '../lib/api/naoVendas';
 import { listarMeusPedidosVenda } from '../lib/api/pedidosVenda';
-import { buscarTitulosCliente } from '../lib/api/pontosVenda';
+import { buscarTitulosCliente, type TituloCliente } from '../lib/api/pontosVenda';
 import { useAuth } from '../lib/auth/AuthContext';
 import { situacaoDoCliente } from '../lib/carteira';
+import { textoDoTituloParaCliente } from '../lib/financeiroCliente';
 import { ehErroDeRede } from '../lib/db/database';
 import { avisoDoCliente, chipsDoCliente, DIAS_SEM_COMPRA_PADRAO, resumoComercial, textoUltimaCompra } from '../lib/carteiraVendedor';
 import { diaMes } from '../lib/pedidoLoja';
@@ -27,22 +29,24 @@ import { useRecarregarAoFocar } from '../lib/useRecarregarAoFocar';
 import type { VendasStackParamList } from '../navigation/VendasStack';
 import { cores, espaco, raio, tipografia } from '../theme';
 import type { OrdemServico, PedidoVenda, PontoVenda } from '../types/api';
+import { AbaFinanceiro } from './cliente/AbaFinanceiro';
 import { AbaMix } from './cliente/AbaMix';
 import { AbaTrade, podeIncluir } from './cliente/AbaTrade';
 import { Aviso, Celula, Etiqueta, Grupo } from './pedidoVenda/ui';
 
 export type ClienteParams = { cliente: PontoVenda; ordemServico?: OrdemServico };
 type Props = NativeStackScreenProps<VendasStackParamList, 'Cliente'>;
-type Aba = 'resumo' | 'pedidos' | 'mix' | 'trade';
+type Aba = 'resumo' | 'financeiro' | 'pedidos' | 'mix' | 'trade';
 type FiltroPedidos = 'todos' | 'app' | 'erp';
 
 const STATUS_ERP: Record<PedidoLoja['status'], string> = { A_CAMINHO: 'A caminho', ATRASADO: 'Atrasado', ENTREGUE: 'Entregue', PENDENTE: 'A caminho' };
 
-// Ficha do cliente no modo vendas (docs/120; abas do protótipo #434 no docs/138): Resumo, Pedidos,
-// Mix e Trade (Trade só em empresa com trade). Rodapé fixo com "Iniciar pedido" (abre a visita
-// sozinho onde a empresa exige visita), "Pedido por foto" e "Registrar não venda". Só existe no
-// VendasStack, ou seja, só no modo vendedor. O que era Financeiro e Cadastro foi para o Resumo
-// (docs/138 §5 lista onde ficou cada campo).
+// Ficha do cliente no modo vendas (docs/120; abas do protótipo #434 no docs/138): Resumo, Financeiro,
+// Pedidos, Mix e Trade (Trade só em empresa com trade; Financeiro só para quem vê o crédito), numa
+// faixa que rola na horizontal. Rodapé fixo com "Iniciar pedido" (abre a visita sozinho onde a
+// empresa exige visita), "Pedido por foto" e "Registrar não venda". Só existe no VendasStack, ou
+// seja, só no modo vendedor. Cadastro ficou no Resumo (docs/138 §5); crédito e títulos foram para a
+// aba Financeiro (docs/150), e o Resumo mostra só o total vencido.
 export function ClienteScreen({ navigation, route }: Props) {
   const { cliente, ordemServico } = route.params;
   const insets = useSafeAreaInsets();
@@ -74,9 +78,10 @@ export function ClienteScreen({ navigation, route }: Props) {
   const pedidosErpQuery = useQuery({ queryKey: ['pedidos-loja', cliente.id], queryFn: () => buscarPedidosLoja(cliente.id), retry: false });
   // Títulos um a um (rota de títulos da integração). Sem acesso ou sem integração: fica o resumo do crédito.
   const titulosQuery = useQuery({ queryKey: ['titulos-cliente', cliente.id], queryFn: () => buscarTitulosCliente(cliente.id), retry: false, enabled: cliente.credito !== undefined });
+  // Pedidos de aumento de limite (docs/150): histórico na aba Financeiro e se o botão aparece.
+  const limiteQuery = useQuery({ queryKey: ['pedidos-limite', cliente.id], queryFn: () => buscarPedidosLimite(cliente.id), retry: false, enabled: cliente.credito !== undefined });
   const mixQuery = useQuery({ queryKey: ['mix-compras', cliente.id], queryFn: () => buscarMixCliente(cliente.id), retry: false, enabled: acoes.emitePedido });
   const tradeQuery = useQuery({ queryKey: ['ocorrencias-trade', cliente.id], queryFn: () => buscarOcorrenciasTrade(cliente.id), retry: false, enabled: acoes.emitePedido && comTrade });
-  const titulos = titulosQuery.data?.titulos ?? [];
   // "Sem conexão" só quando o aparelho não alcançou o servidor; 403/500 com internet é outro texto.
   const erroDaAba = (q: { isError: boolean; error: unknown }): ErroDaAba => (!q.isError ? null : ehErroDeRede(q.error) ? 'rede' : 'servidor');
   const { atualizando, puxarParaAtualizar } = useRecarregarAoFocar(
@@ -85,6 +90,7 @@ export function ClienteScreen({ navigation, route }: Props) {
     pedidosAppQuery.refetch,
     pedidosErpQuery.refetch,
     titulosQuery.refetch,
+    limiteQuery.refetch,
     mixQuery.refetch,
     tradeQuery.refetch,
   );
@@ -200,6 +206,12 @@ export function ClienteScreen({ navigation, route }: Props) {
     void Linking.openURL(url).catch(() => Alert.alert('Comprador', cliente.contato_telefone!));
   }
 
+  // "Compartilhar título" (docs/150): texto pelo compartilhar do celular (WhatsApp, SMS, e-mail).
+  // Funciona sem internet; sem linha digitável nem PDF do boleto, que o ERP ainda não manda.
+  function compartilharTitulo(t: TituloCliente) {
+    void Share.share({ message: textoDoTituloParaCliente(t, cliente, hoje) }).catch(() => Alert.alert('Compartilhar título', 'Não deu para abrir o compartilhar do celular.'));
+  }
+
   function ligar() {
     if (!cliente.telefone) return Alert.alert('Sem telefone', 'O ERP não mandou telefone deste cliente.');
     void Linking.openURL(`tel:${cliente.telefone.replace(/[^\d+]/g, '')}`).catch(() => Alert.alert('Telefone', cliente.telefone!));
@@ -208,6 +220,7 @@ export function ClienteScreen({ navigation, route }: Props) {
   const qtdTrade = tradeQuery.data?.ocorrencias.length ?? 0;
   const abas: [Aba, string][] = [
     ['resumo', 'Resumo'],
+    ...(cliente.credito !== undefined ? ([['financeiro', 'Financeiro']] as [Aba, string][]) : []),
     ['pedidos', 'Pedidos'],
     ...(acoes.emitePedido ? ([['mix', 'Mix']] as [Aba, string][]) : []),
     ...(acoes.emitePedido && comTrade ? ([['trade', qtdTrade ? `Trade (${qtdTrade})` : 'Trade']] as [Aba, string][]) : []),
@@ -251,12 +264,14 @@ export function ClienteScreen({ navigation, route }: Props) {
         )}
       </View>
 
-      <View style={s.abas} accessibilityRole="tablist">
-        {abas.map(([id, rotulo]) => (
-          <Pressable key={id} style={[s.aba, aba === id && s.abaMarcada]} onPress={() => setAba(id)} accessibilityRole="tab" accessibilityState={{ selected: aba === id }}>
-            <Text style={[s.abaTexto, aba === id && s.abaTextoMarcado]}>{rotulo}</Text>
-          </Pressable>
-        ))}
+      <View style={s.abas}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.abasConteudo} accessibilityRole="tablist">
+          {abas.map(([id, rotulo]) => (
+            <Pressable key={id} style={[s.aba, aba === id && s.abaMarcada]} onPress={() => setAba(id)} accessibilityRole="tab" accessibilityState={{ selected: aba === id }}>
+              <Text style={[s.abaTexto, aba === id && s.abaTextoMarcado]}>{rotulo}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
       </View>
 
       <ScrollView contentContainerStyle={s.conteudo} refreshControl={<RefreshControl refreshing={atualizando} onRefresh={puxarParaAtualizar} />}>
@@ -306,39 +321,6 @@ export function ClienteScreen({ navigation, route }: Props) {
               />
               <Kpi rotulo="Ticket médio" valor={ind.ticketMedio !== null ? formatarMoeda(ind.ticketMedio) : '—'} sub="pedidos do app, 90 dias" />
             </View>
-            {credito ? (
-              <Grupo titulo="Crédito">
-                <CartaoCredito limite={credito.limite} disponivel={credito.disponivel} vencido={credito.titulos_vencidos} />
-                <Text style={s.atualizado}>{`Atualizado pelo ERP em ${new Date(credito.atualizado_em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}.`}</Text>
-              </Grupo>
-            ) : (
-              cliente.credito !== undefined && <Text style={s.vazio}>O ERP ainda não mandou o crédito deste cliente.</Text>
-            )}
-            {credito && (
-              <Grupo titulo={titulos.length ? `Títulos em aberto (${titulos.length}) · ${formatarMoeda(titulos.reduce((t, x) => t + x.valor, 0))}` : 'Títulos'}>
-                {titulos.length > 0 ? (
-                  titulos.map((t, i) => (
-                    <Celula
-                      key={t.codigo_externo}
-                      primeira={i === 0}
-                      rotulo={[t.documento ? `Doc. ${t.documento}` : t.codigo_externo, t.parcela ? `parcela ${t.parcela}` : null].filter(Boolean).join(' · ')}
-                      sub={`${t.vencido ? 'Venceu em' : 'Vence em'} ${diaMes(t.vencimento)}/${t.vencimento.slice(0, 4)}${t.cobranca ? ` · ${t.cobranca}` : ''}`}
-                      valor={formatarMoeda(t.valor)}
-                      corValor={t.vencido ? cores.erroTexto : undefined}
-                    />
-                  ))
-                ) : (
-                  // Sem a lista do ERP (ainda não integrada): o resumo que vem com o crédito.
-                  <Celula
-                    primeira
-                    rotulo="Vencidos"
-                    sub={credito.titulos_vencidos_qtd ? `${credito.titulos_vencidos_qtd} ${credito.titulos_vencidos_qtd === 1 ? 'título' : 'títulos'}` : null}
-                    valor={credito.titulos_vencidos ? formatarMoeda(credito.titulos_vencidos) : 'Nenhum'}
-                    corValor={credito.titulos_vencidos ? cores.erroTexto : undefined}
-                  />
-                )}
-              </Grupo>
-            )}
             {ultimasCompras.length > 0 && (
               <Grupo titulo="Últimas compras">
                 {ultimasCompras.map((c, i) => (
@@ -392,6 +374,20 @@ export function ClienteScreen({ navigation, route }: Props) {
               {!!cliente.email_nfe && cliente.email_nfe !== cliente.email && <Celula rotulo="E-mail da NF-e" valor={cliente.email_nfe} />}
             </Grupo>
           </>
+        )}
+
+        {aba === 'financeiro' && (
+          <AbaFinanceiro
+            cliente={cliente}
+            hoje={hoje}
+            titulos={titulosQuery.data}
+            carregando={titulosQuery.isLoading}
+            erro={erroDaAba(titulosQuery)}
+            onTentar={() => void titulosQuery.refetch()}
+            limite={limiteQuery.data}
+            onPedirAumento={limiteQuery.data?.pode_pedir ? () => navigation.navigate('LimiteAumento', { cliente }) : null}
+            onCompartilhar={compartilharTitulo}
+          />
         )}
 
         {aba === 'pedidos' && (
@@ -517,42 +513,6 @@ function Kpi({ valor, rotulo, sub, cor }: { valor: string; rotulo: string; sub?:
   );
 }
 
-function CartaoCredito({ limite, disponivel, vencido }: { limite: number | null; disponivel: number | null; vencido: number | null }) {
-  const usado = limite !== null && disponivel !== null ? Math.max(0, limite - disponivel) : 0;
-  const venc = Math.min(vencido ?? 0, usado);
-  const pct = (v: number): `${number}%` => `${limite ? Math.min(100, (v / limite) * 100) : 0}%`;
-  return (
-    <View style={s.credito}>
-      <View style={s.creditoTopo}>
-        <Text style={s.creditoRotulo}>Disponível</Text>
-        <Text style={[s.creditoValor, (disponivel ?? 0) < 0 && { color: cores.erroTexto }]}>{disponivel !== null ? formatarMoeda(disponivel) : '—'}</Text>
-      </View>
-      {!!limite && (
-        <>
-          <View style={s.medidor}>
-            <View style={{ width: pct(venc), backgroundColor: cores.erro }} />
-            <View style={{ width: pct(usado - venc), backgroundColor: cores.textoTerciario }} />
-          </View>
-          <View style={s.legenda}>
-            <Legenda cor={cores.erro} texto={`Vencido ${formatarMoeda(venc)}`} />
-            <Legenda cor={cores.textoTerciario} texto={`A vencer ${formatarMoeda(usado - venc)}`} />
-          </View>
-          <Text style={s.legendaTexto}>Limite {formatarMoeda(limite)}</Text>
-        </>
-      )}
-    </View>
-  );
-}
-
-function Legenda({ cor, texto }: { cor: string; texto: string }) {
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-      <View style={{ width: 9, height: 9, borderRadius: 3, backgroundColor: cor }} />
-      <Text style={s.legendaTexto}>{texto}</Text>
-    </View>
-  );
-}
-
 function PedidoApp({
   pedido: p,
   aberto,
@@ -663,8 +623,9 @@ const s = StyleSheet.create({
   nome: { ...tipografia.titulo, fontSize: 19, color: cores.onPrimaria },
   sub: { ...tipografia.corpoSecundario, fontSize: 12, color: cores.primariaMedia },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  abas: { flexDirection: 'row', backgroundColor: cores.fundoCard, borderBottomWidth: 1, borderBottomColor: cores.borda },
-  aba: { flex: 1, alignItems: 'center', paddingTop: espaco.md, paddingBottom: espaco.sm, borderBottomWidth: 3, borderBottomColor: 'transparent' },
+  abas: { backgroundColor: cores.fundoCard, borderBottomWidth: 1, borderBottomColor: cores.borda },
+  abasConteudo: { flexGrow: 1, paddingHorizontal: espaco.sm },
+  aba: { flexGrow: 1, alignItems: 'center', paddingHorizontal: espaco.md, paddingTop: espaco.md, paddingBottom: espaco.sm, borderBottomWidth: 3, borderBottomColor: 'transparent' },
   abaMarcada: { borderBottomColor: cores.primaria },
   abaTexto: { ...tipografia.legenda, fontSize: 13.5, color: cores.textoSecundario },
   abaTextoMarcado: { color: cores.primaria, fontWeight: '800' },
@@ -678,14 +639,6 @@ const s = StyleSheet.create({
   kpiRotulo: { fontSize: 12, color: cores.textoSecundario },
   kpiValor: { fontSize: 17, fontWeight: '800', color: cores.texto, fontVariant: ['tabular-nums'] },
   kpiSub: { fontSize: 11, color: cores.textoSecundario },
-  atualizado: { fontSize: 12, color: cores.textoSecundario, paddingHorizontal: espaco.xs },
-  credito: { padding: espaco.lg, gap: espaco.sm, backgroundColor: cores.fundoCard, borderWidth: 1, borderColor: cores.borda, borderRadius: raio.lg },
-  creditoTopo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
-  creditoRotulo: { ...tipografia.corpo, color: cores.textoSecundario },
-  creditoValor: { fontSize: 22, fontWeight: '800', color: cores.texto, fontVariant: ['tabular-nums'] },
-  medidor: { flexDirection: 'row', height: 10, borderRadius: raio.pill, backgroundColor: cores.divisor, overflow: 'hidden' },
-  legenda: { flexDirection: 'row', flexWrap: 'wrap', gap: espaco.md },
-  legendaTexto: { fontSize: 12, color: cores.textoSecundario, fontVariant: ['tabular-nums'] },
   filtros: { flexDirection: 'row', flexWrap: 'wrap', gap: espaco.sm },
   filtro: { paddingHorizontal: espaco.md, height: 34, justifyContent: 'center', borderRadius: raio.pill, borderWidth: 1, borderColor: cores.bordaForte, backgroundColor: cores.fundoCard },
   filtroMarcado: { backgroundColor: cores.primaria, borderColor: cores.primaria },

@@ -112,10 +112,22 @@ export interface TituloCliente {
   valor: number;
   cobranca: string | null;
   vencido: boolean;
+  // docs/150. Opcionais: resposta antiga guardada no cache do aparelho não tem.
+  dias_atraso?: number;
+  dias_para_vencer?: number;
 }
 
-export async function buscarTitulosCliente(uuid: string): Promise<{ titulos: TituloCliente[]; resumo: { aberto: number; vencido: number; quantidade: number } }> {
+export interface ResumoTitulos {
+  aberto: number;
+  vencido: number;
+  quantidade: number;
+  // docs/150, opcionais pelo mesmo motivo.
+  vencidos_qtd?: number;
+  maior_atraso_dias?: number;
+}
+
+export async function buscarTitulosCliente(uuid: string): Promise<{ titulos: TituloCliente[]; resumo: ResumoTitulos }> {
   return consultaComCache(`titulos:${uuid}`, async () =>
-    (await apiClient.get<{ titulos: TituloCliente[]; resumo: { aberto: number; vencido: number; quantidade: number } }>(`/pontos-venda/${uuid}/titulos`)).data,
+    (await apiClient.get<{ titulos: TituloCliente[]; resumo: ResumoTitulos }>(`/pontos-venda/${uuid}/titulos`)).data,
   );
 }

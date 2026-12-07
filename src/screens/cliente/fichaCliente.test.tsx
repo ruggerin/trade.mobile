@@ -50,6 +50,7 @@ jest.mock('../../lib/api/pedidosVenda', () => ({
       : [],
   })),
 }));
+jest.mock('../../lib/api/limiteCredito', () => ({ buscarPedidosLimite: jest.fn(async () => ({ habilitado: false, pode_pedir: false, pedidos: [] })) }));
 jest.mock('../../lib/api/pontosVenda', () => ({ buscarTitulosCliente: jest.fn(async () => ({ titulos: [], resumo: { aberto: 0, vencido: 0, quantidade: 0 } })) }));
 jest.mock('../../components/PedidosNaFila', () => ({ usePedidosNaFila: () => ({ pedidos: [], recarregar: () => {} }) }));
 jest.mock('../../lib/network', () => ({ estaOnline: jest.fn(async () => true) }));
@@ -245,11 +246,13 @@ describe('ficha do cliente', () => {
     await montar(<ClienteScreen navigation={{ navigate: mockNavigate, goBack: jest.fn(), setOptions: jest.fn(), getState: () => ({ routeNames: mockRotas }) } as never} route={{ key: 'k', name: 'Cliente', params: { cliente: CLIENTE } } as never} />);
   }
 
-  it('abas Resumo, Pedidos, Mix e Trade; rodapé com as três ações', async () => {
+  it('abas Resumo, Financeiro, Pedidos, Mix e Trade; rodapé com as três ações', async () => {
     await abrirFicha();
     const t = textos();
-    expect(t).toEqual(expect.arrayContaining(['Resumo', 'Pedidos', 'Mix', 'Trade', 'Iniciar pedido', 'Registrar não venda', 'Crédito disponível', 'Condições', 'Cadastro do ERP']));
-    expect(t).not.toContain('Financeiro');
+    expect(t).toEqual(expect.arrayContaining(['Resumo', 'Financeiro', 'Pedidos', 'Mix', 'Trade', 'Iniciar pedido', 'Registrar não venda', 'Crédito disponível', 'Em atraso', 'Condições', 'Cadastro do ERP']));
+    // docs/150: crédito e títulos foram para a aba Financeiro; o Resumo fica só com o total vencido.
+    expect(t).not.toContain('Títulos');
+    expect(t.some((x) => x.startsWith('Títulos em aberto'))).toBe(false);
     // Sem PEDIDO_VENDA_SUGESTAO (ou sem a rota registrada), o cartão não aparece.
     expect(t).not.toContain('Ver sugestão de pedido');
   });
