@@ -2,7 +2,7 @@
   "expo": {
     "name": "Horus",
     "slug": "horus",
-    "version": "1.4.2",
+    "version": "1.4.3",
     "runtimeVersion": {
       "policy": "fingerprint"
     },
