@@ -4,6 +4,7 @@ import { numeroParaMoeda } from '../../lib/mascaraMoeda';
 import { numeroDigitado, paraCampo, precoMinimo } from '../../lib/pedidoVenda';
 import type { EmbalagemProduto, PedidoVenda, ProdutoCatalogo, RegrasComerciais } from '../../types/api';
 import type { UltimaCompra } from '../../lib/api/pedidosVenda';
+import type { ItemFinalLeitura } from '../../lib/pedidoPorFoto';
 
 // Linha do pedido na tela (docs/121). Quantidade e preço ficam como o vendedor digitou (texto);
 // a API recebe a quantidade em unidade e o preço por unidade.
@@ -188,4 +189,56 @@ export function paraConferir(l: LinhaItem): LinhaParaConferir {
     estoqueEm: l.estoqueEm,
     bloqueado: l.bloqueado,
   };
+}
+
+/**
+ * Itens finais do pedido por foto (docs/134) viram linhas da grade, com o preço e as embalagens do
+ * catálogo. A quantidade do servidor está em UN; com a embalagem lida, a linha mostra na embalagem
+ * (24 UN numa caixa de 12 = 2 CX). Produto sem preço, bloqueado na filial ou sem código do ERP
+ * (com a fila do ERP ligada) fica de fora, com o motivo.
+ */
+export function linhasDaFoto(
+  itens: ItemFinalLeitura[],
+  produtos: Map<string, ProdutoCatalogo>,
+  c: CondicoesDoItem,
+  exigeCodigoErp: boolean,
+): { linhas: LinhaItem[]; fora: { descricao: string; motivo: string }[] } {
+  const linhas: LinhaItem[] = [];
+  const fora: { descricao: string; motivo: string }[] = [];
+  for (const i of itens) {
+    const produto = produtos.get(i.produto_uuid);
+    if (!produto) {
+      fora.push({ descricao: i.descricao, motivo: 'não foi encontrado no catálogo de venda' });
+      continue;
+    }
+    if (exigeCodigoErp && !produto.codigo_externo) {
+      fora.push({ descricao: i.descricao, motivo: 'está sem código do ERP' });
+      continue;
+    }
+    const nova = novaLinha(produto, c);
+    if (!nova) {
+      fora.push({ descricao: i.descricao, motivo: 'está sem preço ou bloqueado nesta filial' });
+      continue;
+    }
+    const emb = i.codigo_barras_embalagem ? nova.embalagens.find((e) => e.codigo_barras === i.codigo_barras_embalagem && e.fator > 0) : undefined;
+    const fator = emb ? emb.fator : 1;
+    linhas.push({ ...nova, embalagem: emb?.codigo_barras ?? null, fator, quantidade: paraCampo(Math.round((i.quantidade / fator) * 1000) / 1000) });
+  }
+  return { linhas, fora };
+}
+
+/** Junta as linhas da foto às do pedido: produto que já está soma as unidades (a grade não repete produto). */
+export function juntarLinhas(atual: LinhaItem[], novas: LinhaItem[]): LinhaItem[] {
+  const resultado = [...atual];
+  for (const n of novas) {
+    const k = resultado.findIndex((l) => l.produtoId === n.produtoId);
+    if (k < 0) {
+      resultado.push(n);
+      continue;
+    }
+    const l = resultado[k];
+    const un = unidadesDaLinha(l) + unidadesDaLinha(n);
+    resultado[k] = { ...l, quantidade: paraCampo(Math.round((un / l.fator) * 1000) / 1000) };
+  }
+  return resultado;
 }

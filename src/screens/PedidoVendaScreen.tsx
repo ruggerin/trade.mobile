@@ -14,7 +14,7 @@ import {
   type PedidoVendaDetailResponse,
   type UltimaCompra,
 } from '../lib/api/pedidosVenda';
-import { buscarPedidoIntegracaoErp, buscarPedidoSemVisitaPermitido, buscarPedidoVendaOffline } from '../lib/api/parametros';
+import { buscarPedidoIntegracaoErp, buscarPedidoPorFoto, buscarPedidoSemVisitaPermitido, buscarPedidoVendaOffline } from '../lib/api/parametros';
 import { listarPontosVenda } from '../lib/api/pontosVenda';
 import { buscarCondicoesPagamento } from '../lib/api/condicoesPagamento';
 import { useAuth } from '../lib/auth/AuthContext';
@@ -33,6 +33,7 @@ import {
   mensagemErroPedido,
   numeroDigitado,
   paraCampo,
+  podeTirarPedido,
   seloErp,
   STATUS_PEDIDO_VENDA,
 } from '../lib/pedidoVenda';
@@ -51,6 +52,8 @@ import { DetalheItem } from './pedidoVenda/DetalheItem';
 import { EscolhaCondicao, type OpcaoCondicao } from './pedidoVenda/EscolhaCondicao';
 import {
   comCondicoes,
+  juntarLinhas,
+  linhasDaFoto,
   linhasDaUltimaCompra,
   linhasDoPedido,
   novaLinha,
@@ -61,6 +64,8 @@ import {
   type LinhaItem,
 } from './pedidoVenda/linhas';
 import { PedidoConcluido, type ResultadoEnvio } from './pedidoVenda/PedidoConcluido';
+import { FaixaLeitura, ModalPedidoPorFoto } from './pedidoVenda/porFoto/ModalPedidoPorFoto';
+import { usePedidoPorFoto } from './pedidoVenda/porFoto/usePedidoPorFoto';
 import { TicketPedido, type ChaveCondicao } from './pedidoVenda/TicketPedido';
 import { Aviso } from './pedidoVenda/ui';
 
@@ -144,6 +149,10 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
     retry: false,
   });
   const editavel = !pedidoId || !!permissoes?.editar;
+  // Pedido por foto (docs/134): só com PEDIDO_VENDA_POR_FOTO ligado e para quem cria pedido.
+  const porFotoQuery = useQuery({ queryKey: ['pedido-venda-por-foto'], queryFn: buscarPedidoPorFoto });
+  const [daFoto, setDaFoto] = useState<Set<string>>(new Set());
+  const [avisoFoto, setAvisoFoto] = useState<string | null>(null);
 
   // Carrega o estado do servidor — só sem edição local pendente (senão um refetch apagaria o que o
   // vendedor está digitando).
@@ -189,6 +198,34 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
     regras,
   });
   const condicoesAtuais = condicoesDoItem(planoId, filialId);
+
+  const porFoto = usePedidoPorFoto({
+    pontoVendaId: pontoVenda?.id ?? null,
+    visitaId: params.visitaServidorId ?? null,
+    onIncluir: (itens, produtos) => {
+      const { linhas: novas, fora } = linhasDaFoto(itens, produtos, condicoesAtuais, exigeCodigoErp);
+      if (novas.length) mudar((atual) => juntarLinhas(atual, novas));
+      setDaFoto((atual) => new Set([...atual, ...novas.map((l) => l.produtoId)]));
+      setAvisoFoto(novas.length ? `${novas.length} ${novas.length === 1 ? 'item da foto entrou' : 'itens da foto entraram'} no pedido.` : null);
+      setAba('itens');
+      if (fora.length) {
+        Alert.alert(
+          fora.length === 1 ? 'Um item ficou de fora' : `${fora.length} itens ficaram de fora`,
+          `${fora.map((f) => `• ${f.descricao}: ${f.motivo}`).join('\n')}\n\nSe precisar, inclua pela aba Produtos.`,
+        );
+      }
+    },
+  });
+  const pedidoPorFotoLigado = (porFotoQuery.data ?? false) && podeTirarPedido(usuario) && editavel && !!pontoVenda;
+
+  // A leitura precisa de internet; o pedido segue sem ela (fila offline intacta).
+  async function abrirPedidoPorFoto() {
+    if (porFoto.fase === 'montando' && !(await estaOnline())) {
+      Alert.alert('Sem internet', 'O pedido por foto precisa de internet para ler as folhas. Monte o pedido pela aba Produtos: ele continua funcionando sem internet.');
+      return;
+    }
+    porFoto.abrir();
+  }
 
   const calculo = useMemo(() => {
     let total = 0;
@@ -714,6 +751,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
         onVoltar={() => navigation.goBack()}
       />
       <AbasPedido abas={abas} atual={abaAtual} itens={linhas.length} itensComAviso={itensComAviso} onTrocar={(a) => setAba(a)} />
+      <FaixaLeitura porFoto={porFoto} />
 
       {/* Bloqueio do cliente não vira tarja: aparece na conferência (aba Fechar) e na situação do
           cliente (aba Cabeçalho). Aqui só o erro da última ação. */}
@@ -768,6 +806,9 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
             onAbrir={abrirItem}
             onIrProdutos={() => setAba('produtos')}
             onRepetir={repetirUltimaCompra}
+            onPedidoPorFoto={pedidoPorFotoLigado ? () => void abrirPedidoPorFoto() : null}
+            daFoto={daFoto}
+            avisoFoto={avisoFoto}
           />
         )}
         {abaAtual === 'fechar' && (
@@ -858,6 +899,10 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
             setDetalhe(null);
           }}
         />
+      )}
+
+      {pedidoPorFotoLigado && (
+        <ModalPedidoPorFoto porFoto={porFoto} loja={pontoVenda.fantasia} condicoes={condicoesAtuais} exigeCodigoErp={exigeCodigoErp} />
       )}
 
       {resultado && (

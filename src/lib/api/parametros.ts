@@ -138,6 +138,16 @@ export async function buscarPedidoVendaOffline(): Promise<boolean> {
   return VALORES_VERDADEIROS.includes(parametro.valor.toLowerCase());
 }
 
+// Pedido por foto (PEDIDO_VENDA_POR_FOTO, docs/134): o vendedor fotografa o pedido escrito e a
+// leitura monta os itens para conferir. Ausente/inativo = desligado (sem o botão, como antes). O
+// servidor recusa o envio (403) de qualquer jeito com ele desligado.
+export async function buscarPedidoPorFoto(): Promise<boolean> {
+  const parametros = await buscarParametros();
+  const parametro = parametros.find((p) => p.chave === 'PEDIDO_VENDA_POR_FOTO');
+  if (!parametro || !parametro.ativo) return false;
+  return VALORES_VERDADEIROS.includes(parametro.valor.toLowerCase());
+}
+
 // Se o pedido aprovado vai pra fila do ERP (App\Support\PedidoVendaIntegracaoErp, docs/118). Com
 // ela ligada, produto sem código do ERP não entra no pedido — o app bloqueia na busca, como faz com
 // produto sem preço; o backend recusa no envio de qualquer jeito.

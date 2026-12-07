@@ -107,4 +107,7 @@ export const cores = {
   ticketChipMarcado: amber[300],
   ticketMeta: amber[400],
   ticketMetaTrilho: 'rgba(255,255,255,0.16)',
+
+  // Botão sobre a foto (remover a folha do pedido por foto, docs/134): neutro 900 translúcido.
+  sobreFoto: 'rgba(17,24,39,0.7)',
 } as const;

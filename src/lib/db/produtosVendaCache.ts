@@ -44,3 +44,14 @@ export async function produtosVendaAtualizadoEm(): Promise<string | null> {
   const linha = await db.getFirstAsync<{ em: string | null }>('SELECT MAX(atualizado_em) AS em FROM produtos_venda');
   return linha?.em ?? null;
 }
+
+/** Produtos do catálogo do aparelho pelo uuid (itens do pedido por foto, docs/134). */
+export async function buscarProdutosVendaPorIds(ids: string[]): Promise<ProdutoCatalogo[]> {
+  if (!ids.length) return [];
+  const db = await getDatabase();
+  const linhas = await db.getAllAsync<{ dados: string }>(
+    `SELECT dados FROM produtos_venda WHERE id IN (${ids.map(() => '?').join(', ')})`,
+    ids,
+  );
+  return linhas.map((l) => JSON.parse(l.dados) as ProdutoCatalogo);
+}

@@ -4,9 +4,11 @@ import type { PontoConferencia } from '../../lib/conferenciaPedido';
 import { formatarMoeda, numeroDigitado, paraCampo } from '../../lib/pedidoVenda';
 import { cores, espaco, raio, tipografia } from '../../theme';
 import { unidadesDaLinha, type LinhaItem } from './linhas';
-import { NIVEL } from './ui';
+import { Aviso, NIVEL } from './ui';
 
 // O que já está no pedido (docs/121). Tocar abre o detalhe para ajustar quantidade, embalagem e preço.
+// Com o pedido por foto ligado (docs/134), o vazio oferece "Pedido por foto" e os itens que vieram da
+// leitura levam o ícone da câmera.
 export function AbaItens({
   linhas,
   avisos,
@@ -15,6 +17,9 @@ export function AbaItens({
   onAbrir,
   onIrProdutos,
   onRepetir,
+  onPedidoPorFoto,
+  daFoto,
+  avisoFoto,
 }: {
   linhas: LinhaItem[];
   avisos: Map<string, PontoConferencia[]>;
@@ -23,15 +28,33 @@ export function AbaItens({
   onAbrir: (produtoId: string) => void;
   onIrProdutos: () => void;
   onRepetir: () => void;
+  // null = sem o pedido por foto (parâmetro desligado ou sem permissão de criar pedido).
+  onPedidoPorFoto?: (() => void) | null;
+  daFoto?: Set<string>;
+  avisoFoto?: string | null;
 }) {
   if (linhas.length === 0) {
     return (
       <View style={s.vazio}>
         <MaterialCommunityIcons name="cart-outline" size={40} color={cores.textoTerciario} />
         <Text style={s.vazioTitulo}>Nenhum item ainda</Text>
-        <Text style={s.vazioTexto}>Escolha na tabela de produtos ou repita a última compra do cliente.</Text>
+        <Text style={s.vazioTexto}>
+          {onPedidoPorFoto ? 'Escolha como montar o pedido.' : 'Escolha na tabela de produtos ou repita a última compra do cliente.'}
+        </Text>
         {editavel && (
           <View style={{ alignSelf: 'stretch', gap: espaco.sm, marginTop: espaco.md }}>
+            {onPedidoPorFoto && (
+              <Pressable style={s.cartaoFoto} onPress={onPedidoPorFoto} accessibilityRole="button" accessibilityLabel="Pedido por foto. Fotografe a lista ou o talão.">
+                <View style={s.cartaoFotoIcone}>
+                  <MaterialCommunityIcons name="camera-outline" size={24} color={cores.onPrimaria} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <Text style={s.cartaoFotoTitulo}>Pedido por foto</Text>
+                  <Text style={s.cartaoFotoSub}>Fotografe a lista ou o talão. A leitura monta os itens para você conferir.</Text>
+                </View>
+                <MaterialCommunityIcons name="chevron-right" size={22} color={cores.primaria} />
+              </Pressable>
+            )}
             <Pressable style={s.botao} onPress={onIrProdutos} accessibilityRole="button">
               <Text style={s.botaoTexto}>Escolher produtos</Text>
             </Pressable>
@@ -54,6 +77,11 @@ export function AbaItens({
 
   return (
     <ScrollView contentContainerStyle={{ padding: espaco.lg, gap: espaco.md }}>
+      {!!avisoFoto && (
+        <Aviso nivel="ok" icone="camera-outline">
+          {avisoFoto}
+        </Aviso>
+      )}
       <View style={s.lista}>
         {linhas.map((l, i) => {
           const emb = l.embalagens.find((e) => e.codigo_barras === l.embalagem);
@@ -67,16 +95,21 @@ export function AbaItens({
               style={({ pressed }) => [s.linha, i > 0 && s.divisor, pressed && { backgroundColor: cores.fundo }]}
               onPress={() => onAbrir(l.produtoId)}
               accessibilityRole="button"
-              accessibilityLabel={`${l.descricao}, ${l.quantidade} ${emb?.unidade ?? ''}, ${formatarMoeda(un * preco)}`}
+              accessibilityLabel={`${l.descricao}${daFoto?.has(l.produtoId) ? ' (veio da foto)' : ''}, ${l.quantidade} ${emb?.unidade ?? ''}, ${formatarMoeda(un * preco)}`}
             >
               <View style={s.qtd}>
                 <Text style={s.qtdNumero}>{l.quantidade}</Text>
                 <Text style={s.qtdEmb}>{emb?.unidade ?? (l.fator > 1 ? `×${paraCampo(l.fator)}` : 'UN')}</Text>
               </View>
               <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                <Text style={s.nome} numberOfLines={2}>
-                  {l.descricao}
-                </Text>
+                <View style={s.nomeLinha}>
+                  {daFoto?.has(l.produtoId) && (
+                    <MaterialCommunityIcons name="camera-outline" size={15} color={cores.primaria} accessibilityLabel="Veio da foto" accessible style={{ marginTop: 1 }} />
+                  )}
+                  <Text style={[s.nome, { flex: 1 }]} numberOfLines={2}>
+                    {l.descricao}
+                  </Text>
+                </View>
                 <Text style={s.detalhe}>
                   {l.fator > 1 ? `${paraCampo(un)} un × ` : ''}
                   {formatarMoeda(preco)}
@@ -100,6 +133,12 @@ export function AbaItens({
           <Text style={[s.botaoTexto, { color: cores.primaria }]}>Adicionar produto</Text>
         </Pressable>
       )}
+      {editavel && onPedidoPorFoto && (
+        <Pressable style={s.adicionar} onPress={onPedidoPorFoto} accessibilityRole="button">
+          <MaterialCommunityIcons name="camera-outline" size={20} color={cores.primaria} />
+          <Text style={[s.botaoTexto, { color: cores.primaria }]}>Pedido por foto</Text>
+        </Pressable>
+      )}
     </ScrollView>
   );
 }
@@ -112,6 +151,11 @@ const s = StyleSheet.create({
   qtdNumero: { ...tipografia.subtitulo, color: cores.primaria, fontVariant: ['tabular-nums'] },
   qtdEmb: { fontSize: 10, fontWeight: '700', color: cores.primaria, letterSpacing: 0.3 },
   nome: { ...tipografia.destaque, fontSize: 14, color: cores.texto },
+  nomeLinha: { flexDirection: 'row', gap: 5, alignItems: 'flex-start' },
+  cartaoFoto: { flexDirection: 'row', alignItems: 'center', gap: espaco.md, padding: espaco.md, borderRadius: raio.lg, borderWidth: 2, borderColor: cores.primaria, backgroundColor: cores.primariaClara },
+  cartaoFotoIcone: { width: 44, height: 44, borderRadius: raio.md, backgroundColor: cores.primaria, alignItems: 'center', justifyContent: 'center' },
+  cartaoFotoTitulo: { ...tipografia.destaque, color: cores.primariaEscura },
+  cartaoFotoSub: { ...tipografia.corpoSecundario, fontSize: 12, color: cores.textoSecundario },
   detalhe: { ...tipografia.corpoSecundario, fontSize: 12, color: cores.textoSecundario, fontVariant: ['tabular-nums'] },
   aviso: { flexDirection: 'row', gap: 5, alignItems: 'flex-start' },
   avisoTexto: { ...tipografia.corpoSecundario, fontSize: 12, fontWeight: '600', flex: 1 },
