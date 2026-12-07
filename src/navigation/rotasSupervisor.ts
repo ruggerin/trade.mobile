@@ -12,4 +12,9 @@ export type RotasSupervisorParamList = {
 };
 
 /** O que as telas do supervisor usam para navegar. */
-export type NavegacaoSupervisor = RotasSupervisorParamList & Pick<RotasPosVendaParamList, 'AcompanhamentoPedido'> & { Inicio: undefined };
+export type NavegacaoSupervisor = RotasSupervisorParamList & Pick<RotasPosVendaParamList, 'AcompanhamentoPedido'> & {
+  Inicio: undefined;
+  // Atalhos para quem também vende (os números são de quem consulta): Relatórios (docs/148) e Mapa (docs/151).
+  Relatorios: undefined;
+  MapaClientes: undefined;
+};

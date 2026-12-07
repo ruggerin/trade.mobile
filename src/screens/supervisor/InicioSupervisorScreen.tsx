@@ -119,6 +119,10 @@ export function InicioSupervisorScreen() {
           <Atalho icone="shield-check-outline" titulo="Autorizações" contador={dados?.contadores.autorizacoes} corContador={cores.acentoEscuro} onPress={() => navigation.navigate('Autorizacoes')} />
           <Atalho icone="account-group-outline" titulo="Equipe" onPress={() => navigation.navigate('Equipe')} />
           <Atalho icone="content-cut" titulo="Cortes e bloqueios" contador={dados?.contadores.cortes} corContador={cores.erro} onPress={() => navigation.navigate('CortesEquipe')} />
+          {/* Relatórios (docs/148) e Mapa (docs/151) mostram os números e os clientes de quem consulta, não da equipe:
+              por isso só aparecem para quem também vende. A versão da equipe fica para depois (docs/149). */}
+          {vende && <Atalho icone="chart-bar" titulo="Relatórios" onPress={() => navigation.navigate('Relatorios')} />}
+          {vende && <Atalho icone="map-outline" titulo="Mapa" onPress={() => navigation.navigate('MapaClientes')} />}
           {vende && <Atalho icone="briefcase-outline" titulo="Minha carteira" onPress={() => navigation.navigate('Inicio')} />}
         </View>
 

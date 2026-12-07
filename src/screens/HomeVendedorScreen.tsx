@@ -248,8 +248,8 @@ export function HomeVendedorScreen({ navigation }: Props) {
           <Atalho icone="clipboard-text-outline" titulo="Pedidos" onPress={ir.pedidos} />
           <Atalho icone="chart-bar" titulo="Relatórios" onPress={ir.relatorios} />
           <Atalho icone="package-variant-closed" titulo="Produtos" onPress={ir.produtos} />
-          {xpVisivel(usuario) && <Atalho icone="trophy-outline" titulo="Pontos" onPress={ir.pontos} />}
           {clienteNovoQuery.data && <Atalho icone="account-plus-outline" titulo="Cliente novo" onPress={() => navigation.navigate('ClientesNovos')} />}
+          {xpVisivel(usuario) && <Atalho icone="trophy-outline" titulo="Pontos" onPress={ir.pontos} />}
         </View>
 
         <Secao titulo="Pedidos com pendência" acao="Ver todos" onAcao={ir.pedidos}>
@@ -377,7 +377,7 @@ const s = StyleSheet.create({
   eixo: { flexDirection: 'row', gap: espaco.sm },
   eixoTexto: { flex: 1, textAlign: 'center', fontSize: 11, color: cores.textoSecundario, fontVariant: ['tabular-nums'] },
   atalhos: { flexDirection: 'row', flexWrap: 'wrap', gap: espaco.sm },
-  atalho: { flexBasis: '22%', flexGrow: 1, alignItems: 'center', gap: espaco.xs, backgroundColor: cores.fundoCard, borderWidth: 1, borderColor: cores.borda, borderRadius: raio.lg, paddingVertical: espaco.md, paddingHorizontal: espaco.xs },
+  atalho: { flexBasis: '30%', flexGrow: 1, alignItems: 'center', gap: espaco.xs, backgroundColor: cores.fundoCard, borderWidth: 1, borderColor: cores.borda, borderRadius: raio.lg, paddingVertical: espaco.md, paddingHorizontal: espaco.xs },
   atalhoIcone: { width: 40, height: 40, borderRadius: raio.md, backgroundColor: cores.primariaClara, alignItems: 'center', justifyContent: 'center' },
   atalhoTitulo: { ...tipografia.legenda, fontSize: 12.5, color: cores.texto },
   secaoTopo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingHorizontal: 2 },
