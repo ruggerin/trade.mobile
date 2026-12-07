@@ -69,8 +69,10 @@ jest.mock('./db/filaVisitas', () => ({
   lerVisitaLocal: jest.fn(),
   listarVisitasLocaisPendentesOuRejeitadas: jest.fn(),
   marcarCheckinEnviado: jest.fn(),
+  marcarVisitaAvulsa: jest.fn(),
   marcarVisitaRejeitada: jest.fn(),
   reabrirVisitaLocal: jest.fn(),
+  vincularOsReaberta: jest.fn(),
 }));
 jest.mock('./network', () => ({
   estaOnline: jest.fn(),
@@ -867,5 +869,102 @@ describe('checkout confirmado (docs/128 P1)', () => {
     expect(queryClient.getQueryState(chave)?.isInvalidated).toBe(false);
     expect(marcarOsConcluidaLocal).not.toHaveBeenCalled();
     queryClient.clear();
+  });
+});
+
+// docs/128 P2 — check-in em OS que já não estava pendente, com CHECKIN_OS_NAO_PENDENTE = VISITA_AVULSA:
+// o servidor grava a visita avulsa (201 com `visita_avulsa`) e o aparelho segue com ela, sem a OS.
+describe('visita gravada avulsa pelo servidor (docs/128 P2)', () => {
+  const { marcarVisitaAvulsa, vincularOsReaberta } = jest.requireMock('./db/filaVisitas') as {
+    marcarVisitaAvulsa: jest.Mock;
+    vincularOsReaberta: jest.Mock;
+  };
+  const { marcarOsConcluidaLocal } = jest.requireMock('./db/osConcluidasLocal') as { marcarOsConcluidaLocal: jest.Mock };
+  const avulsa = (status: string) => ({
+    motivo: 'OS_NAO_PENDENTE' as const,
+    mensagem: 'Esta ordem de serviço já não estava pendente. A visita foi gravada como avulsa, sem a OS.',
+    ordem_servico: { id: 'os-6580', status },
+  });
+
+  it('caso Mikaely: check-in que saiu offline com a OS concluída vira avulsa; registros e checkout seguem, nada recusado', async () => {
+    // Visita finalizada sem sinal, ligada à OS 6580 (Agenda em cache), com um registro na fila.
+    const naFila = visitaLocal({ ordemServicoId: 'os-6580', ordemServicoEscolhida: true, status: 'FINALIZADA_LOCAL', latitudeFim: -3.2, longitudeFim: -60.1 });
+    mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([naFila]);
+    mockIniciarVisita.mockResolvedValue({ id: 'servidor-1', ordem_servico: null, visita_avulsa: avulsa('CONCLUIDA') } as any);
+    // Como o SQLite fica depois de marcarVisitaAvulsa + marcarCheckinEnviado.
+    mockLerVisitaLocal.mockResolvedValue({
+      ...naFila,
+      servidorId: 'servidor-1',
+      ordemServicoId: null,
+      osEncerradaId: 'os-6580',
+      ordemServicoServidorId: null,
+      avisoAvulsa: 'A OS desta visita já estava concluída; ela foi registrada como visita avulsa.',
+    });
+    mockListarRegistrosLocais.mockResolvedValue([registroLocal()]);
+    mockCriarRegistro.mockResolvedValue({ id: 'registro-servidor-1' } as any);
+    mockFinalizarVisita.mockResolvedValue({ id: 'servidor-1', status: 'FINALIZADA' } as any);
+
+    const resultado = await processarFilaEnvio('usuario-1');
+
+    expect(mockIniciarVisita).toHaveBeenCalledWith(expect.objectContaining({ ordem_servico_uuid: 'os-6580', ordem_servico_escolhida: true, idempotency_key: 'visita-1' }));
+    expect(marcarVisitaAvulsa).toHaveBeenCalledWith('visita-1', 'A OS desta visita já estava concluída; ela foi registrada como visita avulsa.');
+    // A conversão é gravada antes do check-in: se o app morrer no meio, o reenvio (mesma chave) refaz.
+    expect(marcarVisitaAvulsa.mock.invocationCallOrder[0]).toBeLessThan(mockMarcarCheckinEnviado.mock.invocationCallOrder[0]);
+    expect(mockMarcarCheckinEnviado).toHaveBeenCalledWith('visita-1', 'servidor-1', null);
+    expect(resultado.visitasRejeitadas).toBe(0);
+    expect(mockMarcarVisitaRejeitada).not.toHaveBeenCalled();
+    expect(mockDescartarRegistrosDaVisita).not.toHaveBeenCalled();
+    expect(mockMarcarRegistroCriado).toHaveBeenCalledWith('registro-1', 'registro-servidor-1', false);
+    expect(mockFinalizarVisita).toHaveBeenCalledWith('servidor-1', -3.2, -60.1, null, null, false);
+    expect(resultado.checkoutsConfirmados).toBe(1);
+    // A OS 6580 não foi concluída por esta visita: nada a marcar no aparelho.
+    expect(marcarOsConcluidaLocal).not.toHaveBeenCalled();
+  });
+
+  it('o aviso segue a situação da OS (cancelada) e, sem situação conhecida, a mensagem do servidor', async () => {
+    mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([visitaLocal({ ordemServicoId: 'os-6580' })]);
+    mockLerVisitaLocal.mockResolvedValue(null);
+    mockIniciarVisita.mockResolvedValue({ id: 'servidor-1', ordem_servico: null, visita_avulsa: avulsa('CANCELADA') } as any);
+    await processarFilaEnvio('usuario-1');
+    expect(marcarVisitaAvulsa).toHaveBeenLastCalledWith('visita-1', 'A OS desta visita foi cancelada; ela foi registrada como visita avulsa.');
+
+    mockIniciarVisita.mockResolvedValue({ id: 'servidor-1', ordem_servico: null, visita_avulsa: avulsa('EM_ANDAMENTO') } as any);
+    await processarFilaEnvio('usuario-1');
+    expect(marcarVisitaAvulsa).toHaveBeenLastCalledWith('visita-1', avulsa('EM_ANDAMENTO').mensagem);
+  });
+
+  it('visita avulsa de quem só visita pela agenda: leva a OS encerrada no check-in, com a escolha do card', async () => {
+    mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([visitaLocal({ ordemServicoId: null, osEncerradaId: 'os-6580', ordemServicoEscolhida: true })]);
+    mockLerVisitaLocal.mockResolvedValue(null);
+    mockIniciarVisita.mockResolvedValue({ id: 'servidor-1', ordem_servico: null, visita_avulsa: avulsa('CONCLUIDA') } as any);
+
+    await processarFilaEnvio('usuario-1');
+
+    expect(mockIniciarVisita).toHaveBeenCalledWith(expect.objectContaining({ ordem_servico_uuid: 'os-6580', ordem_servico_escolhida: true }));
+    expect(marcarVisitaAvulsa).toHaveBeenCalledWith('visita-1', expect.stringContaining('visita avulsa'));
+    expect(vincularOsReaberta).not.toHaveBeenCalled();
+  });
+
+  it('o gestor reabriu a OS antes do envio: o servidor liga a visita a ela e o aparelho também', async () => {
+    mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([visitaLocal({ ordemServicoId: null, osEncerradaId: 'os-6580', ordemServicoEscolhida: true })]);
+    mockLerVisitaLocal.mockResolvedValue(null);
+    mockIniciarVisita.mockResolvedValue({ id: 'servidor-1', ordem_servico: { id: 'os-6580' } } as any);
+
+    await processarFilaEnvio('usuario-1');
+
+    expect(vincularOsReaberta).toHaveBeenCalledWith('visita-1', 'os-6580');
+    expect(marcarVisitaAvulsa).not.toHaveBeenCalled();
+    expect(mockMarcarCheckinEnviado).toHaveBeenCalledWith('visita-1', 'servidor-1', 'os-6580');
+  });
+
+  it('com RECUSAR o servidor devolve 422 e a visita fica REJEITADA, como antes', async () => {
+    mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([visitaLocal({ ordemServicoId: 'os-6580' })]);
+    mockIniciarVisita.mockRejectedValue({ isAxiosError: true, response: { status: 422, data: { message: 'Esta ordem de serviço não está mais pendente.' } } });
+
+    const resultado = await processarFilaEnvio('usuario-1');
+
+    expect(resultado.visitasRejeitadas).toBe(1);
+    expect(mockMarcarVisitaRejeitada).toHaveBeenCalledWith('visita-1', expect.any(String));
+    expect(marcarVisitaAvulsa).not.toHaveBeenCalled();
   });
 });

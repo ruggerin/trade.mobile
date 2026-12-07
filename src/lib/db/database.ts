@@ -415,6 +415,20 @@ async function abrirEMigrar(): Promise<SQLite.SQLiteDatabase> {
     // Coluna já existe — nada a fazer.
   }
 
+  // Visita avulsa por OS que já não estava pendente (docs/128 P2). `os_encerrada_id`: a OS encerrada
+  // que o promotor tocou (vai no check-in para a API gravar a visita avulsa) ou a que o servidor
+  // tirou da visita. `aviso_avulsa`: a mensagem do servidor, mostrada na tela da visita.
+  try {
+    await db.execAsync('ALTER TABLE fila_visitas ADD COLUMN os_encerrada_id TEXT');
+  } catch {
+    // Coluna já existe — nada a fazer.
+  }
+  try {
+    await db.execAsync('ALTER TABLE fila_visitas ADD COLUMN aviso_avulsa TEXT');
+  } catch {
+    // Coluna já existe — nada a fazer.
+  }
+
   // Registro gerado ao responder um acompanhamento (docs/83).
   try {
     await db.execAsync('ALTER TABLE fila_registros ADD COLUMN acompanhamento_uuid TEXT');

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { OrdemServico, StatusOrdemServico } from '../types/api';
+import type { ModoCheckinOsNaoPendente } from './api/parametros';
 import { buscarStatusOrdemServicoNaRede } from './api/ordensServico';
 import {
   esquecerOsConcluidasLocal,
@@ -21,7 +22,11 @@ import { useAoAtualizarFilaEnvio } from './useFilaEnvioAtualizada';
 export type MotivoOsJaRealizada = 'CONCLUIDA' | 'CANCELADA' | 'CONCLUIDA_NO_APARELHO';
 
 export class OsJaRealizadaError extends Error {
-  constructor(public readonly motivo: MotivoOsJaRealizada) {
+  /** `modo`: CHECKIN_OS_NAO_PENDENTE da empresa (docs/128 P2), decide o que o aviso oferece. */
+  constructor(
+    public readonly motivo: MotivoOsJaRealizada,
+    public readonly modo: ModoCheckinOsNaoPendente = 'VISITA_AVULSA',
+  ) {
     super(motivo === 'CANCELADA' ? 'Esta visita foi cancelada.' : 'Esta visita já foi realizada.');
     this.name = 'OsJaRealizadaError';
   }

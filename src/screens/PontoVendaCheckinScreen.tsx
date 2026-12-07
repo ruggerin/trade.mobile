@@ -15,13 +15,14 @@ import { useAuth } from '../lib/auth/AuthContext';
 import { buscarSaidaDetectada, liberarVisita, type LiberacaoVisita } from '../lib/api/visitas';
 import { exigeAgenda, exigeSequencia } from '../lib/rotaObrigatoria';
 import { escolherOrdemDaLoja, listarOrdensServicoPendentes } from '../lib/api/ordensServico';
-import { buscarCheckinSemCoordenada, buscarConfigCheckout, buscarRaioCheckinMetros } from '../lib/api/parametros';
+import { buscarCheckinOsNaoPendente, buscarCheckinSemCoordenada, buscarConfigCheckout, buscarRaioCheckinMetros } from '../lib/api/parametros';
 import { buscarAgendaSemanal } from '../lib/api/pontosVenda';
 import { calcularDistanciaMetros, temLocalizacao } from '../lib/location/distancia';
 import { LocalizacaoDemorouError, obterLocalizacaoAtual, useLocalizacaoAtual } from '../lib/location/useLocalizacaoAtual';
 import type { PontosVendaStackParamList } from '../navigation/PontosVendaStack';
 import type { OrdemServico } from '../types/api';
 import { conferirOsAntesDoCheckin, OsJaRealizadaError } from '../lib/osConcluida';
+import { saidaParaOsEncerrada } from '../lib/visitaAvulsa';
 import { listarOsConcluidasLocal } from '../lib/db/osConcluidasLocal';
 import { buscarVisitaEmAndamento, finalizarVisitaLocal, iniciarVisitaLocal, RascunhosPendentesError, VisitaEmAndamentoError } from '../lib/visitaLocal';
 import { amber, cores, espaco, indigo, neutro, raio as raioUI, sombraCard, tipografia, verde } from '../theme';
@@ -236,15 +237,19 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
     : !semLocalizacaoBloqueada;
 
   const checkinMutation = useMutation({
-    mutationFn: async ({ avulsa = false }: { avulsa?: boolean } = {}) => {
+    mutationFn: async ({ avulsa = false, levarOs = false }: { avulsa?: boolean; levarOs?: boolean } = {}) => {
       // Visita avulsa (docs/128 P1): a OS desta loja já foi realizada e o promotor escolheu visitar
-      // mesmo assim — sem OS nenhuma, como uma visita espontânea.
+      // mesmo assim — sem OS nenhuma, como uma visita espontânea. Quem só visita pela agenda leva a
+      // OS encerrada no check-in, só para a API gravar a visita avulsa (docs/128 P2,
+      // saidaParaOsEncerrada); no aparelho a visita já nasce sem OS.
       if (avulsa) {
         const coords = await obterLocalizacaoAtual();
         return iniciarVisitaLocal({
           usuarioId: usuario!.id,
           pontoVenda,
           ordemServicoId: null,
+          osEncerradaId: levarOs ? ordemServicoDaRota?.id : null,
+          ordemServicoEscolhida: levarOs,
           liberacaoId: liberacao?.id,
           latitude: coords.latitude,
           longitude: coords.longitude,
@@ -254,7 +259,7 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
       // internet pergunta ao servidor; sem, vale o que o aparelho sabe (checkout feito aqui).
       if (ordemServicoEscolhida && ordemServicoDaRota) {
         const motivo = await conferirOsAntesDoCheckin(usuario!.id, ordemServicoDaRota.id, ordemServicoDaRota.status);
-        if (motivo) throw new OsJaRealizadaError(motivo);
+        if (motivo) throw new OsJaRealizadaError(motivo, await buscarCheckinOsNaoPendente().catch(() => 'RECUSAR' as const));
       }
       const coords = await obterLocalizacaoAtual();
       // Rebusca fresca no momento do check-in (rede primeiro, cache como fallback — mesma função
@@ -331,11 +336,12 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
     },
   });
 
-  // OS do card já acabou (docs/128 P1): não inicia a visita ligada a ela. Quem pode visitar fora da
-  // agenda ganha a saída "Fazer visita avulsa"; perfil que só visita pela agenda fica só com o aviso.
+  // OS do card já acabou (docs/128 P1): não inicia a visita ligada a ela. Com CHECKIN_OS_NAO_PENDENTE
+  // = VISITA_AVULSA (padrão, docs/128 P2), todo perfil ganha a saída "Fazer visita avulsa"; com
+  // RECUSAR, só quem pode visitar fora da agenda, e o perfil que só visita pela agenda fica só com o aviso.
   function avisarOsJaRealizada(err: OsJaRealizadaError) {
     void queryClient.invalidateQueries({ queryKey: ['ordens-servico-agenda'] });
-    const podeAvulsa = !exigeAgenda(usuario) || !!liberacao;
+    const { podeAvulsa, levarOs } = saidaParaOsEncerrada(err.modo, { exigeAgenda: exigeAgenda(usuario), liberado: !!liberacao });
     const detalhe =
       err.motivo === 'CANCELADA'
         ? 'Este compromisso foi cancelado. A visita não pode ser feita por ele.'
@@ -351,7 +357,7 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
               onPress: () => {
                 if (iniciandoRef.current) return;
                 iniciandoRef.current = true;
-                checkinMutation.mutate({ avulsa: true });
+                checkinMutation.mutate({ avulsa: true, levarOs });
               },
             },
           ]

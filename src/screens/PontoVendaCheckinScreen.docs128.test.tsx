@@ -4,6 +4,8 @@
 // concluída no aparelho não é escolhida entre as pendentes do cache.
 
 const mockUsuario: { current: Record<string, unknown> } = { current: {} };
+// CHECKIN_OS_NAO_PENDENTE da empresa (docs/128 P2). Os testes do P1 rodam com RECUSAR, que é o P1 de antes.
+const mockModo: { current: 'VISITA_AVULSA' | 'RECUSAR' | 'FALHA' } = { current: 'RECUSAR' };
 const mockConcluidas = new Map<string, { ordemServicoId: string; pontoVendaId: string | null; concluidaEm: string }[]>();
 
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
@@ -25,6 +27,10 @@ jest.mock('../lib/api/parametros', () => ({
   buscarCheckinSemCoordenada: jest.fn(async () => 'LIBERAR'),
   buscarConfigCheckout: jest.fn(async () => ({ sugerirSaida: false })),
   buscarRaioCheckinMetros: jest.fn(async () => 200),
+  buscarCheckinOsNaoPendente: jest.fn(async () => {
+    if (mockModo.current === 'FALHA') throw new Error('sem cache');
+    return mockModo.current;
+  }),
 }));
 jest.mock('../lib/api/pontosVenda', () => ({ buscarAgendaSemanal: jest.fn(async () => []) }));
 jest.mock('../lib/location/useLocalizacaoAtual', () => ({
@@ -73,6 +79,7 @@ let queryClient: QueryClient;
 beforeEach(() => {
   jest.clearAllMocks();
   mockConcluidas.clear();
+  mockModo.current = 'RECUSAR';
   mockConcluidas.set('mikaely', [{ ordemServicoId: 'os-6580', pontoVendaId: COROADO.id, concluidaEm: new Date().toISOString() }]);
   mockUsuario.current = { id: 'mikaely', user_type: 'PROMOTOR', perfil: { id: 'p', nome: 'Promotor', permissoes: [] } };
   pendentes.mockResolvedValue([OS_6580]);
@@ -115,7 +122,7 @@ async function tocar(texto: string) {
   await act(async () => {});
 }
 
-describe('card da Agenda (OS escolhida), sem internet, OS concluída neste aparelho', () => {
+describe('card da Agenda (OS escolhida), sem internet, OS concluída neste aparelho (RECUSAR = P1)', () => {
   it('não grava a visita e avisa, oferecendo "Fazer visita avulsa" a quem não é obrigado a seguir a agenda', async () => {
     const navigation = await abrir({ ordemServico: OS_6580, ordemServicoEscolhida: true });
     await tocar('Iniciar visita');
@@ -174,5 +181,93 @@ describe('aba Lojas (sem OS escolhida), pendências do cache ainda com a OS conc
     await tocar('Iniciar visita');
 
     expect(iniciar.mock.calls[0][0].ordemServicoId).toBe('os-7352');
+  });
+});
+
+// docs/128 P2 — CHECKIN_OS_NAO_PENDENTE = VISITA_AVULSA (o padrão): todo perfil ganha a visita avulsa.
+describe('P2: VISITA_AVULSA, OS do card já concluída', () => {
+  const EXIGE_AGENDA = { id: 'p', nome: 'Promotor', permissoes: ['visitas.exigir_agenda'] };
+
+  beforeEach(() => {
+    mockModo.current = 'VISITA_AVULSA';
+  });
+
+  async function escolherAvulsa() {
+    const [titulo, , botoes] = alerta.mock.calls[0] as [string, string, AlertButton[]];
+    expect(titulo).toBe('Esta visita já foi realizada.');
+    expect(botoes.map((b) => b.text)).toEqual(['Agora não', 'Fazer visita avulsa']);
+    await act(async () => {
+      botoes[1].onPress?.();
+    });
+    await act(async () => {});
+  }
+
+  it('sem internet, perfil obrigado a seguir a agenda: oferece a visita avulsa e leva a OS para a API converter', async () => {
+    mockUsuario.current = { ...mockUsuario.current, perfil: EXIGE_AGENDA };
+    const navigation = await abrir({ ordemServico: OS_6580, ordemServicoEscolhida: true });
+    await tocar('Iniciar visita');
+
+    expect(iniciar).not.toHaveBeenCalled();
+    await escolherAvulsa();
+    // No aparelho a visita nasce sem OS; a OS encerrada vai no check-in, com a escolha do card, para
+    // a API não recusar com SO_PELA_AGENDA.
+    expect(iniciar).toHaveBeenCalledTimes(1);
+    expect(iniciar).toHaveBeenCalledWith(
+      expect.objectContaining({ ordemServicoId: null, osEncerradaId: 'os-6580', ordemServicoEscolhida: true, pontoVenda: COROADO }),
+    );
+    expect(navigation.replace).toHaveBeenCalledWith('VisitaAndamento', { visitaLocalId: 'visita-local-nova' });
+  });
+
+  it('com internet, OS CANCELADA no servidor e perfil obrigado a seguir a agenda: mesma saída', async () => {
+    mockUsuario.current = { ...mockUsuario.current, perfil: EXIGE_AGENDA };
+    mockConcluidas.clear();
+    const { semRedeUtil } = jest.requireMock('../lib/network') as { semRedeUtil: jest.Mock };
+    semRedeUtil.mockResolvedValueOnce(false);
+    (buscarStatusOrdemServicoNaRede as jest.Mock).mockResolvedValueOnce('CANCELADA');
+    await abrir({ ordemServico: OS_7352, ordemServicoEscolhida: true });
+    await tocar('Iniciar visita');
+
+    expect(buscarStatusOrdemServicoNaRede).toHaveBeenCalledWith('os-7352');
+    const [titulo] = alerta.mock.calls[0] as [string];
+    expect(titulo).toBe('Esta visita foi cancelada.');
+    const [, , botoes] = alerta.mock.calls[0] as [string, string, AlertButton[]];
+    expect(botoes.map((b) => b.text)).toEqual(['Agora não', 'Fazer visita avulsa']);
+    await act(async () => {
+      botoes[1].onPress?.();
+    });
+    await act(async () => {});
+    expect(iniciar).toHaveBeenCalledWith(expect.objectContaining({ ordemServicoId: null, osEncerradaId: 'os-7352', ordemServicoEscolhida: true }));
+  });
+
+  it('perfil sem agenda obrigatória: visita avulsa sem OS nenhuma, como no P1', async () => {
+    await abrir({ ordemServico: OS_6580, ordemServicoEscolhida: true });
+    await tocar('Iniciar visita');
+    await escolherAvulsa();
+
+    expect(iniciar).toHaveBeenCalledWith(expect.objectContaining({ ordemServicoId: null, osEncerradaId: null, ordemServicoEscolhida: false }));
+  });
+
+  // Revisão de 07/12: sem saber se o servidor tem o P2, não leva a OS encerrada no check-in (um
+  // servidor antigo recusaria e os registros se perderiam): vale o P1 (RECUSAR).
+  it('parâmetro que não pôde ser lido (sem rede e sem cache): vale o P1, só o aviso para quem só visita pela agenda', async () => {
+    mockUsuario.current = { ...mockUsuario.current, perfil: EXIGE_AGENDA };
+    mockModo.current = 'FALHA';
+    await abrir({ ordemServico: OS_6580, ordemServicoEscolhida: true });
+    await tocar('Iniciar visita');
+
+    expect(iniciar).not.toHaveBeenCalled();
+    const [, , botoes] = alerta.mock.calls[0] as [string, string, AlertButton[]];
+    expect(botoes.map((b) => b.text)).toEqual(['OK']);
+  });
+
+  it('RECUSAR, perfil obrigado a seguir a agenda: só o aviso, como no P1', async () => {
+    mockUsuario.current = { ...mockUsuario.current, perfil: EXIGE_AGENDA };
+    mockModo.current = 'RECUSAR';
+    await abrir({ ordemServico: OS_6580, ordemServicoEscolhida: true });
+    await tocar('Iniciar visita');
+
+    expect(iniciar).not.toHaveBeenCalled();
+    const [, , botoes] = alerta.mock.calls[0] as [string, string, AlertButton[]];
+    expect(botoes.map((b) => b.text)).toEqual(['OK']);
   });
 });

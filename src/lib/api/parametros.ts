@@ -48,6 +48,25 @@ export async function buscarCheckinSemCoordenada(): Promise<ModoCheckinSemCoorde
   return valor === 'LIBERAR' || valor === 'CAPTURAR' ? valor : 'BLOQUEAR';
 }
 
+// Check-in em OS que já não está pendente (docs/128 P2) — mesmo padrão de
+// App\Support\CheckinOsNaoPendente: inativo ou valor desconhecido = VISITA_AVULSA, decisão do PO em
+// 07/12 (o importante é não perder o registro). RECUSAR = o 422 de antes.
+//
+// Diferente da API, a chave AUSENTE vale RECUSAR: o /parametros só devolve as linhas que existem, e
+// sem a linha o app não distingue um servidor antigo (sem o P2, que recusa a OS encerrada com 422)
+// de uma empresa sem o parâmetro. A migration do P2 (2026_12_07_000003) grava a linha em toda
+// empresa, e empresa nova ganha pelo ParametrosPadrao::completar; então a chave presente = servidor
+// que converte em visita avulsa. Assim um OTA que chegue antes da API não oferece "Fazer visita
+// avulsa" com a OS a quem só visita pela agenda (o check-in seria recusado e os registros, perdidos).
+export type ModoCheckinOsNaoPendente = 'VISITA_AVULSA' | 'RECUSAR';
+
+export async function buscarCheckinOsNaoPendente(): Promise<ModoCheckinOsNaoPendente> {
+  const parametros = await buscarParametros();
+  const parametro = parametros.find((p) => p.chave === 'CHECKIN_OS_NAO_PENDENTE');
+  if (!parametro) return 'RECUSAR';
+  return parametro.ativo && parametro.valor?.trim().toUpperCase() === 'RECUSAR' ? 'RECUSAR' : 'VISITA_AVULSA';
+}
+
 // Ordem do roteiro do dia (App\Support\RoteiroOrdem): ausente, inativo ou outro valor = por horário.
 export async function buscarRoteiroPorSequencia(): Promise<boolean> {
   const parametros = await buscarParametros();

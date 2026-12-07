@@ -41,6 +41,15 @@ export interface VisitaLocal {
    * (check-in não confirmado ou confirmado por versão antiga do app); null = visita sem OS lá.
    */
   ordemServicoServidorId?: string | null;
+  /**
+   * Visita avulsa por OS que já não estava pendente (docs/128 P2). Com `ordemServicoId` nulo: a OS
+   * encerrada que o promotor tocou na Agenda, que vai no check-in só para a API gravar a visita
+   * avulsa (perfil obrigado a seguir a agenda); depois da conversão no servidor, a OS que saiu da
+   * visita. Para o aparelho, a visita não tem OS: sem formulários dela, sem selo no card dela.
+   */
+  osEncerradaId?: string | null;
+  /** Mensagem do servidor quando ele gravou a visita como avulsa (docs/128 P2). */
+  avisoAvulsa?: string | null;
   latitudeInicio: number;
   longitudeInicio: number;
   inicioEm: string;
@@ -68,6 +77,8 @@ interface LinhaFilaVisita {
   ordem_servico_escolhida: number | null;
   liberacao_id: string | null;
   ordem_servico_servidor_id?: string | null;
+  os_encerrada_id?: string | null;
+  aviso_avulsa?: string | null;
   latitude_inicio: number;
   longitude_inicio: number;
   inicio_em: string;
@@ -93,6 +104,8 @@ function paraVisitaLocal(linha: LinhaFilaVisita): VisitaLocal {
     ordemServicoEscolhida: Boolean(linha.ordem_servico_escolhida),
     liberacaoId: linha.liberacao_id ?? null,
     ordemServicoServidorId: linha.ordem_servico_servidor_id == null ? undefined : linha.ordem_servico_servidor_id || null,
+    osEncerradaId: linha.os_encerrada_id ?? null,
+    avisoAvulsa: linha.aviso_avulsa ?? null,
     latitudeInicio: linha.latitude_inicio,
     longitudeInicio: linha.longitude_inicio,
     inicioEm: linha.inicio_em,
@@ -113,6 +126,8 @@ export interface NovaVisitaLocal {
   pontoVenda: PontoVenda;
   ordemServicoId?: string | null;
   ordemServicoEscolhida?: boolean;
+  // OS encerrada que vai no check-in para a API gravar a visita avulsa (docs/128 P2).
+  osEncerradaId?: string | null;
   liberacaoId?: string | null;
   latitude: number;
   longitude: number;
@@ -123,21 +138,24 @@ export async function criarVisitaLocal(dados: NovaVisitaLocal): Promise<VisitaLo
   const db = await getDatabase();
   const agora = new Date().toISOString();
   const id = gerarUuidLocal();
+  const osEncerradaId = dados.ordemServicoId ? null : (dados.osEncerradaId ?? null);
+  const escolhida = Boolean((dados.ordemServicoId || osEncerradaId) && dados.ordemServicoEscolhida);
 
   await escrever(
     `INSERT INTO fila_visitas (
       id, usuario_id, servidor_id, status, ponto_venda_id, ponto_venda_json, ordem_servico_id,
-      ordem_servico_escolhida, liberacao_id, latitude_inicio, longitude_inicio, inicio_em, latitude_fim,
+      ordem_servico_escolhida, liberacao_id, os_encerrada_id, latitude_inicio, longitude_inicio, inicio_em, latitude_fim,
       longitude_fim, fim_em, erro, criado_em, atualizado_em
-    ) VALUES (?, ?, NULL, 'RASCUNHO', ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?)`,
+    ) VALUES (?, ?, NULL, 'RASCUNHO', ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?)`,
     [
       id,
       dados.usuarioId,
       dados.pontoVenda.id,
       JSON.stringify(dados.pontoVenda),
       dados.ordemServicoId ?? null,
-      dados.ordemServicoId && dados.ordemServicoEscolhida ? 1 : 0,
+      escolhida ? 1 : 0,
       dados.liberacaoId ?? null,
+      osEncerradaId,
       dados.latitude,
       dados.longitude,
       agora,
@@ -153,8 +171,10 @@ export async function criarVisitaLocal(dados: NovaVisitaLocal): Promise<VisitaLo
     status: 'RASCUNHO',
     pontoVenda: dados.pontoVenda,
     ordemServicoId: dados.ordemServicoId ?? null,
-    ordemServicoEscolhida: Boolean(dados.ordemServicoId && dados.ordemServicoEscolhida),
+    ordemServicoEscolhida: escolhida,
     liberacaoId: dados.liberacaoId ?? null,
+    osEncerradaId,
+    avisoAvulsa: null,
     latitudeInicio: dados.latitude,
     longitudeInicio: dados.longitude,
     inicioEm: agora,
@@ -225,6 +245,33 @@ export async function marcarCheckinEnviado(id: string, servidorId: string, ordem
      WHERE id = ?`,
     // undefined = a resposta não disse (fica NULL, como antes); null = o servidor não ligou OS.
     [servidorId, ordemServicoServidorId === undefined ? null : (ordemServicoServidorId ?? ''), new Date().toISOString(), id],
+  );
+}
+
+/**
+ * O servidor gravou a visita como avulsa porque a OS já não estava pendente (docs/128 P2): no
+ * aparelho ela deixa de ser da OS (sem formulários dela, sem selo no card dela, o checkout não marca
+ * a OS como concluída aqui) e guarda o aviso para a tela. Registros e checkout seguem normalmente.
+ */
+export async function marcarVisitaAvulsa(id: string, aviso: string): Promise<void> {
+  await escrever(
+    `UPDATE fila_visitas
+     SET os_encerrada_id = COALESCE(ordem_servico_id, os_encerrada_id), ordem_servico_id = NULL,
+         aviso_avulsa = ?, atualizado_em = ?
+     WHERE id = ?`,
+    [aviso, new Date().toISOString(), id],
+  );
+}
+
+/**
+ * A visita avulsa mandou a OS encerrada e o servidor a ligou (o gestor reabriu a OS antes do envio,
+ * docs/128 P2): a visita volta a ser da OS no aparelho, com os formulários dela.
+ */
+export async function vincularOsReaberta(id: string, ordemServicoId: string): Promise<void> {
+  await escrever(
+    `UPDATE fila_visitas SET ordem_servico_id = ?, os_encerrada_id = NULL, atualizado_em = ?
+     WHERE id = ? AND ordem_servico_id IS NULL AND os_encerrada_id = ?`,
+    [ordemServicoId, new Date().toISOString(), id, ordemServicoId],
   );
 }
 

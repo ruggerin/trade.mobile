@@ -1247,6 +1247,14 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
           </Text>
         )}
 
+        {/* OS que já não estava pendente (docs/128 P2): o servidor gravou a visita como avulsa. Só
+            informa — a visita segue normal, com registros e checkout. */}
+        {visita.avisoAvulsa && visita.status !== 'REJEITADA' ? (
+          <View style={styles.statusBox} testID="aviso-visita-avulsa">
+            <Text style={styles.statusBoxTexto}>{visita.avisoAvulsa}</Text>
+          </View>
+        ) : null}
+
         {visita.status === 'REJEITADA' ? (
           <View style={[styles.statusBox, styles.statusBoxErro]}>
             <Text style={styles.statusBoxTexto}>

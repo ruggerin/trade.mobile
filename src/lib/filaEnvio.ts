@@ -1,6 +1,7 @@
 import { chaveDaFoto } from './fotosNomeadas';
 import axios from 'axios';
 import { type CheckinPayload, criarRegistro, enviarImagemRegistro, finalizarVisita, iniciarVisita, responderAcompanhamento } from './api/visitas';
+import { mensagemVisitaAvulsa } from './visitaAvulsa';
 import { listarRespostasDaVisita, marcarRespostaComErro, marcarRespostaEnviada } from './db/filaAcompanhamentos';
 import { ehErroDeRede, ehErroTransitorio } from './db/database';
 import {
@@ -18,9 +19,11 @@ import {
   lerVisitaLocal,
   listarVisitasLocaisPendentesOuRejeitadas,
   marcarCheckinEnviado,
+  marcarVisitaAvulsa,
   marcarVisitaRejeitada,
   reabrirVisitaLocal,
   type VisitaLocal,
+  vincularOsReaberta,
 } from './db/filaVisitas';
 import { contarNaoVendasLocaisPendentes } from './db/filaNaoVendas';
 import { marcarOsConcluidaLocal } from './db/osConcluidasLocal';
@@ -347,7 +350,9 @@ export function montarCheckinPayload(visita: VisitaLocal): CheckinPayload {
     ponto_venda_uuid: visita.pontoVenda.id,
     latitude: visita.latitudeInicio,
     longitude: visita.longitudeInicio,
-    ordem_servico_uuid: visita.ordemServicoId ?? undefined,
+    // Visita avulsa sem OS no aparelho pode levar a OS encerrada (docs/128 P2): a API grava a
+    // visita sem ela, e a escolha do card é o que libera quem só visita pela agenda.
+    ordem_servico_uuid: visita.ordemServicoId ?? visita.osEncerradaId ?? undefined,
     ordem_servico_escolhida: visita.ordemServicoEscolhida || undefined,
     liberacao_uuid: visita.liberacaoId ?? undefined,
     idempotency_key: visita.id,
@@ -371,21 +376,20 @@ export function osConcluidaPeloCheckout(visita: VisitaLocal, noServidor: Pick<Vi
 
 async function enviarCheckin(visita: VisitaLocal, resultado: ResultadoFilaEnvio): Promise<boolean> {
   try {
-    const servidor = await iniciarVisita({
-      ponto_venda_uuid: visita.pontoVenda.id,
-      latitude: visita.latitudeInicio,
-      longitude: visita.longitudeInicio,
-      ordem_servico_uuid: visita.ordemServicoId ?? undefined,
-      ordem_servico_escolhida: visita.ordemServicoEscolhida || undefined,
-      liberacao_uuid: visita.liberacaoId ?? undefined,
-      // Mesmo uuid local em toda tentativa desta visita — é o que torna seguro reter e tentar
-      // de novo abaixo mesmo quando a falha foi transitória (o servidor pode até ter processado
-      // a chamada anterior sem a resposta chegar até aqui).
-      idempotency_key: visita.id,
-      // Hora em que o promotor fez o check-in no campo (docs/51 Fase 2) — o servidor grava esta,
-      // não a hora em que o envio chegou.
-      inicio_em: visita.inicioEm,
-    });
+    // `idempotency_key` = o mesmo uuid local em toda tentativa desta visita — é o que torna seguro
+    // reter e tentar de novo abaixo mesmo quando a falha foi transitória (o servidor pode até ter
+    // processado a chamada anterior sem a resposta chegar até aqui). `inicio_em` = a hora em que o
+    // promotor fez o check-in no campo (docs/51 Fase 2), não a hora em que o envio chegou.
+    const servidor = await iniciarVisita(montarCheckinPayload(visita));
+    // OS que já não estava pendente (docs/128 P2): o servidor gravou a visita avulsa em vez de
+    // recusar. No aparelho ela deixa de ser da OS antes de marcar o check-in, e registros e checkout
+    // seguem — nada de REJEITADA nem registro DESCARTADO.
+    if (servidor.visita_avulsa) {
+      await marcarVisitaAvulsa(visita.id, mensagemVisitaAvulsa(servidor.visita_avulsa));
+      console.log(`[fila] check-in gravado como visita avulsa (visita ${visita.id}, OS ${servidor.visita_avulsa.ordem_servico?.id ?? '?'})`);
+    } else if (!visita.ordemServicoId && visita.osEncerradaId && servidor.ordem_servico?.id === visita.osEncerradaId) {
+      await vincularOsReaberta(visita.id, visita.osEncerradaId);
+    }
     // Guarda a OS que o servidor ligou (docs/128 P1): é ela que o checkout conclui, e a resposta do
     // checkout normal não traz a OS de volta.
     await marcarCheckinEnviado(visita.id, servidor.id, servidor.ordem_servico === undefined ? undefined : (servidor.ordem_servico?.id ?? null));

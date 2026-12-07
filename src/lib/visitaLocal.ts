@@ -49,6 +49,9 @@ export interface IniciarVisitaLocalParams {
   ordemServicoId?: string | null;
   // Escolhida pelo promotor no card da Agenda (a API vincula exatamente ela). Ver docs/07.
   ordemServicoEscolhida?: boolean;
+  // Visita avulsa de quem só visita pela agenda (docs/128 P2): a OS encerrada vai no check-in só
+  // para a API gravar a visita sem ela. No aparelho a visita já nasce sem OS.
+  osEncerradaId?: string | null;
   // Liberação do gestor pra visita fora da agenda (docs/74).
   liberacaoId?: string | null;
   latitude: number;
@@ -90,6 +93,7 @@ export async function iniciarVisitaLocal(params: IniciarVisitaLocalParams): Prom
     pontoVenda: params.pontoVenda,
     ordemServicoId: params.ordemServicoId,
     ordemServicoEscolhida: params.ordemServicoEscolhida,
+    osEncerradaId: params.osEncerradaId,
     liberacaoId: params.liberacaoId,
     latitude: params.latitude,
     longitude: params.longitude,

@@ -34,9 +34,22 @@ export interface CheckinPayload {
   motivo?: string;
 }
 
-export async function iniciarVisita(payload: CheckinPayload): Promise<Visita> {
-  const { data } = await apiClient.post<{ visita: Visita }>('/visitas', payload);
-  return data.visita;
+/**
+ * A visita foi gravada sem a OS porque ela já não estava pendente (docs/128 P2,
+ * CHECKIN_OS_NAO_PENDENTE = VISITA_AVULSA). Vem também no reenvio com a mesma `idempotency_key`.
+ */
+export interface AvisoVisitaAvulsa {
+  motivo: 'OS_NAO_PENDENTE';
+  mensagem: string;
+  ordem_servico: { id: string; status: string } | null;
+}
+
+/** A visita do check-in; `visita_avulsa` só quando o servidor a gravou avulsa (docs/128 P2). */
+export type VisitaDoCheckin = Visita & { visita_avulsa?: AvisoVisitaAvulsa };
+
+export async function iniciarVisita(payload: CheckinPayload): Promise<VisitaDoCheckin> {
+  const { data } = await apiClient.post<{ visita: Visita; visita_avulsa?: AvisoVisitaAvulsa }>('/visitas', payload);
+  return data.visita_avulsa ? { ...data.visita, visita_avulsa: data.visita_avulsa } : data.visita;
 }
 
 export interface LiberacaoVisita {
