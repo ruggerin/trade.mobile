@@ -8,6 +8,7 @@ import { ClienteScreen, type ClienteParams } from '../screens/ClienteScreen';
 import { NaoVendaScreen, type NaoVendaParams } from '../screens/NaoVendaScreen';
 import { PedidoDetalheScreen } from '../screens/PedidoDetalheScreen';
 import { PedidoVendaScreen } from '../screens/PedidoVendaScreen';
+import { SugestaoPedidoScreen, type SugestaoPedidoParams } from '../screens/sugestaoPedido/SugestaoPedidoScreen';
 import { PontoVendaCheckinScreen } from '../screens/PontoVendaCheckinScreen';
 import { PontuacaoVisitaScreen } from '../screens/PontuacaoVisitaScreen';
 import { ProdutosConsultaScreen } from '../screens/ProdutosConsultaScreen';
@@ -32,6 +33,7 @@ export type VendasStackParamList = Omit<PontosVendaStackParamList, 'PontosVendaL
   Metas: undefined;
   Cliente: ClienteParams;
   NaoVenda: NaoVendaParams;
+  SugestaoPedido: SugestaoPedidoParams;
 };
 
 const Stack = createNativeStackNavigator<VendasStackParamList>();
@@ -47,6 +49,7 @@ export function VendasStack() {
       <Stack.Screen name="Cliente" component={ClienteScreen} options={{ title: 'Cliente' }} />
       <Stack.Screen name="NaoVenda" component={NaoVendaScreen} options={{ title: 'Não vendeu' }} />
       <Stack.Screen name="PedidoVenda" component={PedidoVendaScreen} options={{ title: 'Pedido' }} />
+      <Stack.Screen name="SugestaoPedido" component={SugestaoPedidoScreen} options={{ title: 'Sugestão de pedido' }} />
       <Stack.Screen name="PontoVendaCheckin" component={PontoVendaCheckinScreen} options={{ title: 'Check-in' }} />
       <Stack.Screen name="ReagendarCompromisso" component={ReagendarCompromissoScreen} options={{ title: 'Reagendar' }} />
       <Stack.Screen name="VisitaAndamento" component={VisitaAndamentoScreen} options={{ headerShown: false }} />

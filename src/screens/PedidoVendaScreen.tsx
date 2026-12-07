@@ -16,6 +16,9 @@ import {
 } from '../lib/api/pedidosVenda';
 import { buscarPedidoIntegracaoErp, buscarPedidoPorFoto, buscarPedidoSemVisitaPermitido, buscarPedidoVendaOffline } from '../lib/api/parametros';
 import { listarPontosVenda } from '../lib/api/pontosVenda';
+import { produtosDaLeitura } from '../lib/api/leiturasPedido';
+import { buscarSugestaoPedidoLigada } from '../lib/api/sugestaoPedido';
+import type { IncluirNoPedido } from '../lib/sugestaoPedido';
 import { buscarCondicoesPagamento } from '../lib/api/condicoesPagamento';
 import { useAuth } from '../lib/auth/AuthContext';
 import { cobrancasDoPlano, planosDisponiveis } from '../lib/condicoesVenda';
@@ -33,6 +36,7 @@ import {
   mensagemErroPedido,
   numeroDigitado,
   paraCampo,
+  modoVendas,
   podeTirarPedido,
   seloErp,
   STATUS_PEDIDO_VENDA,
@@ -87,6 +91,8 @@ export type PedidoVendaParams = {
   repetirItens?: UltimaCompra['itens'];
   // "Pedido por foto" da carteira ou da ficha do cliente (docs/138): o pedido novo já abre a foto.
   abrirPorFoto?: boolean;
+  // Volta da tela "Sugestão de pedido" (docs/139): itens escolhidos que entram no pedido em edição.
+  incluirNoPedido?: IncluirNoPedido;
 };
 type Props = NativeStackScreenProps<{ PedidoVenda: PedidoVendaParams | undefined }, 'PedidoVenda'>;
 
@@ -155,6 +161,10 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   const porFotoQuery = useQuery({ queryKey: ['pedido-venda-por-foto'], queryFn: buscarPedidoPorFoto });
   const [daFoto, setDaFoto] = useState<Set<string>>(new Set());
   const [avisoFoto, setAvisoFoto] = useState<string | null>(null);
+  // Sugestão de pedido (docs/139): só no modo vendedor, com PEDIDO_VENDA_SUGESTAO ligado e a rota
+  // registrada na pilha (VendasStack). O modo promotor/trade não muda.
+  const sugestaoQuery = useQuery({ queryKey: ['pedido-venda-sugestao'], queryFn: buscarSugestaoPedidoLigada });
+  const [avisoSugestao, setAvisoSugestao] = useState<string | null>(null);
 
   // Carrega o estado do servidor — só sem edição local pendente (senão um refetch apagaria o que o
   // vendedor está digitando).
@@ -219,6 +229,28 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
     },
   });
   const pedidoPorFotoLigado = (porFotoQuery.data ?? false) && podeTirarPedido(usuario) && editavel && !!pontoVenda;
+  const sugestaoLigada =
+    (sugestaoQuery.data ?? false) && modoVendas(usuario) && editavel && !!pontoVenda && navigation.getState().routeNames.includes('SugestaoPedido' as never);
+
+  function abrirSugestao() {
+    if (!pontoVenda) return;
+    // A rota mora no VendasStack (frente da sugestão); a tipagem desta tela só conhece PedidoVenda.
+    (navigation as unknown as { navigate: (rota: string, params: object) => void }).navigate('SugestaoPedido', {
+      pontoVendaUuid: pontoVenda.id,
+      pedidoUuid: pedidoId,
+      fantasia: pontoVenda.fantasia,
+    });
+  }
+
+  // Pedido novo no modo vendedor com a sugestão ligada abre na aba Itens, nos três caminhos
+  // (Sugestão, Pedido por foto, Escolher produtos) — protótipo aprovado da tarefa #434.
+  const abriuNosCaminhos = useRef(false);
+  useEffect(() => {
+    if (sugestaoLigada && !params.pedidoId && !params.repetirItens?.length && !abriuNosCaminhos.current) {
+      abriuNosCaminhos.current = true;
+      setAba('itens');
+    }
+  }, [sugestaoLigada, params.pedidoId, params.repetirItens]);
 
   // A leitura precisa de internet; o pedido segue sem ela (fila offline intacta).
   async function abrirPedidoPorFoto() {
@@ -337,6 +369,39 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
       setAba('itens');
     }
   }, [params.pedidoId, repetirItens]);
+
+  // Volta da Sugestão de pedido: entra uma vez por escolha (a chave muda a cada "Adicionar").
+  // Sugestão: a linha sai do catálogo (do aparelho primeiro, depois da rede) com o preço do plano e
+  // da filial deste pedido, como no pedido por foto; produto que já está soma. Última compra: o
+  // mesmo formato do "Repetir" de antes, que funciona sem internet.
+  const incluir = params.incluirNoPedido;
+  const ultimaInclusao = useRef<string | null>(null);
+  useEffect(() => {
+    if (!incluir || incluir.chave === ultimaInclusao.current) return;
+    ultimaInclusao.current = incluir.chave;
+    void incluirDaSugestao(incluir);
+  }, [incluir?.chave]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function incluirDaSugestao(inc: IncluirNoPedido) {
+    setAba('itens');
+    if (inc.origem === 'ULTIMA_COMPRA') {
+      if (!inc.itens.length) return;
+      mudar((atual) => juntarLinhas(atual, linhasDaUltimaCompra(inc.itens)));
+      setAvisoSugestao(`${inc.itens.length} ${inc.itens.length === 1 ? 'item da última compra entrou' : 'itens da última compra entraram'} no pedido.`);
+      return;
+    }
+    if (!inc.itens.length) return;
+    const produtos = await produtosDaLeitura(inc.itens.map((i) => ({ uuid: i.produto_uuid, codigo: i.codigo, descricao: i.descricao })));
+    const { linhas: novas, fora } = linhasDaFoto(inc.itens, produtos, condicoesAtuais, exigeCodigoErp);
+    if (novas.length) mudar((atual) => juntarLinhas(atual, novas));
+    setAvisoSugestao(novas.length ? `${novas.length} ${novas.length === 1 ? 'item da sugestão entrou' : 'itens da sugestão entraram'} no pedido.` : null);
+    if (fora.length) {
+      Alert.alert(
+        fora.length === 1 ? 'Um item ficou de fora' : `${fora.length} itens ficaram de fora`,
+        `${fora.map((f) => `• ${f.descricao}: ${f.motivo}`).join('\n')}\n\nSe precisar, inclua pela aba Produtos.`,
+      );
+    }
+  }
 
   function repetirUltimaCompra() {
     const jaTem = new Set(linhas.map((l) => l.produtoId));
@@ -819,6 +884,8 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
             onPedidoPorFoto={pedidoPorFotoLigado ? () => void abrirPedidoPorFoto() : null}
             daFoto={daFoto}
             avisoFoto={avisoFoto}
+            onSugestao={sugestaoLigada ? abrirSugestao : null}
+            avisoSugestao={avisoSugestao}
           />
         )}
         {abaAtual === 'fechar' && (
