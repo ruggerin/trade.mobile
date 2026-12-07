@@ -110,6 +110,7 @@ export function HomeVendedorScreen({ navigation }: Props) {
 
   const ir = {
     carteira: () => navigation.navigate('Carteira'),
+    mapa: () => navigation.navigate('MapaClientes'),
     pedidos: () => abas.navigate('Pedidos', { screen: 'PedidosLista', params: { aba: 'aberto' } }),
     produtos: () => navigation.navigate('Produtos'),
     relatorios: () => navigation.navigate('Relatorios'),
@@ -243,6 +244,7 @@ export function HomeVendedorScreen({ navigation }: Props) {
 
         <View style={s.atalhos} accessibilityLabel="Atalhos">
           <Atalho icone="account-group-outline" titulo="Carteira" onPress={ir.carteira} />
+          <Atalho icone="map-outline" titulo="Mapa" onPress={ir.mapa} />
           <Atalho icone="clipboard-text-outline" titulo="Pedidos" onPress={ir.pedidos} />
           <Atalho icone="chart-bar" titulo="Relatórios" onPress={ir.relatorios} />
           <Atalho icone="package-variant-closed" titulo="Produtos" onPress={ir.produtos} />

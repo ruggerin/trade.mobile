@@ -32,6 +32,7 @@ import type { OrdemServico, PedidoVenda, PontoVenda } from '../types/api';
 import { AbaFinanceiro } from './cliente/AbaFinanceiro';
 import { AbaMix } from './cliente/AbaMix';
 import { AbaTrade, podeIncluir } from './cliente/AbaTrade';
+import { LinhaLocalizacao } from './mapa/LinhaLocalizacao';
 import { Aviso, Celula, Etiqueta, Grupo } from './pedidoVenda/ui';
 
 export type ClienteParams = { cliente: PontoVenda; ordemServico?: OrdemServico };
@@ -368,6 +369,7 @@ export function ClienteScreen({ navigation, route }: Props) {
                 valor={[cliente.endereco, cliente.numero].filter(Boolean).join(', ') || '—'}
                 onPress={navegar}
               />
+              <LinhaLocalizacao cliente={cliente} onCorrigir={() => navigation.navigate('CorrigirLocalizacao', { cliente })} />
               {!!cliente.ponto_referencia && <Celula rotulo="Referência" valor={cliente.ponto_referencia} />}
               <Celula rotulo="Telefone" valor={cliente.telefone ?? '—'} onPress={cliente.telefone ? ligar : undefined} />
               {!!cliente.email && <Celula rotulo="E-mail" valor={cliente.email} />}

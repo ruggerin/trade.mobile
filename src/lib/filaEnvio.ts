@@ -32,6 +32,8 @@ import { contarPedidosLocaisPendentes } from './db/filaPedidosVenda';
 import { enviarNaoVendasPendentes } from './filaNaoVendas';
 import { contarClientesNovosLocaisPendentes } from './db/filaClientesNovos';
 import { enviarClientesNovosPendentes } from './filaClientesNovos';
+import { enviarCorrecoesPendentes } from './filaCorrecoesLocalizacao';
+import { contarCorrecoesLocaisPendentes } from './db/filaCorrecoesLocalizacao';
 import { enviarPedidosVendaPendentes } from './filaPedidosVenda';
 import { estaOnline } from './network';
 
@@ -165,6 +167,8 @@ export async function processarFilaEnvio(usuarioId: string): Promise<ResultadoFi
     resultado.naoVendasComErro += naoVendas.comErro;
     // Cliente novo cadastrado sem internet (docs/147): falha aqui não segura o resto da fila.
     await enviarClientesNovosPendentes(usuarioId).catch(() => undefined);
+    // Correção de localização feita sem internet (docs/151): não muda nada na visita, só vai ao gestor.
+    await enviarCorrecoesPendentes(usuarioId);
   } catch (err) {
     // Rede/API já são tratadas passo a passo dentro de processarVisita (enviarCheckin/
     // enviarRegistro/enviarCheckout, cada um com seu próprio try/catch) — isso aqui é o piso de
@@ -269,7 +273,7 @@ export async function contarPendenciasEnvio(usuarioId: string): Promise<number> 
     const registros = await listarRegistrosLocais(visita.id);
     if (registros.some((r) => r.status === 'PENDENTE')) total += 1;
   }
-  return total + (await contarPedidosLocaisPendentes(usuarioId)) + (await contarNaoVendasLocaisPendentes(usuarioId)) + (await contarClientesNovosLocaisPendentes(usuarioId).catch(() => 0));
+  return total + (await contarPedidosLocaisPendentes(usuarioId)) + (await contarNaoVendasLocaisPendentes(usuarioId)) + (await contarClientesNovosLocaisPendentes(usuarioId).catch(() => 0)) + (await contarCorrecoesLocaisPendentes(usuarioId));
 }
 
 async function processarVisita(

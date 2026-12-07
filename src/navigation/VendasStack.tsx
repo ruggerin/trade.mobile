@@ -5,6 +5,8 @@ import { CarteiraScreen } from '../screens/CarteiraScreen';
 import { DesempenhoScreen } from '../screens/DesempenhoScreen';
 import { HomeVendedorScreen } from '../screens/HomeVendedorScreen';
 import { MetasScreen } from '../screens/MetasScreen';
+import { CorrigirLocalizacaoScreen, type CorrigirLocalizacaoParams } from '../screens/mapa/CorrigirLocalizacaoScreen';
+import { MapaClientesScreen } from '../screens/mapa/MapaClientesScreen';
 import { ClienteScreen, type ClienteParams } from '../screens/ClienteScreen';
 import { LimiteAumentoScreen, type LimiteAumentoParams } from '../screens/cliente/LimiteAumentoScreen';
 import { NaoVendaScreen, type NaoVendaParams } from '../screens/NaoVendaScreen';
@@ -58,6 +60,9 @@ export type VendasStackParamList = Omit<PontosVendaStackParamList, 'PontosVendaL
   NaoVenda: NaoVendaParams;
   SugestaoPedido: SugestaoPedidoParams;
   AlertasPedido: AlertasPedidoParams;
+  // docs/151: clientes no mapa e correção de localização.
+  MapaClientes: undefined;
+  CorrigirLocalizacao: CorrigirLocalizacaoParams;
 };
 
 const Stack = createNativeStackNavigator<VendasStackParamList>();
@@ -78,6 +83,8 @@ export function VendasStack() {
       <Stack.Screen name="RelatorioCortes" component={CortesScreen} options={{ title: 'Cortes e faltas' }} />
       <Stack.Screen name="Cliente" component={ClienteScreen} options={{ title: 'Cliente' }} />
       <Stack.Screen name="LimiteAumento" component={LimiteAumentoScreen} options={{ title: 'Pedir aumento de limite' }} />
+      <Stack.Screen name="MapaClientes" component={MapaClientesScreen} options={{ title: 'Clientes no mapa' }} />
+      <Stack.Screen name="CorrigirLocalizacao" component={CorrigirLocalizacaoScreen} options={{ title: 'Corrigir localização' }} />
       <Stack.Screen name="NaoVenda" component={NaoVendaScreen} options={{ title: 'Não vendeu' }} />
       <Stack.Screen name="PedidoVenda" component={PedidoVendaScreen} options={{ title: 'Pedido' }} />
       <Stack.Screen name="SugestaoPedido" component={SugestaoPedidoScreen} options={{ title: 'Sugestão de pedido' }} />

@@ -330,6 +330,19 @@ async function abrirEMigrar(): Promise<SQLite.SQLiteDatabase> {
       atualizado_em TEXT NOT NULL
     );
 
+    -- Correção de localização do cliente feita sem internet (docs/151). id = uuid_aparelho. Sai da
+    -- fila quando o servidor aceita; ERRO = recusa. Ver lib/db/filaCorrecoesLocalizacao.ts.
+    CREATE TABLE IF NOT EXISTS fila_correcoes_localizacao (
+      id TEXT PRIMARY KEY NOT NULL,
+      usuario_id TEXT NOT NULL,
+      ponto_venda_id TEXT NOT NULL,
+      dados_json TEXT NOT NULL,
+      status TEXT NOT NULL,
+      erro TEXT,
+      criado_em TEXT NOT NULL,
+      atualizado_em TEXT NOT NULL
+    );
+
     -- Planos de pagamento e cobranças (docs/120) — uma linha só, com o JSON da API. Cache de leitura.
     -- A mesma tabela guarda, com id 'motivos_nao_compra', os motivos do "não vendeu".
     CREATE TABLE IF NOT EXISTS condicoes_pagamento (
