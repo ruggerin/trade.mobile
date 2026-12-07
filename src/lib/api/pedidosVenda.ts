@@ -148,16 +148,22 @@ export async function buscarUltimaCompra(pontoVendaUuid: string): Promise<Ultima
   return data.ultima_compra;
 }
 
-// Espelho do pedido em PDF (docs/135): link assinado e público, para o cliente abrir sem login.
-// Cada chamada gera um link novo e fica no histórico do pedido (ESPELHO_COMPARTILHADO).
+// Espelho do pedido em PDF (docs/135): link assinado e público, para abrir sem login.
+// finalidade 'compartilhar' (link para o cliente): vale os dias da empresa e fica no histórico do
+// pedido (ESPELHO_COMPARTILHADO). 'ver' (o vendedor só confere no celular): vale minutos e não vai ao
+// histórico. API anterior a este campo ignora o corpo e trata tudo como 'compartilhar'.
+export type FinalidadeEspelho = 'compartilhar' | 'ver';
+
 export interface LinkEspelhoPedido {
   url: string;
   expira_em: string;
-  validade_dias?: number;
+  validade_dias?: number | null;
+  validade_minutos?: number;
+  finalidade?: FinalidadeEspelho;
   nome_arquivo?: string;
 }
 
-export async function gerarLinkEspelho(pedidoUuid: string): Promise<LinkEspelhoPedido> {
-  const { data } = await apiClient.post<LinkEspelhoPedido>(`/pedidos-venda/${pedidoUuid}/espelho/link`);
+export async function gerarLinkEspelho(pedidoUuid: string, finalidade: FinalidadeEspelho): Promise<LinkEspelhoPedido> {
+  const { data } = await apiClient.post<LinkEspelhoPedido>(`/pedidos-venda/${pedidoUuid}/espelho/link`, { finalidade });
   return data;
 }

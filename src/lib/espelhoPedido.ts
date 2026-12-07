@@ -5,7 +5,8 @@ import type { PedidoVenda } from '../types/api';
 import { formatarMoeda, mensagemErroPedido } from './pedidoVenda';
 
 // Espelho do pedido em PDF (docs/135). O PDF é gerado no servidor; o app só pede um link assinado
-// (válido por PEDIDO_VENDA_ESPELHO_VALIDADE_DIAS) e manda pelo compartilhar do celular. Sem anexo:
+// (para o cliente: válido por PEDIDO_VENDA_ESPELHO_VALIDADE_DIAS; "Ver espelho": minutos, fora do
+// histórico) e manda pelo compartilhar do celular. Sem anexo:
 // anexar arquivo exige expo-sharing (APK novo), e esta entrega vai por OTA.
 
 /** "2026-12-13T15:00:00-03:00" → "13/12", no fuso do aparelho. Data inválida = null. */

@@ -36,7 +36,9 @@ export function CompartilharPedido({
   const online = useEstaOnline();
   const [ocupado, setOcupado] = useState<Opcao | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  // Um link por pedido enquanto valer: tocar duas vezes não gera dois links no histórico.
+  // Link de envio ao cliente guardado por pedido enquanto valer: tocar duas vezes não gera dois links
+  // no histórico. O de "Ver espelho" (minutos, fora do histórico) nunca é guardado nem reaproveitado
+  // para enviar: senão o cliente receberia um link curto e o envio não ficaria registrado.
   const link = useRef<{ pedidoId: string; dados: LinkEspelhoPedido } | null>(null);
   // Compartilhar/navegador só abrem depois que a folha terminou de fechar: no iOS, abrir por cima de um
   // Modal que ainda está saindo faz o compartilhar não aparecer e a promessa não voltar.
@@ -72,10 +74,17 @@ export function CompartilharPedido({
       ? 'Sem internet agora: o espelho em PDF precisa de conexão para gerar o link. Dá para enviar o resumo em texto.'
       : null;
 
-  async function obterLink(): Promise<LinkEspelhoPedido> {
+  function linkGuardado(): LinkEspelhoPedido | null {
     const atual = link.current;
-    if (atual && atual.pedidoId === pedido.id && linkAindaValido(atual.dados)) return atual.dados;
-    const dados = await gerarLinkEspelho(pedido.id);
+    return atual && atual.pedidoId === pedido.id && linkAindaValido(atual.dados) ? atual.dados : null;
+  }
+
+  async function obterLink(opcao: 'espelho' | 'ver'): Promise<LinkEspelhoPedido> {
+    // Já mandou ao cliente nesta folha: ver usa o mesmo link (já está no histórico).
+    const guardado = linkGuardado();
+    if (guardado) return guardado;
+    if (opcao === 'ver') return gerarLinkEspelho(pedido.id, 'ver');
+    const dados = await gerarLinkEspelho(pedido.id, 'compartilhar');
     link.current = { pedidoId: pedido.id, dados };
     return dados;
   }
@@ -89,7 +98,7 @@ export function CompartilharPedido({
         aposFechar.current = () => Share.share({ message: textoDoPedidoParaCliente(pedido, empresa) });
       } else {
         // O link é gerado com a folha aberta (carregando); erro aqui aparece na própria folha.
-        const dados = await obterLink();
+        const dados = await obterLink(opcao);
         aposFechar.current =
           opcao === 'espelho'
             ? () => Share.share({ message: mensagemDoEspelho(pedido, empresa, dados) })

@@ -86,7 +86,7 @@ describe('Enviar cópia ao cliente (docs/135)', () => {
     const t = montar();
     await tocar(t.arvore, 'Enviar espelho em PDF');
 
-    expect(gerar).toHaveBeenCalledWith('p1');
+    expect(gerar).toHaveBeenCalledWith('p1', 'compartilhar');
     expect(t.onFechar).toHaveBeenCalledTimes(1);
     expect(share).not.toHaveBeenCalled(); // folha ainda descendo
 
@@ -158,6 +158,36 @@ describe('Enviar cópia ao cliente (docs/135)', () => {
     const t = montar();
     await tocar(t.arvore, 'Ver espelho');
     expect(WebBrowser.openBrowserAsync).not.toHaveBeenCalled();
+    t.setVisivel(false);
+    terminarDeFechar(t.arvore);
+    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith(LINK.url);
+  });
+
+  it('"Ver espelho" pede o link com finalidade "ver" (não registra envio no histórico)', async () => {
+    const t = montar();
+    await tocar(t.arvore, 'Ver espelho');
+    expect(gerar).toHaveBeenCalledTimes(1);
+    expect(gerar).toHaveBeenCalledWith('p1', 'ver');
+  });
+
+  it('o link de "Ver espelho" não é reaproveitado para enviar ao cliente', async () => {
+    const t = montar();
+    await tocar(t.arvore, 'Ver espelho');
+    t.setVisivel(false);
+    terminarDeFechar(t.arvore);
+    t.setVisivel(true);
+    await tocar(t.arvore, 'Enviar espelho em PDF');
+    expect(gerar.mock.calls).toEqual([['p1', 'ver'], ['p1', 'compartilhar']]);
+  });
+
+  it('depois de enviar, "Ver espelho" usa o mesmo link (já está no histórico)', async () => {
+    const t = montar();
+    await tocar(t.arvore, 'Enviar espelho em PDF');
+    t.setVisivel(false);
+    terminarDeFechar(t.arvore);
+    t.setVisivel(true);
+    await tocar(t.arvore, 'Ver espelho');
+    expect(gerar.mock.calls).toEqual([['p1', 'compartilhar']]);
     t.setVisivel(false);
     terminarDeFechar(t.arvore);
     expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith(LINK.url);
