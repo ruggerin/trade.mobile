@@ -85,6 +85,8 @@ export type PedidoVendaParams = {
   // "Repetir este pedido" da ficha do cliente: o pedido novo já nasce com estes itens (o servidor
   // confere o preço de novo no envio).
   repetirItens?: UltimaCompra['itens'];
+  // "Pedido por foto" da carteira ou da ficha do cliente (docs/138): o pedido novo já abre a foto.
+  abrirPorFoto?: boolean;
 };
 type Props = NativeStackScreenProps<{ PedidoVenda: PedidoVendaParams | undefined }, 'PedidoVenda'>;
 
@@ -226,6 +228,14 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
     }
     porFoto.abrir();
   }
+
+  // Veio do "Pedido por foto" da carteira/ficha: abre a foto uma vez, quando o parâmetro confirma.
+  const abriuPorFoto = useRef(false);
+  useEffect(() => {
+    if (!params.abrirPorFoto || abriuPorFoto.current || !pedidoPorFotoLigado) return;
+    abriuPorFoto.current = true;
+    void abrirPedidoPorFoto();
+  }, [params.abrirPorFoto, pedidoPorFotoLigado]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const calculo = useMemo(() => {
     let total = 0;

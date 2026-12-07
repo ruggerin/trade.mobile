@@ -1,0 +1,277 @@
+// docs/138 — folha rápida da carteira, abas Mix/Trade e a ficha do cliente do vendedor.
+
+const mockNavigate = jest.fn();
+let mockRotas: string[] = ['Cliente', 'PedidoVenda', 'PontoVendaCheckin', 'NaoVenda'];
+let mockSemVisita = false;
+let mockPorFoto = false;
+let mockTrade = true;
+const mockDuplicar = jest.fn();
+const mockMix = jest.fn();
+const mockOcorrencias = jest.fn();
+
+jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
+jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+jest.mock('@react-navigation/native', () => {
+  const { useEffect } = jest.requireActual('react');
+  return {
+    useNavigation: () => ({ navigate: mockNavigate, getState: () => ({ routeNames: mockRotas }) }),
+    useFocusEffect: (efeito: () => void) => useEffect(efeito, [efeito]),
+  };
+});
+jest.mock('../../lib/api/parametros', () => ({
+  buscarPedidoSemVisitaPermitido: jest.fn(async () => mockSemVisita),
+  buscarPedidoPorFoto: jest.fn(async () => mockPorFoto),
+}));
+jest.mock('../../lib/auth/AuthContext', () => ({
+  useAuth: () => ({
+    usuario: {
+      id: 'v1',
+      nome: 'Vendedor',
+      user_type: 'PROMOTOR',
+      empresa: { pedidos_venda_habilitado: true, trade_habilitado: mockTrade },
+      perfil: { id: 'p', nome: 'Vendedor', permissoes: ['pedidos_venda.criar', 'pedidos_venda.modo_vendedor'] },
+    },
+  }),
+}));
+jest.mock('../../lib/api/fichaCliente', () => ({
+  buscarCarteiraDiasSemCompra: jest.fn(async () => 30),
+  buscarMixCliente: (...a: unknown[]) => mockMix(...a),
+  buscarOcorrenciasTrade: (...a: unknown[]) => mockOcorrencias(...a),
+  duplicarPedidoVenda: (...a: unknown[]) => mockDuplicar(...a),
+}));
+jest.mock('../../lib/api/condicoesPagamento', () => ({ buscarCondicoesPagamento: jest.fn(async () => ({ planos_pagamento: [], cobrancas: [], filiais: [] })) }));
+jest.mock('../../lib/api/historicoLoja', () => ({ buscarPedidosLoja: jest.fn(async () => []) }));
+jest.mock('../../lib/api/naoVendas', () => ({ listarMinhasNaoVendas: jest.fn(async () => []) }));
+jest.mock('../../lib/api/pedidosVenda', () => ({
+  listarMeusPedidosVenda: jest.fn(async (p: { ponto_venda_uuid?: string }) => ({
+    pedidos_venda: p.ponto_venda_uuid
+      ? [{ id: 'ped-1', status: 'CONCLUIDO', total: 120, total_itens: 1, itens: [{ id: 'i1', quantidade: 2, subtotal: 120, produto: { id: 'pr', descricao: 'Arroz' } }], created_at: '2026-12-01T10:00:00-04:00' }]
+      : [],
+  })),
+}));
+jest.mock('../../lib/api/pontosVenda', () => ({ buscarTitulosCliente: jest.fn(async () => ({ titulos: [], resumo: { aberto: 0, vencido: 0, quantidade: 0 } })) }));
+jest.mock('../../components/PedidosNaFila', () => ({ usePedidosNaFila: () => ({ pedidos: [], recarregar: () => {} }) }));
+jest.mock('../../lib/network', () => ({ estaOnline: jest.fn(async () => true) }));
+jest.mock('../../lib/uuid', () => ({ gerarUuidLocal: () => 'uuid-local' }));
+
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
+import { Alert, Text } from 'react-native';
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+import { FolhaCliente } from '../../components/cliente/FolhaCliente';
+import type { ItemCarteira } from '../../lib/carteira';
+import type { PontoVenda } from '../../types/api';
+import { ClienteScreen } from '../ClienteScreen';
+import { AbaMix } from './AbaMix';
+import { AbaTrade } from './AbaTrade';
+
+jest.setTimeout(30_000);
+
+const HOJE = new Date().toISOString().slice(0, 10);
+const CLIENTE = {
+  id: 'pdv-1',
+  fantasia: 'Comercial Aleixo',
+  razao_social: 'Comercial Aleixo Ltda',
+  codigo_externo: '10217',
+  bairro: 'Aleixo',
+  cidade: 'Manaus',
+  endereco: 'Rua das Palmeiras',
+  numero: '410',
+  telefone: null,
+  latitude: null,
+  longitude: null,
+  credito: { limite: 15000, disponivel: -1230, titulos_vencidos: null, atualizado_em: '2026-12-07T08:00:00-04:00' },
+  comercial: { bloqueado: false, motivo_bloqueio: null, filial_id: null, regiao_id: null, plano_pagamento_padrao_id: null, cobranca_padrao_id: null, planos_permitidos: [] },
+  ultima_compra_em: HOJE,
+} as unknown as PontoVenda;
+const ITEM: ItemCarteira = { cliente: CLIENTE, situacao: 'A_VISITAR', horario: null, naRota: true, ordemServico: null };
+
+let tela: ReactTestRenderer;
+let queryClient: QueryClient;
+
+beforeEach(() => {
+  mockNavigate.mockClear();
+  mockDuplicar.mockReset();
+  mockRotas = ['Cliente', 'PedidoVenda', 'PontoVendaCheckin', 'NaoVenda'];
+  mockSemVisita = false;
+  mockPorFoto = false;
+  mockTrade = true;
+  mockMix.mockResolvedValue({
+    sortimento_total: 4,
+    comprando: 1,
+    percentual: 25,
+    dias_parou: 45,
+    janela_dias: 365,
+    compra_sempre: [{ produto: { id: 'a', descricao: 'Arroz 5 kg' }, ultima_compra: HOJE, dias_desde_ultima: 2, compras: 3, frequencia_dias: 14 }],
+    parou_de_comprar: [{ produto: { id: 'l', descricao: 'Leite em pó' }, ultima_compra: HOJE, dias_desde_ultima: 52, compras: 1, frequencia_dias: null }],
+    nunca_comprou: [{ produto: { id: 'c', descricao: 'Café 500 g', codigo_externo: '77' } }],
+  });
+  mockOcorrencias.mockResolvedValue({ ocorrencias: [], dias: 30, ciente_disponivel: false });
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+});
+
+afterEach(() => {
+  act(() => tela?.unmount());
+  queryClient.clear();
+});
+
+async function montar(no: ReactNode) {
+  await act(async () => {
+    tela = create(<QueryClientProvider client={queryClient}>{no}</QueryClientProvider>);
+  });
+  await esperar();
+}
+
+async function esperar() {
+  for (let i = 0; i < 10; i++) {
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+  }
+}
+
+const textos = () => tela.root.findAllByType(Text).map((t) => [t.props.children].flat().join(''));
+const tocar = async (rotulo: string) => {
+  const alvo = tela.root.findAll((n: ReactTestInstance) => typeof n.props.onPress === 'function' && n.findAllByType(Text).some((t) => [t.props.children].flat().join('') === rotulo))[0];
+  if (!alvo) throw new Error(`sem botão "${rotulo}"`);
+  await act(async () => {
+    await alvo.props.onPress();
+  });
+  await esperar();
+};
+
+describe('folha rápida do cliente', () => {
+  it('mostra chips, crédito negativo e aviso; Iniciar pedido abre a visita quando a empresa exige', async () => {
+    const fechar = jest.fn();
+    await montar(<FolhaCliente item={ITEM} hoje={HOJE} limiteDias={30} onFechar={fechar} />);
+    const t = textos();
+    expect(t).toEqual(expect.arrayContaining(['Visitar hoje', 'Crédito estourado', 'Comprou hoje', 'Abrir ficha', 'Registrar não venda']));
+    expect(t.some((x) => x.startsWith('Crédito estourado em'))).toBe(true);
+    expect(t).not.toContain('Pedido por foto');
+
+    await tocar('Iniciar pedido');
+    expect(fechar).toHaveBeenCalled();
+    expect(mockNavigate).toHaveBeenCalledWith('PontoVendaCheckin', { pontoVenda: CLIENTE, ordemServico: undefined });
+  });
+
+  it('com pedido sem visita e por foto ligados, abre o pedido (e a foto)', async () => {
+    mockSemVisita = true;
+    mockPorFoto = true;
+    await montar(<FolhaCliente item={ITEM} hoje={HOJE} limiteDias={30} onFechar={() => {}} />);
+    await tocar('Iniciar pedido');
+    expect(mockNavigate).toHaveBeenLastCalledWith('PedidoVenda', { pontoVenda: { id: 'pdv-1', fantasia: 'Comercial Aleixo' } });
+    await tocar('Pedido por foto');
+    expect(mockNavigate).toHaveBeenLastCalledWith('PedidoVenda', { pontoVenda: { id: 'pdv-1', fantasia: 'Comercial Aleixo' }, abrirPorFoto: true });
+    await tocar('Registrar não venda');
+    expect(mockNavigate).toHaveBeenLastCalledWith('NaoVenda', { cliente: { id: 'pdv-1', fantasia: 'Comercial Aleixo' } });
+    await tocar('Abrir ficha');
+    expect(mockNavigate).toHaveBeenLastCalledWith('Cliente', { cliente: CLIENTE, ordemServico: undefined });
+  });
+});
+
+describe('abas Mix e Trade', () => {
+  it('Mix mostra cobertura e os três grupos; sem sortimento, estado vazio honesto', async () => {
+    const mix = await mockMix();
+    await montar(<AbaMix mix={mix} carregando={false} erro={false} onTentar={() => {}} onVerSugestao={null} />);
+    expect(textos()).toEqual(expect.arrayContaining(['Compra 1 de 4 itens do sortimento', 'Compra sempre', 'Parou de comprar', 'Nunca comprou', 'Arroz 5 kg', 'a cada 14 dias', 'última há 52 dias', 'Café 500 g']));
+    expect(textos()).not.toContain('Ver sugestão de pedido');
+
+    act(() => tela.unmount());
+    await montar(<AbaMix mix={{ ...mix, sortimento_total: 0 }} carregando={false} erro={false} onTentar={() => {}} onVerSugestao={null} />);
+    expect(textos().some((x) => x.includes('ainda não tem sortimento'))).toBe(true);
+
+    act(() => tela.unmount());
+    await montar(<AbaMix mix={undefined} carregando={false} erro onTentar={() => {}} onVerSugestao={null} />);
+    expect(textos().some((x) => x.startsWith('Sem conexão'))).toBe(true);
+  });
+
+  it('Trade: Incluir no pedido só em ruptura com produto vendável; alerta é só leitura', async () => {
+    const incluir = jest.fn();
+    const oleo = { id: 'o', descricao: 'Óleo 900 ml', codigo_barras: null, codigo_externo: '1', preco_tabela: 8.5, desconto_maximo_pct: null, ativo: true };
+    await montar(
+      <AbaTrade
+        dados={{
+          dias: 30,
+          ciente_disponivel: false,
+          ocorrencias: [
+            { id: '1', tipo: 'RUPTURA', tipo_registro: 'Ruptura', icone: null, produto: oleo, observacao: 'Faltou na gôndola', promotor: 'Ana', visita_em: '2026-12-05T10:00:00-04:00', ocorrido_em: null },
+            { id: '2', tipo: 'RUPTURA', tipo_registro: 'Ruptura', icone: null, produto: { ...oleo, id: 'x', descricao: 'Sem preço', preco_tabela: null }, observacao: null, promotor: null, visita_em: null, ocorrido_em: null },
+            { id: '3', tipo: 'ALERTA', tipo_registro: 'Preço acima', icone: null, produto: null, observacao: null, promotor: null, visita_em: null, ocorrido_em: null },
+          ],
+        }}
+        carregando={false}
+        erro={false}
+        onTentar={() => {}}
+        onIncluir={incluir}
+      />,
+    );
+    expect(textos()).toEqual(expect.arrayContaining(['Óleo 900 ml', 'Preço acima']));
+    expect(textos().filter((x) => x === 'Incluir no pedido')).toHaveLength(1);
+    expect(textos()).not.toContain('Ciente');
+    await tocar('Incluir no pedido');
+    expect(incluir).toHaveBeenCalledWith(oleo);
+  });
+});
+
+describe('ficha do cliente', () => {
+  async function abrirFicha() {
+    await montar(<ClienteScreen navigation={{ navigate: mockNavigate, goBack: jest.fn(), setOptions: jest.fn(), getState: () => ({ routeNames: mockRotas }) } as never} route={{ key: 'k', name: 'Cliente', params: { cliente: CLIENTE } } as never} />);
+  }
+
+  it('abas Resumo, Pedidos, Mix e Trade; rodapé com as três ações', async () => {
+    await abrirFicha();
+    const t = textos();
+    expect(t).toEqual(expect.arrayContaining(['Resumo', 'Pedidos', 'Mix', 'Trade', 'Iniciar pedido', 'Registrar não venda', 'Crédito disponível', 'Condições', 'Cadastro do ERP']));
+    expect(t).not.toContain('Financeiro');
+    // Sugestão é tela de outra frente: sem a rota registrada, o cartão não aparece.
+    expect(t).not.toContain('Ver sugestão de pedido');
+  });
+
+  it('empresa sem trade não mostra a aba Trade; com a rota de sugestão, mostra o cartão', async () => {
+    mockTrade = false;
+    mockRotas = [...mockRotas, 'SugestaoPedido'];
+    await abrirFicha();
+    expect(textos()).not.toContain('Trade');
+    await tocar('Ver sugestão de pedido');
+    expect(mockNavigate).toHaveBeenCalledWith('SugestaoPedido', { pontoVendaUuid: 'pdv-1' });
+  });
+
+  it('Duplicar pedido chama o servidor e abre a cópia; Acompanhar cai no detalhe sem a rota nova', async () => {
+    mockDuplicar.mockResolvedValue({ pedido_venda: { id: 'novo' }, mudancas: [{ mensagem: 'Preço subiu' }] });
+    const alerta = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await abrirFicha();
+    await tocar('Pedidos');
+    await tocar('Acompanhar');
+    expect(mockNavigate).toHaveBeenLastCalledWith('PedidoVenda', { pedidoId: 'ped-1' });
+    await tocar('Duplicar pedido');
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(mockDuplicar).toHaveBeenCalledWith('ped-1', 'uuid-local');
+    expect(mockNavigate).toHaveBeenLastCalledWith('PedidoVenda', { pedidoId: 'novo' });
+    expect(alerta).toHaveBeenCalledWith('O que mudou na cópia', '• Preço subiu');
+    alerta.mockRestore();
+  });
+
+  it('com a rota PedidoMudou registrada, a cópia abre nela', async () => {
+    mockRotas = [...mockRotas, 'PedidoMudou', 'AcompanhamentoPedido'];
+    mockDuplicar.mockResolvedValue({ pedido_venda: { id: 'novo' }, mudancas: [] });
+    await abrirFicha();
+    await tocar('Pedidos');
+    await tocar('Acompanhar');
+    expect(mockNavigate).toHaveBeenLastCalledWith('AcompanhamentoPedido', { pedidoUuid: 'ped-1' });
+    await tocar('Duplicar pedido');
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(mockNavigate).toHaveBeenLastCalledWith('PedidoMudou', { pedidoUuid: 'novo', mudancas: [] });
+  });
+
+  it('aba Mix carrega do servidor', async () => {
+    await abrirFicha();
+    await tocar('Mix');
+    expect(mockMix).toHaveBeenCalledWith('pdv-1');
+    expect(textos()).toContain('Compra 1 de 4 itens do sortimento');
+  });
+});

@@ -1,32 +1,75 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useLayoutEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { BotaoNotificacoes } from '../components/BotaoNotificacoes';
+import { ChipSituacao } from '../components/cliente/ChipSituacao';
+import { FolhaCliente } from '../components/cliente/FolhaCliente';
+import { usePedidosNaFila } from '../components/PedidosNaFila';
 import { dataLocal } from '../lib/acompanhamentos';
+import { buscarCarteiraDiasSemCompra } from '../lib/api/fichaCliente';
 import { listarMinhasNaoVendas } from '../lib/api/naoVendas';
 import { listarOrdensServicoAgenda } from '../lib/api/ordensServico';
 import { listarMeusPedidosVenda } from '../lib/api/pedidosVenda';
 import { listarPontosVenda } from '../lib/api/pontosVenda';
-import { montarCarteira, SITUACAO_CLIENTE, type ItemCarteira } from '../lib/carteira';
-import { useRecarregarAoFocar } from '../lib/useRecarregarAoFocar';
-import { usePedidosNaFila } from '../components/PedidosNaFila';
-import type { VendasStackParamList } from '../navigation/VendasStack';
-import { cores, espaco, raio, sombraCard, tipografia } from '../theme';
 import { useAuth } from '../lib/auth/AuthContext';
+import { montarCarteira, type ItemCarteira } from '../lib/carteira';
+import {
+  buscaCliente,
+  chipsDoCliente,
+  DIAS_SEM_COMPRA_PADRAO,
+  filtrosDaCarteira,
+  legendaDaCarteira,
+  passaNoFiltro,
+  resumoComercial,
+  textoUltimaCompra,
+  type FiltroCarteira,
+} from '../lib/carteiraVendedor';
+import { formatarMoeda } from '../lib/pedidoVenda';
+import { useRecarregarAoFocar } from '../lib/useRecarregarAoFocar';
+import type { VendasStackParamList } from '../navigation/VendasStack';
+import { cores, espaco, raio, tipografia } from '../theme';
 
 type Props = NativeStackScreenProps<VendasStackParamList, 'Carteira'>;
-type Aba = 'rota' | 'todos';
 
-// Tela inicial do modo vendas (docs/120): os clientes da rota de hoje e o resto da carteira, com o
-// que já aconteceu hoje em cada um. A carteira vem do cache offline; pedidos, não vendas e rota
-// precisam de rede — sem ela, a lista aparece sem a situação do dia.
+// Carteira do vendedor (docs/120; carteira rica do docs/138, #435). Só existe no modo vendas
+// (VendasStack). Busca, chips de filtro com contagem e legenda; cada cliente com os chips de
+// situação, o crédito disponível e há quanto tempo comprou. "Visitar hoje" é um filtro (substitui
+// as abas "Rota de hoje / Todos"); a ordem continua: rota de hoje, depois por nome. Tocar abre a
+// folha rápida. A carteira vem do cache offline; rota, pedidos e não vendas do dia precisam de rede
+// (sem ela, a lista aparece sem a situação do dia, com aviso).
 export function CarteiraScreen({ navigation }: Props) {
   const hoje = useMemo(() => dataLocal(new Date()), []);
   const { usuario } = useAuth();
-  const [aba, setAba] = useState<Aba>('rota');
+  const [filtro, setFiltro] = useState<FiltroCarteira>('todos');
   const [busca, setBusca] = useState('');
+  const [legenda, setLegenda] = useState(false);
+  const [escolhido, setEscolhido] = useState<ItemCarteira | null>(null);
 
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      title: 'Carteira',
+      headerRight: () => (
+        <View style={styles.topoDireita}>
+          <Pressable
+            style={({ pressed }) => [styles.botaoLegenda, pressed && { opacity: 0.8 }]}
+            onPress={() => setLegenda((v) => !v)}
+            accessibilityRole="button"
+            accessibilityLabel="Legenda das situações"
+            hitSlop={6}
+          >
+            <MaterialCommunityIcons name="information-outline" size={16} color={cores.primaria} />
+            <Text style={styles.botaoLegendaTexto}>Legenda</Text>
+          </Pressable>
+          <BotaoNotificacoes />
+        </View>
+      ),
+    });
+  }, [navigation]);
+
+  const diasQuery = useQuery({ queryKey: ['carteira-dias-sem-compra'], queryFn: buscarCarteiraDiasSemCompra });
+  const limiteDias = diasQuery.data ?? DIAS_SEM_COMPRA_PADRAO;
   const clientesQuery = useQuery({ queryKey: ['pontos-venda', 'carteira'], queryFn: () => listarPontosVenda() });
   const rotaQuery = useQuery({
     queryKey: ['ordens-servico-agenda', { prazoDe: hoje, prazoAte: hoje }],
@@ -40,12 +83,7 @@ export function CarteiraScreen({ navigation }: Props) {
     queryKey: ['nao-vendas', hoje],
     queryFn: () => listarMinhasNaoVendas({ de: hoje, ate: hoje }, usuario?.id),
   });
-  const { atualizando, puxarParaAtualizar } = useRecarregarAoFocar(
-    clientesQuery.refetch,
-    rotaQuery.refetch,
-    pedidosQuery.refetch,
-    naoVendasQuery.refetch,
-  );
+  const { atualizando, puxarParaAtualizar } = useRecarregarAoFocar(clientesQuery.refetch, rotaQuery.refetch, pedidosQuery.refetch, naoVendasQuery.refetch);
 
   const { pedidos: pedidosNaFila } = usePedidosNaFila();
   const naFila = useMemo(() => new Set(pedidosNaFila.map((p) => p.pontoVenda.id)), [pedidosNaFila]);
@@ -61,15 +99,10 @@ export function CarteiraScreen({ navigation }: Props) {
     [clientesQuery.data, rotaQuery.data, pedidosQuery.data, naoVendasQuery.data, naFila],
   );
 
-  const termo = busca.trim().toLowerCase();
-  const lista = (aba === 'rota' ? carteira.rota : [...carteira.rota, ...carteira.outros]).filter(
-    (i) =>
-      !termo ||
-      i.cliente.fantasia.toLowerCase().includes(termo) ||
-      i.cliente.razao_social.toLowerCase().includes(termo) ||
-      (i.cliente.codigo_externo?.toLowerCase().includes(termo) ?? false) ||
-      (i.cliente.cnpj?.includes(termo) ?? false),
-  );
+  const todos = useMemo(() => [...carteira.rota, ...carteira.outros], [carteira]);
+  const encontrados = useMemo(() => todos.filter((i) => buscaCliente(i.cliente, busca)), [todos, busca]);
+  const lista = encontrados.filter((i) => passaNoFiltro(i, filtro, hoje, limiteDias));
+  const filtros = filtrosDaCarteira(limiteDias).map(([id, nome]) => ({ id, nome, qtd: encontrados.filter((i) => passaNoFiltro(i, id, hoje, limiteDias)).length }));
   const semSituacaoDoDia = rotaQuery.isError || pedidosQuery.isError || naoVendasQuery.isError;
 
   if (clientesQuery.isLoading) {
@@ -87,39 +120,64 @@ export function CarteiraScreen({ navigation }: Props) {
     );
   }
 
+  const resumoDoDia = [
+    `${lista.length} de ${todos.length} clientes`,
+    carteira.resumo.positivados ? `${carteira.resumo.positivados} ${carteira.resumo.positivados === 1 ? 'vendido' : 'vendidos'} hoje` : null,
+    carteira.resumo.naoVendas ? `${carteira.resumo.naoVendas} não ${carteira.resumo.naoVendas === 1 ? 'vendeu' : 'venderam'}` : null,
+    'ordem: rota de hoje, depois por nome',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
   return (
     <View style={styles.container}>
-      <View style={styles.resumo}>
-        <Resumo valor={carteira.resumo.naRota} rotulo="na rota" />
-        <Resumo valor={carteira.resumo.positivados} rotulo="vendidos" cor={cores.sucessoTexto} />
-        <Resumo valor={carteira.resumo.naoVendas} rotulo="não vendeu" cor={cores.erroTexto} />
+      <View style={styles.buscaCaixa}>
+        <MaterialCommunityIcons name="magnify" size={20} color={cores.textoSecundario} />
+        <TextInput
+          style={styles.busca}
+          value={busca}
+          onChangeText={setBusca}
+          placeholder="Buscar por nome, código, CNPJ ou bairro"
+          placeholderTextColor={cores.textoTerciario}
+          autoCorrect={false}
+          accessibilityLabel="Buscar cliente"
+        />
       </View>
 
-      <View style={styles.abas}>
-        {(
-          [
-            ['rota', `Rota de hoje (${carteira.rota.length})`],
-            ['todos', `Todos (${carteira.rota.length + carteira.outros.length})`],
-          ] as const
-        ).map(([a, rotulo]) => (
-          <Pressable key={a} style={[styles.aba, aba === a && styles.abaAtiva]} onPress={() => setAba(a)}>
-            <Text style={[styles.abaTexto, aba === a && styles.abaTextoAtiva]}>{rotulo}</Text>
-          </Pressable>
-        ))}
+      <View style={styles.filtrosFaixa}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filtros} accessibilityRole="tablist">
+          {filtros.map((f) => {
+            const ativo = filtro === f.id;
+            return (
+              <Pressable
+                key={f.id}
+                style={[styles.filtro, ativo && styles.filtroAtivo]}
+                onPress={() => setFiltro(f.id)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: ativo }}
+              >
+                <Text style={[styles.filtroTexto, ativo && styles.filtroTextoAtivo]}>{`${f.nome} · ${f.qtd}`}</Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
       </View>
 
-      <TextInput
-        style={styles.busca}
-        value={busca}
-        onChangeText={setBusca}
-        placeholder="Buscar por nome, código ou CNPJ"
-        placeholderTextColor={cores.textoTerciario}
-        autoCorrect={false}
-      />
-
-      {semSituacaoDoDia && (
-        <Text style={styles.aviso}>Sem conexão: a situação de hoje de cada cliente aparece quando a rede voltar.</Text>
+      {legenda && (
+        <View style={styles.legenda} accessibilityLabel="Legenda das situações">
+          {legendaDaCarteira(limiteDias).map((l) => (
+            <View key={l.chip.chave} style={styles.legendaLinha}>
+              <View style={{ width: 150 }}>
+                <ChipSituacao chip={l.chip} />
+              </View>
+              <Text style={styles.legendaTexto}>{l.texto}</Text>
+            </View>
+          ))}
+        </View>
       )}
+
+      {semSituacaoDoDia && <Text style={styles.aviso}>Sem conexão: a rota e a situação de hoje de cada cliente aparecem quando a rede voltar.</Text>}
+      <Text style={styles.resumo}>{resumoDoDia}</Text>
 
       <FlatList
         data={lista}
@@ -130,110 +188,100 @@ export function CarteiraScreen({ navigation }: Props) {
           <View style={styles.centro}>
             <MaterialCommunityIcons name="account-group-outline" size={40} color={cores.textoTerciario} />
             <Text style={styles.textoSecundario}>
-              {termo ? 'Nenhum cliente encontrado.' : aba === 'rota' ? 'Nenhum cliente na rota de hoje.' : 'Nenhum cliente na sua carteira.'}
+              {busca.trim() ? 'Nenhum cliente encontrado.' : filtro === 'hoje' ? 'Nenhum cliente na rota de hoje.' : filtro === 'todos' ? 'Nenhum cliente na sua carteira.' : 'Nenhum cliente nesta situação.'}
             </Text>
           </View>
         }
-        renderItem={({ item }) => (
-          <ClienteCard
-            item={item}
-            onPress={() => navigation.navigate('Cliente', { cliente: item.cliente, ordemServico: item.ordemServico ?? undefined })}
-          />
-        )}
+        renderItem={({ item }) => <ClienteCard item={item} hoje={hoje} limiteDias={limiteDias} onPress={() => setEscolhido(item)} />}
       />
+
+      <FolhaCliente item={escolhido} hoje={hoje} limiteDias={limiteDias} onFechar={() => setEscolhido(null)} />
     </View>
   );
 }
 
-function Resumo({ valor, rotulo, cor = cores.texto }: { valor: number; rotulo: string; cor?: string }) {
-  return (
-    <View style={styles.resumoItem}>
-      <Text style={[styles.resumoValor, { color: cor }]}>{valor}</Text>
-      <Text style={styles.resumoRotulo}>{rotulo}</Text>
-    </View>
-  );
-}
-
-function ClienteCard({ item, onPress }: { item: ItemCarteira; onPress: () => void }) {
-  const situacao = SITUACAO_CLIENTE[item.situacao];
+export function ClienteCard({ item, hoje, limiteDias, onPress }: { item: ItemCarteira; hoje: string; limiteDias: number; onPress: () => void }) {
   const { cliente } = item;
+  const r = resumoComercial(item, hoje, limiteDias);
+  const chips = chipsDoCliente(item, hoje, limiteDias);
   return (
-    <Pressable style={({ pressed }) => [styles.card, pressed && styles.cardPressionado]} onPress={onPress}>
-      <View style={{ flex: 1, gap: 2 }}>
+    <Pressable style={({ pressed }) => [styles.card, pressed && styles.cardPressionado]} onPress={onPress} accessibilityRole="button" accessibilityHint="Abre as ações do cliente">
+      <View style={styles.cardTopo}>
         <Text style={styles.cardNome} numberOfLines={1}>
           {cliente.fantasia}
         </Text>
-        <Text style={styles.textoSecundario} numberOfLines={1}>
-          {[cliente.codigo_externo && `Cód. ${cliente.codigo_externo}`, cliente.bairro, cliente.cidade].filter(Boolean).join(' · ')}
-        </Text>
-        <View style={[styles.chip, { backgroundColor: situacao.fundo }]}>
-          <Text style={[styles.chipTexto, { color: situacao.cor }]}>{situacao.label}</Text>
-        </View>
+        {!!cliente.codigo_externo && <Text style={styles.codigo}>Cód. {cliente.codigo_externo}</Text>}
+        {item.horario && <Text style={styles.horario}>{item.horario}</Text>}
       </View>
-      {item.horario && <Text style={styles.horario}>{item.horario}</Text>}
-      <MaterialCommunityIcons name="chevron-right" size={22} color={cores.textoTerciario} />
+      {chips.length > 0 && (
+        <View style={styles.chips}>
+          {chips.map((c) => (
+            <ChipSituacao key={c.chave} chip={c} />
+          ))}
+        </View>
+      )}
+      <View style={styles.cardRodape}>
+        <Text style={[styles.cardInfo, { flex: 1 }]}>
+          Crédito disp.{' '}
+          <Text style={[styles.cardInfoValor, r.creditoEstourado && { color: cores.erroTexto }]}>{r.creditoDisponivel !== null ? formatarMoeda(r.creditoDisponivel) : '—'}</Text>
+        </Text>
+        <Text style={styles.cardInfo}>
+          {r.diasSemCompra === 0 ? (
+            <Text style={styles.cardInfoValor}>Comprou hoje</Text>
+          ) : (
+            <>
+              Comprou <Text style={[styles.cardInfoValor, r.semCompra && { color: cores.acentoTexto }]}>{textoUltimaCompra(r.diasSemCompra)}</Text>
+            </>
+          )}
+        </Text>
+      </View>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: cores.fundo },
-  resumo: {
+  topoDireita: { flexDirection: 'row', alignItems: 'center', gap: espaco.md },
+  botaoLegenda: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 32, paddingHorizontal: 10, borderRadius: raio.pill, borderWidth: 1, borderColor: cores.primariaBorda, backgroundColor: cores.primariaClara },
+  botaoLegendaTexto: { fontSize: 13, fontWeight: '600', color: cores.primaria },
+  buscaCaixa: {
     flexDirection: 'row',
+    alignItems: 'center',
+    gap: espaco.sm,
     marginHorizontal: espaco.lg,
     marginTop: espaco.md,
-    backgroundColor: cores.fundoCard,
-    borderRadius: raio.lg,
-    borderWidth: 1,
-    borderColor: cores.borda,
-    paddingVertical: espaco.md,
-  },
-  resumoItem: { flex: 1, alignItems: 'center' },
-  resumoValor: { ...tipografia.titulo },
-  resumoRotulo: { ...tipografia.legenda, color: cores.textoSecundario },
-  abas: { flexDirection: 'row', gap: espaco.sm, paddingHorizontal: espaco.lg, paddingTop: espaco.md },
-  aba: {
-    borderRadius: raio.pill,
-    borderWidth: 1,
-    borderColor: cores.borda,
+    height: 44,
     paddingHorizontal: espaco.md,
-    paddingVertical: 6,
-    backgroundColor: cores.fundoCard,
-  },
-  abaAtiva: { backgroundColor: cores.primaria, borderColor: cores.primaria },
-  abaTexto: { ...tipografia.legenda, color: cores.textoSecundario },
-  abaTextoAtiva: { color: cores.onPrimaria },
-  busca: {
-    marginHorizontal: espaco.lg,
-    marginTop: espaco.md,
     backgroundColor: cores.fundoCard,
     borderRadius: raio.md,
     borderWidth: 1,
     borderColor: cores.borda,
-    paddingHorizontal: espaco.md,
-    paddingVertical: 10,
-    color: cores.texto,
   },
+  busca: { flex: 1, color: cores.texto, fontSize: 14, paddingVertical: 0 },
+  filtrosFaixa: { marginTop: espaco.md, backgroundColor: cores.fundoCard, borderTopWidth: 1, borderBottomWidth: 1, borderColor: cores.borda },
+  filtros: { gap: espaco.sm, paddingHorizontal: espaco.lg, paddingVertical: 10 },
+  filtro: { height: 36, justifyContent: 'center', paddingHorizontal: espaco.md, borderRadius: raio.pill, borderWidth: 1, borderColor: cores.bordaForte, backgroundColor: cores.fundoCard },
+  filtroAtivo: { backgroundColor: cores.primaria, borderColor: cores.primaria },
+  filtroTexto: { fontSize: 13, fontWeight: '600', color: cores.texto },
+  filtroTextoAtivo: { color: cores.onPrimaria },
+  legenda: { marginHorizontal: espaco.lg, marginTop: 10, padding: espaco.md, gap: 7, backgroundColor: cores.fundoCard, borderWidth: 1, borderColor: cores.borda, borderRadius: raio.md },
+  legendaLinha: { flexDirection: 'row', alignItems: 'center', gap: espaco.sm },
+  legendaTexto: { flex: 1, fontSize: 12, lineHeight: 16, color: cores.textoSecundario },
   aviso: { ...tipografia.legenda, color: cores.acentoTexto, marginHorizontal: espaco.lg, marginTop: espaco.sm },
-  lista: { padding: espaco.lg, gap: espaco.md, paddingBottom: 96 },
+  resumo: { fontSize: 12, color: cores.textoSecundario, paddingHorizontal: espaco.lg, paddingTop: 10 },
+  lista: { padding: espaco.lg, paddingTop: espaco.sm, gap: espaco.sm, paddingBottom: 96 },
   centro: { alignItems: 'center', justifyContent: 'center', padding: espaco.xl, gap: espaco.md },
-  textoSecundario: { ...tipografia.corpoSecundario, color: cores.textoSecundario },
+  textoSecundario: { ...tipografia.corpoSecundario, color: cores.textoSecundario, textAlign: 'center' },
   botao: { backgroundColor: cores.primaria, borderRadius: raio.sm, paddingHorizontal: espaco.lg, paddingVertical: 10 },
   botaoTexto: { color: cores.onPrimaria, fontWeight: '600' },
-  card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: espaco.md,
-    backgroundColor: cores.fundoCard,
-    borderRadius: raio.lg,
-    borderWidth: 1,
-    borderColor: cores.borda,
-    padding: espaco.md,
-    ...sombraCard,
-  },
+  card: { backgroundColor: cores.fundoCard, borderRadius: raio.md + 2, borderWidth: 1, borderColor: cores.borda, paddingHorizontal: espaco.md, paddingVertical: 10, gap: 6 },
   cardPressionado: { backgroundColor: cores.divisor },
-  cardNome: { ...tipografia.destaque, color: cores.texto },
+  cardTopo: { flexDirection: 'row', alignItems: 'baseline', gap: espaco.sm },
+  cardNome: { ...tipografia.destaque, color: cores.texto, flex: 1 },
+  codigo: { fontSize: 12, color: cores.textoSecundario },
   horario: { ...tipografia.rotulo, color: cores.textoSecundario },
-  chip: { alignSelf: 'flex-start', borderRadius: raio.pill, paddingHorizontal: 8, paddingVertical: 2, marginTop: 4 },
-  chipTexto: { ...tipografia.legenda },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  cardRodape: { flexDirection: 'row', gap: espaco.md },
+  cardInfo: { fontSize: 12, color: cores.textoSecundario },
+  cardInfoValor: { fontWeight: '700', color: cores.texto, fontVariant: ['tabular-nums'] },
 });

@@ -110,4 +110,9 @@ export const cores = {
 
   // Botão sobre a foto (remover a folha do pedido por foto, docs/134): neutro 900 translúcido.
   sobreFoto: 'rgba(17,24,39,0.7)',
+
+  // Carteira e ficha do cliente do vendedor (docs/138): chips de situação e véu da folha rápida.
+  primariaTexto: indigo[800],
+  erroMedio: vermelho[100],
+  veu: 'rgba(17,24,39,0.45)',
 } as const;

@@ -1,58 +1,66 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { StatusBar } from 'expo-status-bar';
 import { useLayoutEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ChipSituacao } from '../components/cliente/ChipSituacao';
+import { useAcoesCliente } from '../components/cliente/useAcoesCliente';
 import { usePedidosNaFila } from '../components/PedidosNaFila';
 import { dataLocal } from '../lib/acompanhamentos';
 import { buscarCondicoesPagamento } from '../lib/api/condicoesPagamento';
+import { buscarCarteiraDiasSemCompra, buscarMixCliente, buscarOcorrenciasTrade, duplicarPedidoVenda, type ProdutoFicha } from '../lib/api/fichaCliente';
 import { buscarPedidosLoja, type PedidoLoja } from '../lib/api/historicoLoja';
 import { listarMinhasNaoVendas } from '../lib/api/naoVendas';
-import { buscarPedidoSemVisitaPermitido } from '../lib/api/parametros';
 import { listarMeusPedidosVenda } from '../lib/api/pedidosVenda';
 import { buscarTitulosCliente } from '../lib/api/pontosVenda';
 import { useAuth } from '../lib/auth/AuthContext';
-import { SITUACAO_CLIENTE, situacaoDoCliente } from '../lib/carteira';
+import { situacaoDoCliente } from '../lib/carteira';
+import { avisoDoCliente, chipsDoCliente, DIAS_SEM_COMPRA_PADRAO, resumoComercial, textoUltimaCompra } from '../lib/carteiraVendedor';
+import { rotaExiste, ROTA_ACOMPANHAMENTO_PEDIDO, ROTA_PEDIDO_MUDOU } from '../lib/navegacaoVendedor';
+import { estaOnline } from '../lib/network';
 import { diaMes } from '../lib/pedidoLoja';
-import { formatarMoeda, paraCampo, seloErp, STATUS_PEDIDO_VENDA } from '../lib/pedidoVenda';
+import { formatarMoeda, mensagemErroPedido, paraCampo, seloErp, STATUS_PEDIDO_VENDA } from '../lib/pedidoVenda';
 import { indicadoresDoCliente } from '../lib/resumoVendedor';
 import { useRecarregarAoFocar } from '../lib/useRecarregarAoFocar';
+import { gerarUuidLocal } from '../lib/uuid';
 import type { VendasStackParamList } from '../navigation/VendasStack';
 import { cores, espaco, raio, tipografia } from '../theme';
 import type { OrdemServico, PedidoVenda, PontoVenda } from '../types/api';
+import { AbaMix } from './cliente/AbaMix';
+import { AbaTrade, podeIncluir } from './cliente/AbaTrade';
 import { Aviso, Celula, Etiqueta, Grupo } from './pedidoVenda/ui';
 
 export type ClienteParams = { cliente: PontoVenda; ordemServico?: OrdemServico };
 type Props = NativeStackScreenProps<VendasStackParamList, 'Cliente'>;
-type Aba = 'resumo' | 'financeiro' | 'pedidos' | 'cadastro';
+type Aba = 'resumo' | 'pedidos' | 'mix' | 'trade';
 type FiltroPedidos = 'todos' | 'app' | 'erp';
 
-const ABAS: [Aba, string][] = [
-  ['resumo', 'Resumo'],
-  ['financeiro', 'Financeiro'],
-  ['pedidos', 'Pedidos'],
-  ['cadastro', 'Cadastro'],
-];
 const STATUS_ERP: Record<PedidoLoja['status'], string> = { A_CAMINHO: 'A caminho', ATRASADO: 'Atrasado', ENTREGUE: 'Entregue', PENDENTE: 'A caminho' };
 
-// Ficha do cliente no modo vendas (docs/120, protótipo "Ficha do Cliente Horus"): dois caminhos —
-// abrir a visita (check-in) ou emitir o pedido direto (quando a empresa ou o perfil permite pedido
-// sem visita) — com o financeiro, o histórico de pedidos e o cadastro do ERP à mão. Só leitura.
+// Ficha do cliente no modo vendas (docs/120; abas do protótipo #434 no docs/138): Resumo, Pedidos,
+// Mix e Trade (Trade só em empresa com trade). Rodapé fixo com "Iniciar pedido" (abre a visita
+// sozinho onde a empresa exige visita), "Pedido por foto" e "Registrar não venda". Só existe no
+// VendasStack, ou seja, só no modo vendedor. O que era Financeiro e Cadastro foi para o Resumo
+// (docs/138 §5 lista onde ficou cada campo).
 export function ClienteScreen({ navigation, route }: Props) {
   const { cliente, ordemServico } = route.params;
   const insets = useSafeAreaInsets();
+  const queryClient = useQueryClient();
   const hoje = useMemo(() => dataLocal(new Date()), []);
   const ha90 = useMemo(() => dataLocal(new Date(Date.now() - 90 * 24 * 60 * 60 * 1000)), []);
   const { usuario } = useAuth();
   const [aba, setAba] = useState<Aba>('resumo');
   const [filtro, setFiltro] = useState<FiltroPedidos>('todos');
   const [aberto, setAberto] = useState<string | null>(null);
+  const acoes = useAcoesCliente(cliente, ordemServico);
+  const comTrade = usuario?.empresa?.trade_habilitado !== false;
 
   useLayoutEffect(() => navigation.setOptions({ headerShown: false }), [navigation]);
 
-  const semVisitaQuery = useQuery({ queryKey: ['pedido-sem-visita-permitido', usuario?.id], queryFn: () => buscarPedidoSemVisitaPermitido(usuario) });
+  const diasQuery = useQuery({ queryKey: ['carteira-dias-sem-compra'], queryFn: buscarCarteiraDiasSemCompra });
+  const limiteDias = diasQuery.data ?? DIAS_SEM_COMPRA_PADRAO;
   const condicoesQuery = useQuery({ queryKey: ['condicoes-pagamento'], queryFn: buscarCondicoesPagamento, retry: false });
   const pedidosHojeQuery = useQuery({
     queryKey: ['pedidos-venda-hoje', hoje],
@@ -66,20 +74,31 @@ export function ClienteScreen({ navigation, route }: Props) {
   const pedidosErpQuery = useQuery({ queryKey: ['pedidos-loja', cliente.id], queryFn: () => buscarPedidosLoja(cliente.id), retry: false });
   // Títulos um a um (rota de títulos da integração). Sem acesso ou sem integração: fica o resumo do crédito.
   const titulosQuery = useQuery({ queryKey: ['titulos-cliente', cliente.id], queryFn: () => buscarTitulosCliente(cliente.id), retry: false, enabled: cliente.credito !== undefined });
+  const mixQuery = useQuery({ queryKey: ['mix-compras', cliente.id], queryFn: () => buscarMixCliente(cliente.id), retry: false, enabled: acoes.emitePedido });
+  const tradeQuery = useQuery({ queryKey: ['ocorrencias-trade', cliente.id], queryFn: () => buscarOcorrenciasTrade(cliente.id), retry: false, enabled: acoes.emitePedido && comTrade });
   const titulos = titulosQuery.data?.titulos ?? [];
-  const { atualizando, puxarParaAtualizar } = useRecarregarAoFocar(pedidosHojeQuery.refetch, naoVendasQuery.refetch, pedidosAppQuery.refetch, pedidosErpQuery.refetch, titulosQuery.refetch);
+  const { atualizando, puxarParaAtualizar } = useRecarregarAoFocar(
+    pedidosHojeQuery.refetch,
+    naoVendasQuery.refetch,
+    pedidosAppQuery.refetch,
+    pedidosErpQuery.refetch,
+    titulosQuery.refetch,
+    mixQuery.refetch,
+    tradeQuery.refetch,
+  );
   const { pedidos: pedidosNaFila } = usePedidosNaFila();
 
   const naoVendas = (naoVendasQuery.data ?? []).filter((n) => n.ponto_venda?.id === cliente.id);
-  const situacao =
-    SITUACAO_CLIENTE[
-      situacaoDoCliente(
-        cliente.id,
-        pedidosHojeQuery.data?.pedidos_venda ?? [],
-        naoVendas.filter((n) => n.registrado_em && dataLocal(new Date(n.registrado_em)) === hoje),
-        new Set(pedidosNaFila.map((p) => p.pontoVenda.id)),
-      )
-    ];
+  const situacao = situacaoDoCliente(
+    cliente.id,
+    pedidosHojeQuery.data?.pedidos_venda ?? [],
+    naoVendas.filter((n) => n.registrado_em && dataLocal(new Date(n.registrado_em)) === hoje),
+    new Set(pedidosNaFila.map((p) => p.pontoVenda.id)),
+  );
+  const itemCarteira = { cliente, situacao, naRota: !!ordemServico };
+  const r = resumoComercial(itemCarteira, hoje, limiteDias);
+  const chips = chipsDoCliente(itemCarteira, hoje, limiteDias);
+  const aviso = avisoDoCliente(r, formatarMoeda);
   const pedidosApp = pedidosAppQuery.data?.pedidos_venda ?? [];
   const pedidosErp = pedidosErpQuery.data ?? [];
   const ind = indicadoresDoCliente(pedidosApp, pedidosErp.map((p) => p.data_pedido), hoje);
@@ -90,8 +109,8 @@ export function ClienteScreen({ navigation, route }: Props) {
   const nomeCobranca = (id: string | null | undefined) => (id ? condicoes?.cobrancas.find((c) => c.id === id)?.descricao : undefined);
   const nomeFilial = (id: string | null | undefined) => (id ? condicoes?.filiais?.find((f) => f.id === id)?.nome : undefined);
   const planosPermitidos = (comercial?.planos_permitidos ?? []).map(nomePlano).filter(Boolean).join(', ');
-  // Empresa ou perfil sem pedido fora de visita: o pedido nasce dentro da visita (o servidor confere).
-  const podeSemVisita = semVisitaQuery.data ?? false;
+  // Dias desde a última compra: a do ERP (cadastro) ou a dos pedidos que o app conhece, a mais recente.
+  const diasUltima = [r.diasSemCompra, ind.diasDesdeUltimaCompra].filter((d): d is number => d !== null).reduce<number | null>((m, d) => (m === null ? d : Math.min(m, d)), null);
 
   const iniciais = cliente.fantasia
     .split(/\s+/)
@@ -103,26 +122,59 @@ export function ClienteScreen({ navigation, route }: Props) {
     .filter(Boolean)
     .join(' · ');
 
-  // Itens do pedido antigo, no formato da "repetir última compra" (lib: linhasDaUltimaCompra).
-  const repetir = (p: PedidoVenda) =>
-    navigation.navigate('PedidoVenda', {
-      pontoVenda: { id: cliente.id, fantasia: cliente.fantasia },
-      repetirItens: (p.itens ?? [])
-        .filter((i) => i.produto)
-        .map((i) => ({
-          produto: {
-            id: i.produto!.id,
-            descricao: i.produto!.descricao,
-            codigo_barras: i.produto!.codigo_barras,
-            codigo_externo: i.produto!.codigo_externo,
-            preco_tabela: i.preco_tabela,
-            desconto_maximo_pct: i.desconto_maximo_pct,
-          },
-          quantidade: i.quantidade,
-        })),
-    });
-  const abrirVisita = () => navigation.navigate('PontoVendaCheckin', { pontoVenda: cliente, ordemServico });
-  const emitirPedido = () => navigation.navigate('PedidoVenda', { pontoVenda: { id: cliente.id, fantasia: cliente.fantasia } });
+  // Últimas compras: pedidos do app enviados e faturados do ERP, os 3 mais recentes.
+  const ultimasCompras = [
+    ...pedidosApp.filter((p) => p.status !== 'RASCUNHO' && p.status !== 'CANCELADO').map((p) => ({ id: p.id, data: dataLocal(new Date(p.created_at)), titulo: p.erp?.numero_pedido ? `Pedido ${p.erp.numero_pedido}` : 'Emitido no app', sub: `${p.total_itens ?? p.itens?.length ?? 0} itens`, valor: formatarMoeda(p.total) })),
+    ...pedidosErp.map((p) => ({ id: p.id, data: p.data_pedido.slice(0, 10), titulo: p.numero_nf ? `NF ${p.numero_nf}` : `Pedido ${p.numero_pedido}`, sub: `${p.itens.length} itens · ${STATUS_ERP[p.status].toLowerCase()}`, valor: '' })),
+  ]
+    .sort((a, b) => b.data.localeCompare(a.data))
+    .slice(0, 3);
+
+  const duplicar = useMutation({
+    mutationFn: async (p: PedidoVenda) => {
+      if (!(await estaOnline())) throw new Error('offline');
+      return duplicarPedidoVenda(p.id, gerarUuidLocal());
+    },
+    onSuccess: ({ pedido_venda: novo, mudancas }) => {
+      void queryClient.invalidateQueries({ queryKey: ['pedidos-venda-cliente', cliente.id] });
+      if (rotaExiste(navigation, ROTA_PEDIDO_MUDOU)) {
+        (navigation.navigate as (rota: string, params: object) => void)(ROTA_PEDIDO_MUDOU, { pedidoUuid: novo.id, mudancas });
+        return;
+      }
+      navigation.navigate('PedidoVenda', { pedidoId: novo.id });
+      if (mudancas.length) Alert.alert('O que mudou na cópia', mudancas.map((m) => `• ${m.mensagem}`).join('\n'));
+    },
+    onError: (err) =>
+      Alert.alert(
+        'Não deu para duplicar',
+        err instanceof Error && err.message === 'offline' ? 'Duplicar precisa de internet: o preço e as regras de hoje são conferidos no servidor.' : mensagemErroPedido(err, 'Tente de novo em instantes.'),
+      ),
+  });
+
+  function acompanhar(p: PedidoVenda) {
+    if (rotaExiste(navigation, ROTA_ACOMPANHAMENTO_PEDIDO)) {
+      (navigation.navigate as (rota: string, params: object) => void)(ROTA_ACOMPANHAMENTO_PEDIDO, { pedidoUuid: p.id });
+    } else {
+      navigation.navigate('PedidoVenda', { pedidoId: p.id });
+    }
+  }
+
+  function incluirNoPedido(produto: ProdutoFicha) {
+    if (!podeIncluir(produto)) return;
+    acoes.incluirNoPedido([
+      {
+        produto: {
+          id: produto.id,
+          descricao: produto.descricao,
+          codigo_barras: produto.codigo_barras,
+          codigo_externo: produto.codigo_externo,
+          preco_tabela: produto.preco_tabela,
+          desconto_maximo_pct: produto.desconto_maximo_pct,
+        },
+        quantidade: 1,
+      },
+    ]);
+  }
 
   function navegar() {
     const temCoordenada = Number.isFinite(cliente.latitude) && Number.isFinite(cliente.longitude) && (cliente.latitude !== 0 || cliente.longitude !== 0);
@@ -152,6 +204,14 @@ export function ClienteScreen({ navigation, route }: Props) {
     void Linking.openURL(`tel:${cliente.telefone.replace(/[^\d+]/g, '')}`).catch(() => Alert.alert('Telefone', cliente.telefone!));
   }
 
+  const qtdTrade = tradeQuery.data?.ocorrencias.length ?? 0;
+  const abas: [Aba, string][] = [
+    ['resumo', 'Resumo'],
+    ['pedidos', 'Pedidos'],
+    ...(acoes.emitePedido ? ([['mix', 'Mix']] as [Aba, string][]) : []),
+    ...(acoes.emitePedido && comTrade ? ([['trade', qtdTrade ? `Trade (${qtdTrade})` : 'Trade']] as [Aba, string][]) : []),
+  ];
+
   return (
     <View style={s.tela}>
       <StatusBar style="light" />
@@ -159,7 +219,8 @@ export function ClienteScreen({ navigation, route }: Props) {
         <View style={s.barra}>
           <BotaoTopo icone="arrow-left" rotulo="Voltar" onPress={() => navigation.goBack()} />
           <View style={{ flex: 1 }} />
-          <BotaoTopo icone="navigation-variant-outline" rotulo="Abrir navegação" onPress={navegar} />
+          <BotaoTopo icone="map-marker-check-outline" rotulo="Abrir visita (check-in)" onPress={acoes.abrirVisita} />
+          <BotaoTopo icone="navigation-variant-outline" rotulo="Abrir navegação até o cliente" onPress={navegar} />
           <BotaoTopo icone="phone-outline" rotulo="Ligar para o cliente" onPress={ligar} />
         </View>
         <View style={s.quem}>
@@ -171,7 +232,7 @@ export function ClienteScreen({ navigation, route }: Props) {
               {cliente.fantasia}
             </Text>
             <Text style={s.sub} numberOfLines={1}>
-              {[cliente.razao_social !== cliente.fantasia ? cliente.razao_social : null, cliente.codigo_externo ? `cód. ${cliente.codigo_externo}` : null].filter(Boolean).join(' · ')}
+              {[cliente.codigo_externo ? `Cód. ${cliente.codigo_externo}` : null, cliente.razao_social !== cliente.fantasia ? cliente.razao_social : null].filter(Boolean).join(' · ')}
             </Text>
             {!!endereco && (
               <Text style={s.sub} numberOfLines={1}>
@@ -180,15 +241,17 @@ export function ClienteScreen({ navigation, route }: Props) {
             )}
           </View>
         </View>
-        <View style={s.chips}>
-          {comercial && <Chip texto={comercial.bloqueado ? 'Bloqueado no ERP' : 'Liberado'} tom={comercial.bloqueado ? 'erro' : 'ok'} />}
-          <Chip texto={`Hoje: ${situacao.label}`} tom="ambar" />
-          {ind.diasDesdeUltimaCompra !== null && <Chip texto={ind.diasDesdeUltimaCompra === 0 ? 'Comprou hoje' : `Última compra há ${ind.diasDesdeUltimaCompra} ${ind.diasDesdeUltimaCompra === 1 ? 'dia' : 'dias'}`} />}
-        </View>
+        {chips.length > 0 && (
+          <View style={s.chips}>
+            {chips.map((c) => (
+              <ChipSituacao key={c.chave} chip={c} grande />
+            ))}
+          </View>
+        )}
       </View>
 
       <View style={s.abas} accessibilityRole="tablist">
-        {ABAS.map(([id, rotulo]) => (
+        {abas.map(([id, rotulo]) => (
           <Pressable key={id} style={[s.aba, aba === id && s.abaMarcada]} onPress={() => setAba(id)} accessibilityRole="tab" accessibilityState={{ selected: aba === id }}>
             <Text style={[s.abaTexto, aba === id && s.abaTextoMarcado]}>{rotulo}</Text>
           </Pressable>
@@ -198,55 +261,60 @@ export function ClienteScreen({ navigation, route }: Props) {
       <ScrollView contentContainerStyle={s.conteudo} refreshControl={<RefreshControl refreshing={atualizando} onRefresh={puxarParaAtualizar} />}>
         {aba === 'resumo' && (
           <>
-            {comercial?.bloqueado && <Aviso nivel="impede" icone="lock-outline">{`Cliente bloqueado no ERP${comercial.motivo_bloqueio ? `: ${comercial.motivo_bloqueio}` : '.'}`}</Aviso>}
+            {!!aviso && (
+              <Aviso nivel="impede" icone={r.bloqueado ? 'lock-outline' : 'alert-circle-outline'}>
+                {aviso}
+              </Aviso>
+            )}
+            {!!cliente.observacao_comercial && (
+              <View style={s.recado}>
+                <Text style={s.recadoRotulo}>Recado do ERP</Text>
+                <Text style={s.recadoTexto}>{cliente.observacao_comercial}</Text>
+              </View>
+            )}
+            {!!acoes.verSugestao && (
+              <Pressable style={({ pressed }) => [s.sugestao, pressed && { opacity: 0.85 }]} onPress={acoes.verSugestao} accessibilityRole="button">
+                <View style={s.sugestaoIcone}>
+                  <MaterialCommunityIcons name="creation" size={22} color={cores.onPrimaria} />
+                </View>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={s.sugestaoTitulo}>Ver sugestão de pedido</Text>
+                  <Text style={s.sugestaoSub}>Itens pelo giro, pela frequência e pelo mix do cliente</Text>
+                </View>
+                <MaterialCommunityIcons name="chevron-right" size={20} color={cores.primariaEscura} />
+              </Pressable>
+            )}
             <View style={s.kpis}>
-              <Kpi valor={credito?.disponivel != null ? formatarMoeda(credito.disponivel) : '—'} rotulo="crédito disponível" />
               <Kpi
-                valor={credito?.titulos_vencidos ? formatarMoeda(credito.titulos_vencidos) : 'Nenhum'}
-                rotulo={credito?.titulos_vencidos_qtd ? `${credito.titulos_vencidos_qtd} ${credito.titulos_vencidos_qtd === 1 ? 'título vencido' : 'títulos vencidos'}` : 'título vencido'}
-                alerta={!!credito?.titulos_vencidos}
+                rotulo="Crédito disponível"
+                valor={credito?.disponivel != null ? formatarMoeda(credito.disponivel) : '—'}
+                sub={credito?.limite != null ? `limite ${formatarMoeda(credito.limite)}` : 'o ERP não mandou o limite'}
+                cor={r.creditoEstourado ? cores.erroTexto : undefined}
               />
-              <Kpi valor={ind.frequenciaDias !== null ? `a cada ${ind.frequenciaDias} dias` : '—'} rotulo="frequência de compra" />
-              <Kpi valor={ind.ticketMedio !== null ? formatarMoeda(ind.ticketMedio) : '—'} rotulo="ticket médio (90 dias)" />
+              <Kpi
+                rotulo="Última compra"
+                valor={textoUltimaCompra(diasUltima)}
+                sub={ind.frequenciaDias !== null ? `compra a cada ${ind.frequenciaDias} dias` : 'frequência sem dados'}
+                cor={diasUltima !== null && diasUltima > limiteDias ? cores.acentoTexto : undefined}
+              />
+              <Kpi
+                rotulo="Em atraso"
+                valor={credito?.titulos_vencidos ? formatarMoeda(credito.titulos_vencidos) : credito ? 'Nenhum' : '—'}
+                sub={credito?.titulos_vencidos_qtd ? `${credito.titulos_vencidos_qtd} ${credito.titulos_vencidos_qtd === 1 ? 'título vencido' : 'títulos vencidos'}` : 'títulos vencidos'}
+                cor={credito?.titulos_vencidos ? cores.erroTexto : undefined}
+              />
+              <Kpi rotulo="Ticket médio" valor={ind.ticketMedio !== null ? formatarMoeda(ind.ticketMedio) : '—'} sub="pedidos do app, 90 dias" />
             </View>
-            {pedidosApp[0] && (
-              <Grupo titulo="Último pedido">
-                <PedidoApp pedido={pedidosApp[0]} aberto={aberto === pedidosApp[0].id} onAlternar={() => setAberto(aberto === pedidosApp[0].id ? null : pedidosApp[0].id)} onAbrir={() => navigation.navigate('PedidoVenda', { pedidoId: pedidosApp[0].id })} onRepetir={() => repetir(pedidosApp[0])} primeiro />
-              </Grupo>
-            )}
-            {comercial && (
-              <Grupo titulo="Condições do cliente">
-                <Celula primeira rotulo="Plano padrão" valor={nomePlano(comercial.plano_pagamento_padrao_id) ?? '—'} />
-                <Celula rotulo="Cobrança padrão" valor={nomeCobranca(comercial.cobranca_padrao_id) ?? '—'} />
-                {!!nomeFilial(comercial.filial_id) && <Celula rotulo="Filial que fatura" valor={nomeFilial(comercial.filial_id)} />}
-              </Grupo>
-            )}
-            {naoVendas.length > 0 && (
-              <Grupo titulo="Não vendas recentes">
-                {naoVendas.slice(0, 3).map((n, i) => (
-                  <Celula key={n.id} primeira={i === 0} rotulo={n.motivo?.descricao ?? 'Sem motivo'} valor={n.registrado_em ? new Date(n.registrado_em).toLocaleDateString('pt-BR') : ''} />
-                ))}
-              </Grupo>
-            )}
-          </>
-        )}
-
-        {aba === 'financeiro' && (
-          <>
-            {comercial?.bloqueado ? (
-              <Aviso nivel="impede" icone="lock-outline">{`Bloqueado no ERP${comercial.motivo_bloqueio ? `: ${comercial.motivo_bloqueio}` : '.'}`}</Aviso>
-            ) : credito ? (
-              <Aviso nivel="ok">{`Liberado para vender. Atualizado pelo ERP em ${new Date(credito.atualizado_em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}.`}</Aviso>
-            ) : null}
             {credito ? (
               <Grupo titulo="Crédito">
                 <CartaoCredito limite={credito.limite} disponivel={credito.disponivel} vencido={credito.titulos_vencidos} />
+                <Text style={s.atualizado}>{`Atualizado pelo ERP em ${new Date(credito.atualizado_em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}.`}</Text>
               </Grupo>
             ) : (
-              <Text style={s.vazio}>O ERP ainda não mandou o crédito deste cliente.</Text>
+              cliente.credito !== undefined && <Text style={s.vazio}>O ERP ainda não mandou o crédito deste cliente.</Text>
             )}
             {credito && (
-              <Grupo titulo={titulos.length ? `Títulos em aberto (${titulos.length})` : 'Títulos'}>
+              <Grupo titulo={titulos.length ? `Títulos em aberto (${titulos.length}) · ${formatarMoeda(titulos.reduce((t, x) => t + x.valor, 0))}` : 'Títulos'}>
                 {titulos.length > 0 ? (
                   titulos.map((t, i) => (
                     <Celula
@@ -270,13 +338,58 @@ export function ClienteScreen({ navigation, route }: Props) {
                 )}
               </Grupo>
             )}
-            {comercial && (
-              <Grupo titulo="Pode comprar com">
-                <Celula primeira rotulo="Planos permitidos" valor={planosPermitidos || 'Todos'} />
-                <Celula rotulo="Plano padrão" valor={nomePlano(comercial.plano_pagamento_padrao_id) ?? '—'} />
-                <Celula rotulo="Cobrança padrão" valor={nomeCobranca(comercial.cobranca_padrao_id) ?? '—'} />
+            {ultimasCompras.length > 0 && (
+              <Grupo titulo="Últimas compras">
+                {ultimasCompras.map((c, i) => (
+                  <Celula key={c.id} primeira={i === 0} rotulo={`${dataBr(c.data).slice(0, 5)} · ${c.titulo}`} sub={c.sub} valor={c.valor || undefined} />
+                ))}
               </Grupo>
             )}
+            <Grupo titulo="Condições">
+              <Celula primeira rotulo="Plano padrão" valor={nomePlano(comercial?.plano_pagamento_padrao_id) ?? '—'} />
+              <Celula rotulo="Cobrança padrão" valor={nomeCobranca(comercial?.cobranca_padrao_id) ?? '—'} />
+              {comercial && <Celula rotulo="Planos permitidos" valor={planosPermitidos || 'Todos'} />}
+              {!!nomeFilial(comercial?.filial_id) && <Celula rotulo="Filial que fatura" valor={nomeFilial(comercial?.filial_id)} />}
+              {!!(cliente.contato_nome || cliente.contato_telefone) && (
+                <Celula rotulo={cliente.contato_nome ? `Comprador: ${cliente.contato_nome}` : 'Comprador'} sub={cliente.contato_telefone ?? null}>
+                  {!!cliente.contato_telefone && (
+                    <View style={{ flexDirection: 'row', gap: espaco.sm }}>
+                      <Pressable style={s.acaoContato} onPress={() => ligarComprador(false)} accessibilityRole="button" accessibilityLabel="Ligar para o comprador" hitSlop={4}>
+                        <MaterialCommunityIcons name="phone-outline" size={20} color={cores.primaria} />
+                      </Pressable>
+                      <Pressable style={s.acaoContato} onPress={() => ligarComprador(true)} accessibilityRole="button" accessibilityLabel="Chamar o comprador no WhatsApp" hitSlop={4}>
+                        <MaterialCommunityIcons name="whatsapp" size={20} color={cores.primaria} />
+                      </Pressable>
+                    </View>
+                  )}
+                </Celula>
+              )}
+              {!!cliente.cliente_desde && <Celula rotulo="Cliente desde" sub={haQuanto(cliente.cliente_desde, hoje, true)} valor={dataBr(cliente.cliente_desde)} />}
+              {!!cliente.ultima_compra_em && <Celula rotulo="Última compra no ERP" sub={haQuanto(cliente.ultima_compra_em, hoje, false)} valor={dataBr(cliente.ultima_compra_em)} />}
+            </Grupo>
+            {naoVendas.length > 0 && (
+              <Grupo titulo="Não vendas recentes">
+                {naoVendas.slice(0, 3).map((n, i) => (
+                  <Celula key={n.id} primeira={i === 0} rotulo={n.motivo?.descricao ?? 'Sem motivo'} valor={n.registrado_em ? new Date(n.registrado_em).toLocaleDateString('pt-BR') : ''} />
+                ))}
+              </Grupo>
+            )}
+            <Grupo titulo="Cadastro do ERP">
+              <Celula primeira rotulo="Razão social" valor={cliente.razao_social} />
+              <Celula rotulo="CNPJ" sub={cliente.tipo_pessoa === 'F' ? 'Pessoa física' : cliente.tipo_pessoa === 'J' ? 'Pessoa jurídica' : null} valor={cliente.cnpj ?? '—'} />
+              {!!cliente.inscricao_estadual && <Celula rotulo="Inscrição estadual" valor={cliente.inscricao_estadual} />}
+              <Celula rotulo="Código no ERP" valor={cliente.codigo_externo ?? '—'} />
+              <Celula
+                rotulo="Endereço"
+                sub={[cliente.complemento, cliente.bairro, [cliente.cidade, cliente.uf].filter(Boolean).join('/')].filter(Boolean).join(' · ') || null}
+                valor={[cliente.endereco, cliente.numero].filter(Boolean).join(', ') || '—'}
+                onPress={navegar}
+              />
+              {!!cliente.ponto_referencia && <Celula rotulo="Referência" valor={cliente.ponto_referencia} />}
+              <Celula rotulo="Telefone" valor={cliente.telefone ?? '—'} onPress={cliente.telefone ? ligar : undefined} />
+              {!!cliente.email && <Celula rotulo="E-mail" valor={cliente.email} />}
+              {!!cliente.email_nfe && cliente.email_nfe !== cliente.email && <Celula rotulo="E-mail da NF-e" valor={cliente.email_nfe} />}
+            </Grupo>
           </>
         )}
 
@@ -291,125 +404,71 @@ export function ClienteScreen({ navigation, route }: Props) {
                 ] as [FiltroPedidos, string][]
               ).map(([id, rotulo]) => (
                 <Pressable key={id} style={[s.filtro, filtro === id && s.filtroMarcado]} onPress={() => setFiltro(id)} accessibilityRole="button" accessibilityState={{ selected: filtro === id }}>
-                  <Text style={[s.filtroTexto, filtro === id && { color: cores.branco }]}>{rotulo}</Text>
+                  <Text style={[s.filtroTexto, filtro === id && { color: cores.onPrimaria }]}>{rotulo}</Text>
                 </Pressable>
               ))}
             </View>
             <View style={s.kpis}>
-              <Kpi valor={formatarMoeda(ind.compradoEm90Dias)} rotulo="emitido no app em 90 dias" />
-              <Kpi valor={`${ind.pedidosEm90Dias} ${ind.pedidosEm90Dias === 1 ? 'pedido' : 'pedidos'}`} rotulo="no app em 90 dias" />
+              <Kpi valor={formatarMoeda(ind.compradoEm90Dias)} rotulo="Emitido no app em 90 dias" />
+              <Kpi valor={`${ind.pedidosEm90Dias} ${ind.pedidosEm90Dias === 1 ? 'pedido' : 'pedidos'}`} rotulo="No app em 90 dias" />
             </View>
             {pedidosAppQuery.isLoading || pedidosErpQuery.isLoading ? (
               <ActivityIndicator color={cores.primaria} />
             ) : (
-              <View style={s.lista}>
+              <>
                 {filtro !== 'erp' &&
-                  pedidosApp.map((p, i) => (
+                  pedidosApp.map((p) => (
                     <PedidoApp
                       key={p.id}
                       pedido={p}
-                      primeiro={i === 0}
                       aberto={aberto === p.id}
                       onAlternar={() => setAberto(aberto === p.id ? null : p.id)}
-                      onAbrir={() => navigation.navigate('PedidoVenda', { pedidoId: p.id })}
-                      onRepetir={() => repetir(p)}
+                      onAcompanhar={() => acompanhar(p)}
+                      onDuplicar={acoes.emitePedido && (p.itens?.length ?? 0) > 0 ? () => duplicar.mutate(p) : undefined}
+                      duplicando={duplicar.isPending && duplicar.variables?.id === p.id}
                     />
                   ))}
-                {filtro !== 'app' &&
-                  pedidosErp.map((p, i) => (
-                    <PedidoErp key={p.id} pedido={p} primeiro={i === 0 && (filtro === 'erp' || pedidosApp.length === 0)} aberto={aberto === p.id} onAlternar={() => setAberto(aberto === p.id ? null : p.id)} />
-                  ))}
+                {filtro !== 'app' && pedidosErp.length > 0 && (
+                  <View style={s.lista}>
+                    {pedidosErp.map((p, i) => (
+                      <PedidoErp key={p.id} pedido={p} primeiro={i === 0} aberto={aberto === p.id} onAlternar={() => setAberto(aberto === p.id ? null : p.id)} />
+                    ))}
+                  </View>
+                )}
                 {(filtro === 'app' ? pedidosApp.length : filtro === 'erp' ? pedidosErp.length : pedidosApp.length + pedidosErp.length) === 0 && (
                   <Text style={s.vazio}>{pedidosAppQuery.isError ? 'Sem conexão para buscar os pedidos.' : 'Nenhum pedido ainda.'}</Text>
                 )}
-              </View>
+              </>
             )}
           </>
         )}
 
-        {aba === 'cadastro' && (
-          <>
-            <Pressable style={({ pressed }) => [s.navegar, pressed && { opacity: 0.85 }]} onPress={navegar} accessibilityRole="button">
-              <MaterialCommunityIcons name="navigation-variant" size={22} color={cores.onPrimaria} />
-              <View style={{ flex: 1 }}>
-                <Text style={s.navegarTitulo}>Abrir navegação</Text>
-                <Text style={s.navegarSub} numberOfLines={1}>
-                  {endereco || 'Pela localização do cliente'}
-                </Text>
-              </View>
-              <MaterialCommunityIcons name="chevron-right" size={22} color={cores.onPrimaria} />
-            </Pressable>
-            {!!cliente.observacao_comercial && (
-              <View style={s.recado}>
-                <Text style={s.recadoRotulo}>Recado do ERP</Text>
-                <Text style={s.recadoTexto}>{cliente.observacao_comercial}</Text>
-              </View>
-            )}
-            {!!(cliente.contato_nome || cliente.contato_telefone) && (
-              <Grupo titulo="Comprador">
-                <Celula primeira rotulo={cliente.contato_nome ?? 'Comprador'} sub={cliente.contato_telefone ?? null}>
-                  {!!cliente.contato_telefone && (
-                    <View style={{ flexDirection: 'row', gap: espaco.sm }}>
-                      <Pressable style={s.acaoContato} onPress={() => ligarComprador(false)} accessibilityRole="button" accessibilityLabel="Ligar para o comprador" hitSlop={4}>
-                        <MaterialCommunityIcons name="phone-outline" size={20} color={cores.primaria} />
-                      </Pressable>
-                      <Pressable style={s.acaoContato} onPress={() => ligarComprador(true)} accessibilityRole="button" accessibilityLabel="Chamar o comprador no WhatsApp" hitSlop={4}>
-                        <MaterialCommunityIcons name="whatsapp" size={20} color={cores.primaria} />
-                      </Pressable>
-                    </View>
-                  )}
-                </Celula>
-              </Grupo>
-            )}
-            {!!(cliente.cliente_desde || cliente.ultima_compra_em) && (
-              <Grupo titulo="Relacionamento">
-                {!!cliente.cliente_desde && <Celula primeira rotulo="Cliente desde" sub={haQuanto(cliente.cliente_desde, hoje, true)} valor={dataBr(cliente.cliente_desde)} />}
-                {!!cliente.ultima_compra_em && (
-                  <Celula primeira={!cliente.cliente_desde} rotulo="Última compra" sub={haQuanto(cliente.ultima_compra_em, hoje, false)} valor={dataBr(cliente.ultima_compra_em)} />
-                )}
-              </Grupo>
-            )}
-            <Grupo titulo="Do ERP">
-              <Celula primeira rotulo="Razão social" valor={cliente.razao_social} />
-              <Celula rotulo="CNPJ" sub={cliente.tipo_pessoa === 'F' ? 'Pessoa física' : cliente.tipo_pessoa === 'J' ? 'Pessoa jurídica' : null} valor={cliente.cnpj ?? '—'} />
-              {!!cliente.inscricao_estadual && <Celula rotulo="Inscrição estadual" valor={cliente.inscricao_estadual} />}
-              <Celula rotulo="Código no ERP" valor={cliente.codigo_externo ?? '—'} />
-              <Celula
-                rotulo="Endereço"
-                sub={[cliente.complemento, [cliente.cidade, cliente.uf].filter(Boolean).join('/')].filter(Boolean).join(' · ') || null}
-                valor={[cliente.endereco, cliente.numero].filter(Boolean).join(', ') || '—'}
-              />
-              {!!cliente.ponto_referencia && <Celula rotulo="Referência" valor={cliente.ponto_referencia} />}
-              <Celula rotulo="Telefone" valor={cliente.telefone ?? '—'} onPress={cliente.telefone ? ligar : undefined} />
-              {!!cliente.email && <Celula rotulo="E-mail" valor={cliente.email} />}
-              {!!cliente.email_nfe && cliente.email_nfe !== cliente.email && <Celula rotulo="E-mail da NF-e" valor={cliente.email_nfe} />}
-              {!!nomeFilial(comercial?.filial_id) && <Celula rotulo="Filial que fatura" valor={nomeFilial(comercial?.filial_id)} />}
-            </Grupo>
-          </>
+        {aba === 'mix' && <AbaMix mix={mixQuery.data} carregando={mixQuery.isLoading} erro={mixQuery.isError} onTentar={() => void mixQuery.refetch()} onVerSugestao={acoes.verSugestao} />}
+
+        {aba === 'trade' && (
+          <AbaTrade dados={tradeQuery.data} carregando={tradeQuery.isLoading} erro={tradeQuery.isError} onTentar={() => void tradeQuery.refetch()} onIncluir={acoes.emitePedido ? incluirNoPedido : null} />
         )}
       </ScrollView>
 
       <View style={[s.rodape, { paddingBottom: Math.max(insets.bottom, espaco.md) }]}>
-        <View style={s.botoes}>
-          <Pressable style={({ pressed }) => [s.botao, s.botaoSec, pressed && { opacity: 0.85 }]} onPress={abrirVisita} accessibilityRole="button">
-            <MaterialCommunityIcons name="map-marker-check-outline" size={20} color={cores.primaria} />
-            <Text style={[s.botaoTexto, { color: cores.primaria }]}>Abrir visita</Text>
-          </Pressable>
-          <Pressable
-            style={({ pressed }) => [s.botao, s.botaoPri, !podeSemVisita && { opacity: 0.45 }, pressed && { backgroundColor: cores.primariaEscura }]}
-            onPress={emitirPedido}
-            disabled={!podeSemVisita}
-            accessibilityRole="button"
-            accessibilityHint={podeSemVisita ? undefined : 'Abra a visita para emitir o pedido.'}
-          >
+        {acoes.emitePedido && (
+          <Pressable style={({ pressed }) => [s.botaoPri, pressed && { backgroundColor: cores.primariaEscura }]} onPress={acoes.iniciarPedido} accessibilityRole="button" accessibilityHint={acoes.dicaIniciar ?? undefined}>
             <MaterialCommunityIcons name="plus" size={20} color={cores.onPrimaria} />
-            <Text style={s.botaoTexto}>Emitir pedido</Text>
+            <Text style={s.botaoPriTexto}>Iniciar pedido</Text>
+          </Pressable>
+        )}
+        {!!acoes.dicaIniciar && <Text style={s.dica}>{acoes.dicaIniciar}</Text>}
+        <View style={s.botoes}>
+          {!!acoes.pedidoPorFoto && (
+            <Pressable style={({ pressed }) => [s.botaoSec, s.botaoFoto, pressed && { opacity: 0.85 }]} onPress={acoes.pedidoPorFoto} accessibilityRole="button">
+              <MaterialCommunityIcons name="camera-outline" size={18} color={cores.primariaEscura} />
+              <Text style={[s.botaoSecTexto, { color: cores.primariaEscura }]}>Pedido por foto</Text>
+            </Pressable>
+          )}
+          <Pressable style={({ pressed }) => [s.botaoSec, pressed && { opacity: 0.85 }]} onPress={acoes.registrarNaoVenda} accessibilityRole="button">
+            <Text style={s.botaoSecTexto}>Registrar não venda</Text>
           </Pressable>
         </View>
-        {!podeSemVisita && semVisitaQuery.isSuccess && <Text style={s.dica}>Para este perfil, o pedido é emitido dentro da visita.</Text>}
-        <Pressable onPress={() => navigation.navigate('NaoVenda', { cliente: { id: cliente.id, fantasia: cliente.fantasia } })} hitSlop={8} accessibilityRole="button">
-          <Text style={s.naoVendeu}>Passei e não vendeu</Text>
-        </Pressable>
       </View>
     </View>
   );
@@ -434,28 +493,20 @@ function haQuanto(data: string, hoje: string, desde: boolean): string {
 
 function BotaoTopo({ icone, rotulo, onPress }: { icone: keyof typeof MaterialCommunityIcons.glyphMap; rotulo: string; onPress: () => void }) {
   return (
-    <Pressable style={({ pressed }) => [s.botaoTopo, pressed && { backgroundColor: cores.ticketChip }]} onPress={onPress} hitSlop={4} accessibilityRole="button" accessibilityLabel={rotulo}>
-      <MaterialCommunityIcons name={icone} size={23} color={cores.ticketTexto} />
+    <Pressable style={({ pressed }) => [s.botaoTopo, pressed && { backgroundColor: cores.ticketChipBorda }]} onPress={onPress} hitSlop={4} accessibilityRole="button" accessibilityLabel={rotulo}>
+      <MaterialCommunityIcons name={icone} size={22} color={cores.ticketTexto} />
     </Pressable>
   );
 }
 
-function Chip({ texto, tom }: { texto: string; tom?: 'ok' | 'erro' | 'ambar' }) {
-  const fundo = tom === 'ok' ? 'rgba(22,163,74,0.25)' : tom === 'erro' ? 'rgba(220,38,38,0.32)' : cores.ticketChip;
-  return (
-    <View style={[s.chip, { backgroundColor: fundo }]}>
-      <Text style={[s.chipTexto, tom === 'ambar' && { color: cores.ticketChipMarcado }]}>{texto}</Text>
-    </View>
-  );
-}
-
-function Kpi({ valor, rotulo, alerta }: { valor: string; rotulo: string; alerta?: boolean }) {
+function Kpi({ valor, rotulo, sub, cor }: { valor: string; rotulo: string; sub?: string; cor?: string }) {
   return (
     <View style={s.kpi}>
-      <Text style={[s.kpiValor, alerta && { color: cores.acentoTexto }]} numberOfLines={1} adjustsFontSizeToFit>
+      <Text style={s.kpiRotulo}>{rotulo}</Text>
+      <Text style={[s.kpiValor, cor ? { color: cor } : null]} numberOfLines={1} adjustsFontSizeToFit>
         {valor}
       </Text>
-      <Text style={s.kpiRotulo}>{rotulo}</Text>
+      {!!sub && <Text style={s.kpiSub}>{sub}</Text>}
     </View>
   );
 }
@@ -500,32 +551,35 @@ function PedidoApp({
   pedido: p,
   aberto,
   onAlternar,
-  onAbrir,
-  onRepetir,
-  primeiro,
+  onAcompanhar,
+  onDuplicar,
+  duplicando,
 }: {
   pedido: PedidoVenda;
   aberto: boolean;
   onAlternar: () => void;
-  onAbrir: () => void;
-  onRepetir?: () => void;
-  primeiro?: boolean;
+  onAcompanhar: () => void;
+  onDuplicar?: () => void;
+  duplicando?: boolean;
 }) {
   const status = STATUS_PEDIDO_VENDA[p.status];
-  const erp = seloErp(p.erp);
+  const selo = seloErp(p.erp) ?? status;
+  const qtd = p.total_itens ?? p.itens?.length ?? 0;
   return (
-    <View style={[!primeiro && s.divisor]}>
-      <Pressable style={({ pressed }) => [s.pedido, pressed && { backgroundColor: cores.fundo }]} onPress={onAlternar} accessibilityRole="button" accessibilityState={{ expanded: aberto }}>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={s.pedidoData}>{new Date(p.created_at).toLocaleDateString('pt-BR')}</Text>
-          <Text style={s.pedidoSub} numberOfLines={1}>
-            Emitido no app{p.erp?.numero_pedido ? ` · nº ${p.erp.numero_pedido} no ERP` : ''}
-          </Text>
-        </View>
-        <View style={{ alignItems: 'flex-end', gap: 4 }}>
-          <Text style={s.pedidoValor}>{formatarMoeda(p.total)}</Text>
-          <View style={[s.tag, { backgroundColor: (erp ?? status).fundo }]}>
-            <Text style={[s.tagTexto, { color: (erp ?? status).cor }]}>{(erp ?? status).label}</Text>
+    <View style={s.cartaoPedido}>
+      <Pressable style={({ pressed }) => [s.pedido, pressed && { opacity: 0.8 }]} onPress={onAlternar} accessibilityRole="button" accessibilityState={{ expanded: aberto }} accessibilityHint="Mostra os itens">
+        <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+          <View style={{ flexDirection: 'row', gap: espaco.sm, alignItems: 'baseline' }}>
+            <Text style={[s.pedidoTitulo, { flex: 1 }]} numberOfLines={1}>
+              {p.erp?.numero_pedido ? `Pedido ${p.erp.numero_pedido}` : 'Emitido no app'}
+            </Text>
+            <Text style={s.pedidoValor}>{formatarMoeda(p.total)}</Text>
+          </View>
+          <View style={{ flexDirection: 'row', gap: espaco.sm, alignItems: 'center' }}>
+            <Text style={[s.pedidoSub, { flex: 1 }]}>{`${new Date(p.created_at).toLocaleDateString('pt-BR')} · ${qtd} ${qtd === 1 ? 'item' : 'itens'}`}</Text>
+            <View style={[s.tag, { backgroundColor: selo.fundo }]}>
+              <Text style={[s.tagTexto, { color: selo.cor }]}>{selo.label}</Text>
+            </View>
           </View>
         </View>
       </Pressable>
@@ -540,18 +594,18 @@ function PedidoApp({
               <Text style={s.itemValor}>{formatarMoeda(i.subtotal)}</Text>
             </View>
           ))}
-          <View style={{ flexDirection: 'row', gap: espaco.sm, flexWrap: 'wrap' }}>
-            <Pressable style={s.verPedido} onPress={onAbrir} accessibilityRole="button">
-              <Text style={s.verPedidoTexto}>Abrir o pedido</Text>
-            </Pressable>
-            {!!onRepetir && (p.itens?.length ?? 0) > 0 && (
-              <Pressable style={s.verPedido} onPress={onRepetir} accessibilityRole="button">
-                <Text style={s.verPedidoTexto}>Repetir este pedido</Text>
-              </Pressable>
-            )}
-          </View>
         </View>
       )}
+      <View style={s.pedidoBotoes}>
+        <Pressable style={({ pressed }) => [s.pedidoBotao, s.pedidoBotaoSec, pressed && { opacity: 0.85 }]} onPress={onAcompanhar} accessibilityRole="button">
+          <Text style={s.pedidoBotaoSecTexto}>Acompanhar</Text>
+        </Pressable>
+        {!!onDuplicar && (
+          <Pressable style={({ pressed }) => [s.pedidoBotao, s.pedidoBotaoDup, pressed && { opacity: 0.85 }]} onPress={onDuplicar} disabled={duplicando} accessibilityRole="button">
+            {duplicando ? <ActivityIndicator color={cores.primariaEscura} /> : <Text style={s.pedidoBotaoDupTexto}>Duplicar pedido</Text>}
+          </Pressable>
+        )}
+      </View>
     </View>
   );
 }
@@ -559,7 +613,7 @@ function PedidoApp({
 function PedidoErp({ pedido: p, aberto, onAlternar, primeiro }: { pedido: PedidoLoja; aberto: boolean; onAlternar: () => void; primeiro?: boolean }) {
   return (
     <View style={[!primeiro && s.divisor]}>
-      <Pressable style={({ pressed }) => [s.pedido, pressed && { backgroundColor: cores.fundo }]} onPress={onAlternar} accessibilityRole="button" accessibilityState={{ expanded: aberto }}>
+      <Pressable style={({ pressed }) => [s.pedidoErp, pressed && { backgroundColor: cores.fundo }]} onPress={onAlternar} accessibilityRole="button" accessibilityState={{ expanded: aberto }}>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={s.pedidoData}>{diaMes(p.data_pedido)}</Text>
           <Text style={s.pedidoSub} numberOfLines={1}>
@@ -587,28 +641,32 @@ function PedidoErp({ pedido: p, aberto, onAlternar, primeiro }: { pedido: Pedido
 
 const s = StyleSheet.create({
   tela: { flex: 1, backgroundColor: cores.fundo },
-  topo: { backgroundColor: cores.ticket, paddingHorizontal: espaco.lg, paddingBottom: espaco.md, gap: espaco.sm },
+  topo: { backgroundColor: cores.primaria, paddingHorizontal: espaco.lg, paddingBottom: espaco.md, gap: espaco.sm },
   barra: { flexDirection: 'row', alignItems: 'center', gap: espaco.xs, marginLeft: -espaco.sm },
-  botaoTopo: { width: 42, height: 42, borderRadius: raio.md, alignItems: 'center', justifyContent: 'center' },
+  botaoTopo: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: cores.ticketChip },
   quem: { flexDirection: 'row', alignItems: 'center', gap: espaco.md },
-  iniciais: { width: 52, height: 52, borderRadius: raio.md, backgroundColor: cores.ticketChip, alignItems: 'center', justifyContent: 'center' },
-  iniciaisTexto: { color: cores.ticketTexto, fontWeight: '800', fontSize: 18 },
-  nome: { ...tipografia.titulo, color: cores.ticketTexto },
-  sub: { ...tipografia.corpoSecundario, fontSize: 12.5, color: cores.ticketTextoSecundario },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: espaco.xs },
-  chip: { paddingHorizontal: espaco.sm, paddingVertical: 4, borderRadius: raio.pill },
-  chipTexto: { fontSize: 11.5, fontWeight: '700', color: cores.ticketTexto },
+  iniciais: { width: 48, height: 48, borderRadius: 24, backgroundColor: cores.primariaMedia, alignItems: 'center', justifyContent: 'center' },
+  iniciaisTexto: { color: cores.primariaTexto, fontWeight: '800', fontSize: 17 },
+  nome: { ...tipografia.titulo, fontSize: 19, color: cores.onPrimaria },
+  sub: { ...tipografia.corpoSecundario, fontSize: 12, color: cores.primariaMedia },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   abas: { flexDirection: 'row', backgroundColor: cores.fundoCard, borderBottomWidth: 1, borderBottomColor: cores.borda },
   aba: { flex: 1, alignItems: 'center', paddingTop: espaco.md, paddingBottom: espaco.sm, borderBottomWidth: 3, borderBottomColor: 'transparent' },
   abaMarcada: { borderBottomColor: cores.primaria },
   abaTexto: { ...tipografia.legenda, fontSize: 13.5, color: cores.textoSecundario },
   abaTextoMarcado: { color: cores.primaria, fontWeight: '800' },
-  conteudo: { padding: espaco.lg, gap: espaco.lg, paddingBottom: espaco.xl },
-  kpis: { flexDirection: 'row', flexWrap: 'wrap', gap: espaco.md },
-  kpi: { flexBasis: '46%', flexGrow: 1, backgroundColor: cores.fundoCard, borderWidth: 1, borderColor: cores.borda, borderRadius: raio.lg, padding: espaco.md },
+  conteudo: { padding: espaco.lg, gap: espaco.md, paddingBottom: espaco.xl },
+  sugestao: { flexDirection: 'row', alignItems: 'center', gap: espaco.md, padding: espaco.md, borderRadius: raio.md + 2, backgroundColor: cores.primariaClara, borderWidth: 1, borderColor: cores.primariaBorda },
+  sugestaoIcone: { width: 40, height: 40, borderRadius: raio.md, backgroundColor: cores.primaria, alignItems: 'center', justifyContent: 'center' },
+  sugestaoTitulo: { ...tipografia.destaque, color: cores.primariaTexto },
+  sugestaoSub: { fontSize: 12, color: cores.textoSecundario },
+  kpis: { flexDirection: 'row', flexWrap: 'wrap', gap: espaco.sm },
+  kpi: { flexBasis: '46%', flexGrow: 1, backgroundColor: cores.fundoCard, borderWidth: 1, borderColor: cores.borda, borderRadius: raio.md, paddingHorizontal: espaco.md, paddingVertical: 10 },
+  kpiRotulo: { fontSize: 12, color: cores.textoSecundario },
   kpiValor: { fontSize: 17, fontWeight: '800', color: cores.texto, fontVariant: ['tabular-nums'] },
-  kpiRotulo: { ...tipografia.corpoSecundario, fontSize: 12, color: cores.textoSecundario },
-  credito: { padding: espaco.lg, gap: espaco.sm },
+  kpiSub: { fontSize: 11, color: cores.textoSecundario },
+  atualizado: { fontSize: 12, color: cores.textoSecundario, paddingHorizontal: espaco.xs },
+  credito: { padding: espaco.lg, gap: espaco.sm, backgroundColor: cores.fundoCard, borderWidth: 1, borderColor: cores.borda, borderRadius: raio.lg },
   creditoTopo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
   creditoRotulo: { ...tipografia.corpo, color: cores.textoSecundario },
   creditoValor: { fontSize: 22, fontWeight: '800', color: cores.texto, fontVariant: ['tabular-nums'] },
@@ -616,38 +674,42 @@ const s = StyleSheet.create({
   legenda: { flexDirection: 'row', flexWrap: 'wrap', gap: espaco.md },
   legendaTexto: { fontSize: 12, color: cores.textoSecundario, fontVariant: ['tabular-nums'] },
   filtros: { flexDirection: 'row', flexWrap: 'wrap', gap: espaco.sm },
-  filtro: { paddingHorizontal: espaco.md, height: 32, justifyContent: 'center', borderRadius: raio.pill, borderWidth: 1, borderColor: cores.borda, backgroundColor: cores.fundoCard },
-  filtroMarcado: { backgroundColor: cores.texto, borderColor: cores.texto },
-  filtroTexto: { ...tipografia.legenda, fontSize: 13, color: cores.textoSecundario },
+  filtro: { paddingHorizontal: espaco.md, height: 34, justifyContent: 'center', borderRadius: raio.pill, borderWidth: 1, borderColor: cores.bordaForte, backgroundColor: cores.fundoCard },
+  filtroMarcado: { backgroundColor: cores.primaria, borderColor: cores.primaria },
+  filtroTexto: { ...tipografia.legenda, fontSize: 13, color: cores.texto },
   lista: { backgroundColor: cores.fundoCard, borderWidth: 1, borderColor: cores.borda, borderRadius: raio.lg, overflow: 'hidden' },
   divisor: { borderTopWidth: 1, borderTopColor: cores.divisor },
-  pedido: { flexDirection: 'row', alignItems: 'center', gap: espaco.md, paddingHorizontal: espaco.lg, paddingVertical: espaco.md },
+  cartaoPedido: { backgroundColor: cores.fundoCard, borderWidth: 1, borderColor: cores.borda, borderRadius: raio.md + 2, padding: espaco.md, gap: espaco.sm },
+  pedido: { flexDirection: 'row', alignItems: 'center' },
+  pedidoTitulo: { ...tipografia.destaque, color: cores.texto },
+  pedidoErp: { flexDirection: 'row', alignItems: 'center', gap: espaco.md, paddingHorizontal: espaco.lg, paddingVertical: espaco.md },
   pedidoData: { ...tipografia.destaque, fontSize: 14, color: cores.texto, fontVariant: ['tabular-nums'] },
   pedidoSub: { ...tipografia.corpoSecundario, fontSize: 12, color: cores.textoSecundario },
   pedidoValor: { ...tipografia.destaque, color: cores.texto, fontVariant: ['tabular-nums'] },
+  pedidoBotoes: { flexDirection: 'row', gap: espaco.sm },
+  pedidoBotao: { flex: 1, height: 40, borderRadius: raio.sm + 2, alignItems: 'center', justifyContent: 'center' },
+  pedidoBotaoSec: { borderWidth: 1, borderColor: cores.bordaForte },
+  pedidoBotaoSecTexto: { fontSize: 13, fontWeight: '700', color: cores.texto },
+  pedidoBotaoDup: { backgroundColor: cores.primariaClara },
+  pedidoBotaoDupTexto: { fontSize: 13, fontWeight: '700', color: cores.primariaEscura },
   tag: { paddingHorizontal: espaco.sm, paddingVertical: 2, borderRadius: raio.pill },
   tagTexto: { fontSize: 11, fontWeight: '700' },
-  itens: { paddingHorizontal: espaco.lg, paddingBottom: espaco.md, gap: 6 },
+  itens: { paddingHorizontal: espaco.xs, paddingBottom: espaco.xs, gap: 6 },
   item: { flexDirection: 'row', gap: espaco.md, alignItems: 'baseline' },
   itemQtd: { minWidth: 56, fontSize: 13, fontWeight: '800', color: cores.primaria, fontVariant: ['tabular-nums'] },
   itemNome: { flex: 1, fontSize: 13, color: cores.texto },
   itemValor: { fontSize: 12.5, color: cores.textoSecundario, fontVariant: ['tabular-nums'] },
-  verPedido: { alignSelf: 'flex-start', marginTop: espaco.xs, paddingHorizontal: espaco.md, paddingVertical: 7, borderRadius: raio.sm, backgroundColor: cores.primariaClara },
-  verPedidoTexto: { ...tipografia.legenda, fontSize: 13, color: cores.primaria },
   recado: { backgroundColor: cores.acentoClaro, borderWidth: 1, borderColor: cores.acentoBorda, borderRadius: raio.md, padding: espaco.md, gap: 2 },
   recadoRotulo: { ...tipografia.rotulo, fontSize: 11, color: cores.acentoTexto },
   recadoTexto: { ...tipografia.corpoSecundario, color: cores.acentoTexto, lineHeight: 19 },
   acaoContato: { width: 40, height: 40, borderRadius: raio.md, borderWidth: 1, borderColor: cores.borda, alignItems: 'center', justifyContent: 'center' },
-  navegar: { flexDirection: 'row', alignItems: 'center', gap: espaco.md, backgroundColor: cores.primaria, borderRadius: raio.lg, padding: espaco.lg },
-  navegarTitulo: { ...tipografia.destaque, color: cores.onPrimaria },
-  navegarSub: { ...tipografia.corpoSecundario, fontSize: 12, color: cores.primariaMedia },
-  vazio: { ...tipografia.corpoSecundario, color: cores.textoSecundario, padding: espaco.lg },
-  rodape: { backgroundColor: cores.fundoCard, borderTopWidth: 1, borderTopColor: cores.borda, paddingHorizontal: espaco.lg, paddingTop: espaco.md, gap: espaco.sm, alignItems: 'center' },
-  botoes: { flexDirection: 'row', gap: espaco.md, alignSelf: 'stretch' },
-  botao: { flex: 1, height: 52, borderRadius: raio.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: espaco.sm },
-  botaoSec: { backgroundColor: cores.primariaClara },
-  botaoPri: { backgroundColor: cores.primaria },
-  botaoTexto: { ...tipografia.botao, color: cores.onPrimaria },
+  vazio: { ...tipografia.corpoSecundario, color: cores.textoSecundario, padding: espaco.lg, textAlign: 'center' },
+  rodape: { backgroundColor: cores.fundoCard, borderTopWidth: 1, borderTopColor: cores.borda, paddingHorizontal: espaco.lg, paddingTop: espaco.md, gap: espaco.sm },
+  botaoPri: { height: 52, borderRadius: raio.md + 2, backgroundColor: cores.primaria, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: espaco.sm },
+  botaoPriTexto: { ...tipografia.botao, fontSize: 16, color: cores.onPrimaria },
+  botoes: { flexDirection: 'row', gap: espaco.sm },
+  botaoSec: { flex: 1, height: 46, borderRadius: raio.md, borderWidth: 1, borderColor: cores.bordaForte, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  botaoFoto: { borderColor: cores.primariaBorda, backgroundColor: cores.primariaClara },
+  botaoSecTexto: { fontSize: 14, fontWeight: '700', color: cores.texto },
   dica: { ...tipografia.corpoSecundario, fontSize: 12, color: cores.textoSecundario, textAlign: 'center' },
-  naoVendeu: { ...tipografia.legenda, fontSize: 13, color: cores.textoSecundario, paddingVertical: 2 },
 });

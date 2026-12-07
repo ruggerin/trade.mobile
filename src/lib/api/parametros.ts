@@ -217,7 +217,7 @@ function jornadaDeHoje(parametros: ParametroApi[], agora = new Date()): JornadaD
   }
 }
 
-async function buscarParametros(): Promise<ParametroApi[]> {
+export async function buscarParametros(): Promise<ParametroApi[]> {
   return redeComPrazo({
     rede: async () => parametrosParaCache((await apiClient.get<RespostaParametros>('/parametros')).data),
     salvar: salvarParametrosCache,
