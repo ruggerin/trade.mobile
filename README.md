@@ -13,7 +13,9 @@ App do promotor (Expo SDK 57 / React Native). Pacote Android e bundle iOS: `com.
 O app lê `EXPO_PUBLIC_API_URL`. A URL entra no código **na hora de compilar**: trocou a URL, precisa compilar de novo.
 
 - Desenvolvimento e build local: vem do `.env`
-- Builds no EAS: vem do `env` do perfil no `eas.json` (hoje `preview` e `production` apontam pra API de teste)
+- Builds no EAS: vem do `env` do perfil no `eas.json` (hoje `preview` e `production` apontam pra API de teste; `homolog` aponta pra homologação)
+
+O `app.config.js` recusa misturar: o app de produção não compila com a URL de homologação, e o Horus HML não compila com outra URL.
 
 ## Desenvolvimento
 
@@ -58,6 +60,7 @@ A primeira compilação demora; as seguintes usam cache.
 |---|---|---|
 | `preview` | APK | Instalar direto no celular para testar |
 | `production` | AAB | Enviar para o Google Play |
+| `homolog` | APK | App **Horus HML**, só para a homologação (abaixo) |
 | `development` | APK com dev client | Desenvolvimento com módulos nativos |
 
 ```bash
@@ -82,6 +85,43 @@ Vai para a trilha de **teste interno** (configurado em `eas.json`). Requisitos:
 
 - O primeiro envio de um app novo tem que ser feito à mão no Play Console (Testes → Teste interno → Criar nova versão, subindo o `.aab`).
 - Para o `submit` funcionar, cadastre uma vez a chave JSON de uma conta de serviço do Google com acesso ao app no Play Console: expo.dev → Credentials → Android, ou `npx eas-cli credentials`.
+
+## App de homologação (Horus HML)
+
+Um segundo app, para a equipe e os clientes validarem entregas sem tocar na produção (chamado #43):
+
+- Pacote `com.prossigatec.horus.homolog`, nome "Horus HML", ícone escuro com "HML".
+- Instala **ao lado** do Horus. Cada app tem a sua sessão, a sua fila de envio, o seu cache e o seu token de push: um registro feito na homologação nunca vai para a produção, e a homologação não manda notificação para quem usa a produção.
+- Fala só com `https://homolog-api.horuspdv.com.br/api`.
+- Distribuição **só interna**: link do APK do EAS. Nunca vai para a loja (o perfil `homolog` não tem `submit`).
+
+A variante sai de `APP_VARIANT=homolog`, lido pelo `app.config.js` em cima do `app.json`.
+
+### Gerar e distribuir
+
+```bash
+npx eas-cli build -p android --profile homolog
+```
+
+Mande o link do APK que aparece no fim (ou em expo.dev → Builds) para quem vai testar; a pessoa abre no celular e instala. Não precisa desinstalar o Horus.
+
+### OTA para o Horus HML
+
+O OTA vai pelo canal `homolog` e precisa das mesmas variáveis do build (sem elas o `app.config.js` recusa, ou o update não casa com o app):
+
+```bash
+# PowerShell
+$env:APP_VARIANT="homolog"; $env:EXPO_PUBLIC_API_URL="https://homolog-api.horuspdv.com.br/api"; $env:EXPO_PUBLIC_SENTRY_ENV="homologacao"
+npx eas-cli update --channel homolog --message "..."
+```
+
+### Configuração única (antes do primeiro build)
+
+1. **Firebase (push no Android):** no projeto do Firebase, adicione um app Android com o pacote `com.prossigatec.horus.homolog`, baixe o `google-services.json` novo (ele traz os dois pacotes) e substitua o deste repositório. Sem isso o build do Android falha com "No matching client found for package name".
+2. **Credenciais no EAS:** no primeiro `build --profile homolog` o EAS cria a chave de assinatura do pacote novo. Depois, em expo.dev → Credentials → Android → `com.prossigatec.horus.homolog`, suba a mesma chave FCM V1 (conta de serviço) que o pacote de produção usa, para o push funcionar.
+3. **API de homologação (`.env`):**
+   - `PLAY_INTEGRITY_PACOTE=com.prossigatec.horus.homolog` e `APP_ATTEST_BUNDLE_ID=com.prossigatec.horus.homolog`
+   - `ATESTACAO_OBRIGATORIA=false`: o APK interno não vem da Play Store e não passa na Play Integrity.
 
 ## Problemas conhecidos
 
