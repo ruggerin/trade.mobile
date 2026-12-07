@@ -1,10 +1,9 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { gerarLinkEspelho, type LinkEspelhoPedido } from '../../lib/api/pedidosVenda';
-import { linkAindaValido, mensagemDoEspelho, mensagemErroEspelho } from '../../lib/espelhoPedido';
+import { abrirEspelhoNoCelular, ajudaVerEspelho, linkAindaValido, mensagemDoEspelho, mensagemErroEspelho } from '../../lib/espelhoPedido';
 import { useEstaOnline } from '../../lib/network';
 import { textoDoPedidoParaCliente } from '../../lib/pedidoVenda';
 import { cores, espaco, raio, tipografia } from '../../theme';
@@ -12,6 +11,9 @@ import type { PedidoVenda } from '../../types/api';
 import { Aviso, type Icone } from './ui';
 
 type Opcao = 'espelho' | 'ver' | 'texto';
+
+// iOS: se o Modal não avisar o fim do fechamento (onDismiss), abre assim mesmo depois da animação.
+export const ESPERA_FECHAR_FOLHA_MS = 700;
 
 // "Enviar cópia ao cliente" (docs/135): folha de baixo, no padrão do EscolhaCondicao, com a escolha
 // explícita entre o espelho em PDF (link pelo compartilhar do celular), ver o espelho no navegador
@@ -36,9 +38,32 @@ export function CompartilharPedido({
   const [erro, setErro] = useState<string | null>(null);
   // Um link por pedido enquanto valer: tocar duas vezes não gera dois links no histórico.
   const link = useRef<{ pedidoId: string; dados: LinkEspelhoPedido } | null>(null);
+  // Compartilhar/navegador só abrem depois que a folha terminou de fechar: no iOS, abrir por cima de um
+  // Modal que ainda está saindo faz o compartilhar não aparecer e a promessa não voltar.
+  const aposFechar = useRef<(() => Promise<unknown>) | null>(null);
+
+  function rodarAposFechar() {
+    const acao = aposFechar.current;
+    aposFechar.current = null;
+    if (!acao) return;
+    // A folha já fechou: o erro vai num alerta, senão ninguém veria.
+    acao().catch((e) => Alert.alert('Enviar cópia ao cliente', mensagemErroEspelho(e)));
+  }
 
   useEffect(() => {
-    if (visivel) setErro(null);
+    if (visivel) {
+      setErro(null);
+      aposFechar.current = null;
+      return;
+    }
+    if (!aposFechar.current) return;
+    // Android não tem o problema (o compartilhar é outra tela do sistema): abre na hora.
+    if (Platform.OS !== 'ios') {
+      rodarAposFechar();
+      return;
+    }
+    const t = setTimeout(rodarAposFechar, ESPERA_FECHAR_FOLHA_MS);
+    return () => clearTimeout(t);
   }, [visivel]);
 
   const motivo = semEspelhoMotivo
@@ -61,20 +86,20 @@ export function CompartilharPedido({
     setOcupado(opcao);
     try {
       if (opcao === 'texto') {
-        onFechar();
-        await Share.share({ message: textoDoPedidoParaCliente(pedido, empresa) });
-        return;
-      }
-      const dados = await obterLink();
-      onFechar();
-      if (opcao === 'espelho') {
-        await Share.share({ message: mensagemDoEspelho(pedido, empresa, dados) });
+        aposFechar.current = () => Share.share({ message: textoDoPedidoParaCliente(pedido, empresa) });
       } else {
-        await WebBrowser.openBrowserAsync(dados.url);
+        // O link é gerado com a folha aberta (carregando); erro aqui aparece na própria folha.
+        const dados = await obterLink();
+        aposFechar.current =
+          opcao === 'espelho'
+            ? () => Share.share({ message: mensagemDoEspelho(pedido, empresa, dados) })
+            : () => abrirEspelhoNoCelular(dados.url);
       }
+      onFechar();
     } catch (e) {
       setErro(mensagemErroEspelho(e));
     } finally {
+      // Não espera o compartilhar voltar: se ele não voltar, a folha não fica travada.
       setOcupado(null);
     }
   }
@@ -84,13 +109,13 @@ export function CompartilharPedido({
       ? []
       : [
           { id: 'espelho' as const, rotulo: 'Enviar espelho em PDF', sub: 'Manda um link do PDF pelo WhatsApp, e-mail ou SMS.', icone: 'file-pdf-box' as const },
-          { id: 'ver' as const, rotulo: 'Ver espelho', sub: 'Abre o PDF no navegador para conferir antes.', icone: 'eye-outline' as const },
+          { id: 'ver' as const, rotulo: 'Ver espelho', sub: ajudaVerEspelho(), icone: 'eye-outline' as const },
         ]),
     { id: 'texto', rotulo: 'Enviar resumo em texto', sub: 'Itens e total escritos na mensagem, sem PDF.', icone: 'text-box-outline' },
   ];
 
   return (
-    <Modal visible={visivel} transparent animationType="slide" onRequestClose={onFechar} statusBarTranslucent>
+    <Modal visible={visivel} transparent animationType="slide" onRequestClose={onFechar} onDismiss={rodarAposFechar} statusBarTranslucent>
       <Pressable style={s.fundo} onPress={onFechar} accessibilityLabel="Fechar" />
       <View style={[s.folha, { paddingBottom: insets.bottom + espaco.lg }]} accessibilityViewIsModal>
         <View style={s.alca} />

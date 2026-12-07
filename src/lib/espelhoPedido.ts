@@ -1,4 +1,6 @@
 import axios from 'axios';
+import * as WebBrowser from 'expo-web-browser';
+import { Linking, Platform } from 'react-native';
 import type { PedidoVenda } from '../types/api';
 import { formatarMoeda, mensagemErroPedido } from './pedidoVenda';
 
@@ -48,4 +50,24 @@ export function linkAindaValido(link: { expira_em: string } | null, agora: Date 
   const fim = new Date(link.expira_em).getTime();
   // Margem de 1 h: o cliente pode abrir um pouco depois de receber.
   return !Number.isNaN(fim) && fim - agora.getTime() > 60 * 60 * 1000;
+}
+
+/**
+ * "Ver espelho": no iOS o navegador do app (SFSafariViewController) mostra o PDF. No Android a aba do
+ * navegador do app (Custom Tab) não mostra PDF — baixa o arquivo e fica em branco —, então entrega o
+ * link ao sistema, que abre no navegador ou no leitor de PDF do aparelho.
+ */
+export async function abrirEspelhoNoCelular(url: string, so: string = Platform.OS): Promise<void> {
+  if (so === 'android') {
+    await Linking.openURL(url);
+    return;
+  }
+  await WebBrowser.openBrowserAsync(url);
+}
+
+/** Texto de apoio do botão "Ver espelho", conforme o que acontece em cada plataforma. */
+export function ajudaVerEspelho(so: string = Platform.OS): string {
+  return so === 'android'
+    ? 'Abre o PDF para conferir antes. Se o celular baixar o arquivo, toque no aviso de download para abrir.'
+    : 'Abre o PDF no navegador para conferir antes.';
 }
