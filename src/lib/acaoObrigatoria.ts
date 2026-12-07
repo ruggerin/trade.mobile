@@ -14,6 +14,8 @@ import type { PontoVenda, SortimentoPontoVenda, TipoRegistro } from '../types/ap
 // - LINHA_AUSENTE (docs/80-MONITORAMENTO-LINHA-AUSENTE.md §5.1): nenhum item aprovado do Mix cobre
 //   o recorte do tipo. Mix vazio (ou ainda não carregado) não cobra. Mesma regra de
 //   App\Support\LinhaAusente no backend.
+// Antes de tudo, o "para quem" (docs/145): formulário de outros perfis (vale_para_mim=false, vindo
+// do servidor) não vira Ação; o vendedor não herda as obrigações do trade. Ausente = vale.
 // Antes do escopo, o filtro por ramo de atividade (docs/80 §5.4): com ramos no tipo, só lojas
 // desses ramos — loja sem ramo cadastrado passa. E o intervalo (docs/80 §5.2): com intervalo_dias
 // N, a Ação só volta N dias (de calendário) depois do último registro do formulário na loja.
@@ -32,6 +34,7 @@ export function acaoValeNestaVisita(
   intervalo: ContextoIntervalo = {},
 ): boolean {
   if (!tipo.acao_obrigatoria) return false;
+  if (!valeParaMim(tipo)) return false;
   if (dentroDoIntervalo(tipo, intervalo)) return false;
 
   const ramos = tipo.ramos_atividade_uuids ?? [];
@@ -65,6 +68,11 @@ export function acaoValeNestaVisita(
     default:
       return false;
   }
+}
+
+/** "Para quem" (docs/145): só `false` explícito tira; servidor ou cache antigo sem o campo = vale. */
+export function valeParaMim(tipo: Pick<TipoRegistro, 'vale_para_mim'>): boolean {
+  return tipo.vale_para_mim !== false;
 }
 
 function dentroDoIntervalo(tipo: TipoRegistro, { ultimosRegistros, inicioVisita, agora = new Date() }: ContextoIntervalo): boolean {

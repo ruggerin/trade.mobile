@@ -40,7 +40,7 @@ import { buscarSortimento } from '../lib/api/sortimentoPontoVenda';
 import { lerUltimosRegistrosCache, lerUltimosRegistrosNaFila } from '../lib/db/ultimosRegistrosCache';
 import { listarTiposRegistro } from '../lib/api/tiposRegistro';
 import { useAuth } from '../lib/auth/AuthContext';
-import { acaoConcluida, acaoValeNestaVisita, juntarUltimosRegistros, progressoLista } from '../lib/acaoObrigatoria';
+import { acaoConcluida, acaoValeNestaVisita, juntarUltimosRegistros, progressoLista, valeParaMim } from '../lib/acaoObrigatoria';
 import { motivoExclusaoVisita } from '../lib/db/filaVisitas';
 import { descartarRascunhoRegistro, listarRascunhosRegistro, type RascunhoRegistro } from '../lib/db/rascunhosRegistro';
 import { resumoRascunho } from '../lib/rascunhoRegistro';
@@ -462,7 +462,8 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
   // aparece normalmente via Ação obrigatória (acoesPendentes, abaixo usa `tiposRegistro` cheio,
   // não esta lista filtrada) — só não deveria se repetir aqui, duplicando a mesma pendência.
   const tiposRegistroParaDropdown = useMemo(
-    () => tiposRegistro.filter((t) => t.disponivel_registro_livre),
+    // "Para quem" (docs/145): formulário de outros perfis também fica fora do registro livre.
+    () => tiposRegistro.filter((t) => t.disponivel_registro_livre && valeParaMim(t)),
     [tiposRegistro],
   );
   const tipoRegistroPorUuid = useMemo(() => {

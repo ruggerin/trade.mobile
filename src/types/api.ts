@@ -332,6 +332,11 @@ export interface TipoRegistro {
   escopo_marca?: { id: string; descricao: string } | null;
   // Filtro da Ação por ramo de atividade da loja (docs/80 §5.4) — vazio = todos os ramos.
   ramos_atividade_uuids?: string[];
+  // "Para quem" (docs/145): perfis que recebem o formulário; vazio = todo mundo. `vale_para_mim`
+  // vem resolvido pelo servidor para o usuário logado; false = sem Ação e fora do registro livre
+  // (formulário pedido em OS continua abrindo). Ausente (servidor/cache antigo) = vale.
+  perfis_uuids?: string[];
+  vale_para_mim?: boolean;
   // Intervalo entre cobranças da Ação, em dias (docs/80 §5.2) — 0/ausente = toda visita.
   intervalo_dias?: number;
   // Lista predefinida de produtos (granularidade PRODUTO) — com ela, as opções de vínculo são só

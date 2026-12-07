@@ -1,5 +1,5 @@
 import type { SortimentoPontoVenda, TipoRegistro } from '../types/api';
-import { acaoConcluida, acaoValeNestaVisita, produtosDaListaGuiada, progressoLista, juntarUltimosRegistros } from './acaoObrigatoria';
+import { acaoConcluida, acaoValeNestaVisita, produtosDaListaGuiada, progressoLista, juntarUltimosRegistros, valeParaMim } from './acaoObrigatoria';
 
 // docs/40-ACAO-OBRIGATORIA-LOJA-REDE.md §4.
 const tipo = (over: Partial<TipoRegistro>) =>
@@ -230,5 +230,20 @@ describe('escopo CONTRATO por contrato específico (chamado #32)', () => {
 
   it('loja sem contrato vigente não cobra', () => {
     expect(acaoValeNestaVisita(tipo({ escopo_acao: 'CONTRATO', contratos_uuids: ['c1'] }), { ...loja, tem_contrato_ativo: false }, semCampanha)).toBe(false);
+  });
+});
+
+describe('"para quem" do formulário (docs/145)', () => {
+  it('formulário de outro perfil não vira Ação; ausente ou true continua como antes', () => {
+    const sempre = (over: Partial<TipoRegistro>) => tipo({ escopo_acao: 'SEMPRE', ...over });
+    expect(acaoValeNestaVisita(sempre({ vale_para_mim: false }), pdv('l1', null), semCampanha)).toBe(false);
+    expect(acaoValeNestaVisita(sempre({ vale_para_mim: true }), pdv('l1', null), semCampanha)).toBe(true);
+    expect(acaoValeNestaVisita(sempre({}), pdv('l1', null), semCampanha)).toBe(true);
+  });
+
+  it('valeParaMim só tira com false explícito (servidor ou cache antigo sem o campo = vale)', () => {
+    expect(valeParaMim({ vale_para_mim: false })).toBe(false);
+    expect(valeParaMim({ vale_para_mim: true })).toBe(true);
+    expect(valeParaMim({})).toBe(true);
   });
 });
