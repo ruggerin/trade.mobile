@@ -353,6 +353,14 @@ async function abrirEMigrar(): Promise<SQLite.SQLiteDatabase> {
       atualizado_em TEXT NOT NULL
     );
 
+    -- OS concluídas neste aparelho (docs/128 P1): checkout confirmado pelo servidor, guardado até a
+    -- Agenda do servidor mostrar a conclusão (ou 7 dias). Uma linha por usuário, lista em JSON.
+    -- Não sai no limparCacheLocal: não é cópia de dado do servidor. Ver db/osConcluidasLocal.ts.
+    CREATE TABLE IF NOT EXISTS os_concluidas_local (
+      usuario_id TEXT PRIMARY KEY NOT NULL,
+      dados TEXT NOT NULL
+    );
+
     -- Diário de eventos (docs/112): o que aconteceu com fotos, rascunhos, registros e o ciclo do
     -- app, pra provar (ou descartar) "sumiu minha foto". 7 dias. Ver lib/diario.ts.
     CREATE TABLE IF NOT EXISTS diario_eventos (
@@ -395,6 +403,14 @@ async function abrirEMigrar(): Promise<SQLite.SQLiteDatabase> {
   // Visita fora da agenda autorizada pelo gestor (docs/74) — o uuid da liberação vai no check-in.
   try {
     await db.execAsync('ALTER TABLE fila_visitas ADD COLUMN liberacao_id TEXT');
+  } catch {
+    // Coluna já existe — nada a fazer.
+  }
+
+  // OS que o servidor ligou à visita no check-in (docs/128 P1) — pode não ser a que o app mandou
+  // (OrdemDoCheckin troca por outra da loja). NULL = check-in ainda não confirmado; '' = sem OS.
+  try {
+    await db.execAsync('ALTER TABLE fila_visitas ADD COLUMN ordem_servico_servidor_id TEXT');
   } catch {
     // Coluna já existe — nada a fazer.
   }

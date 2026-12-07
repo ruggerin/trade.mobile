@@ -2,7 +2,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { type NavigationProp, useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BotaoNotificacoes } from '../components/BotaoNotificacoes';
@@ -18,6 +18,7 @@ import { useAuth } from '../lib/auth/AuthContext';
 import { useEstaOnline } from '../lib/network';
 import { usePendenciasEnvio } from '../lib/useFilaEnvioAtualizada';
 import { buscarVisitaEmAndamento } from '../lib/visitaLocal';
+import { aplicarConclusoesLocais, useOsConcluidasLocal } from '../lib/osConcluida';
 import { useSelosEnvio, visitaParaAbrirDoCompromisso, type SeloEnvio } from '../lib/statusEnvioVisita';
 import { SeloEnvioVisita } from '../components/SeloEnvioVisita';
 import type { AgendaStackParamList } from '../navigation/AgendaStack';
@@ -154,6 +155,18 @@ export function AgendaScreen({ navigation }: Props) {
     queryFn: () => listarOrdensServicoAgenda(janela),
   });
 
+  // OS com checkout confirmado neste aparelho (docs/128 P1): aparece como Realizada enquanto a lista
+  // do servidor (ou o cache dela) ainda a traz PENDENTE — antes o card voltava a oferecer o check-in,
+  // inclusive depois de reiniciar o app. A marca não sai porque esta janela já mostra a conclusão (o
+  // cache da outra janela e o das pendências podem seguir com a OS PENDENTE): sai em 7 dias ou quando
+  // a rede a traz aberta de novo (comConferenciaDasConcluidasLocal). Relê a lista a cada resposta.
+  const concluidasLocal = useOsConcluidasLocal(usuario?.id);
+  const ordensAgenda = useMemo(() => aplicarConclusoesLocais(agendaQuery.data ?? [], concluidasLocal.ids), [agendaQuery.data, concluidasLocal.ids]);
+  const { reler: relerConcluidasLocal } = concluidasLocal;
+  useEffect(() => {
+    if (agendaQuery.data) relerConcluidasLocal();
+  }, [agendaQuery.data, relerConcluidasLocal]);
+
   // Régua de XP (docs/88 §12.2): a agenda não muda de layout — só o XP de cada loja e uma linha
   // no "Progresso do dia". Sem sinal, mostra o possível (vem na OS) e esconde o ganho.
   const comXp = xpVisivel(usuario);
@@ -228,19 +241,19 @@ export function AgendaScreen({ navigation }: Props) {
     });
   }
 
-  const grupos = agrupar(agendaQuery.data ?? [], aba, porSequencia);
+  const grupos = agrupar(ordensAgenda, aba, porSequencia);
 
   // Painel do dia — sempre sobre HOJE, independente da aba Hoje/Semana escolhida pra lista de
   // baixo: quando a aba é "semana" a resposta já inclui hoje, só filtra aqui; quando é "hoje" já
   // É a resposta inteira. Evita uma segunda chamada de rede só pra isso.
   const ordensDeHoje = useMemo(
-    () => (aba === 'hoje' ? (agendaQuery.data ?? []) : (agendaQuery.data ?? []).filter((os) => os.prazo_fim.slice(0, 10) === hoje)),
-    [agendaQuery.data, aba, hoje],
+    () => (aba === 'hoje' ? ordensAgenda : ordensAgenda.filter((os) => os.prazo_fim.slice(0, 10) === hoje)),
+    [ordensAgenda, aba, hoje],
   );
   // Sequência do dia (docs/74): só o primeiro da fila inicia; vazia pra quem não tem a marca.
   const fila = useMemo(
-    () => (usuario && exigeSequencia(usuario) ? filaDoDia(agendaQuery.data ?? [], usuario.id, hoje, porSequencia) : []),
-    [agendaQuery.data, usuario, hoje, porSequencia],
+    () => (usuario && exigeSequencia(usuario) ? filaDoDia(ordensAgenda, usuario.id, hoje, porSequencia) : []),
+    [ordensAgenda, usuario, hoje, porSequencia],
   );
   const proximaOS = useMemo(() => {
     const candidatas = ordensDeHoje.filter((os) => os.status === 'EM_ANDAMENTO' || os.status === 'PENDENTE');

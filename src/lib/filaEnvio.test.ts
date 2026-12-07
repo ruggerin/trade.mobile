@@ -75,6 +75,9 @@ jest.mock('./db/filaVisitas', () => ({
 jest.mock('./network', () => ({
   estaOnline: jest.fn(),
 }));
+jest.mock('./db/osConcluidasLocal', () => ({
+  marcarOsConcluidaLocal: jest.fn().mockResolvedValue(undefined),
+}));
 jest.mock('./db/filaPedidosVenda', () => ({
   contarPedidosLocaisPendentes: jest.fn().mockResolvedValue(0),
 }));
@@ -231,7 +234,7 @@ describe('processarFilaEnvio', () => {
 
       const resultado = await processarFilaEnvio('usuario-1');
 
-      expect(mockMarcarCheckinEnviado).toHaveBeenCalledWith('visita-1', 'servidor-123');
+      expect(mockMarcarCheckinEnviado).toHaveBeenCalledWith('visita-1', 'servidor-123', undefined);
       expect(resultado.visitasEnviadas).toBe(1);
       // Buscou a visita de novo do banco local (agora com servidorId) antes de olhar os registros.
       expect(mockLerVisitaLocal).toHaveBeenCalledWith('visita-1');
@@ -746,3 +749,123 @@ describe('respostas de acompanhamento', () => {
   });
 });
 
+
+// docs/128 P1 — checkout confirmado: a OS fica guardada no aparelho e a Agenda é relida (o card não
+// pode voltar a oferecer check-in numa OS que já acabou).
+describe('checkout confirmado (docs/128 P1)', () => {
+  const { marcarOsConcluidaLocal } = jest.requireMock('./db/osConcluidasLocal') as { marcarOsConcluidaLocal: jest.Mock };
+  const { QueryClient } = jest.requireActual('@tanstack/react-query') as typeof import('@tanstack/react-query');
+  const { recarregarConsultasDoServidor } = jest.requireActual('./consultasDoServidor') as typeof import('./consultasDoServidor');
+
+  const finalizada = (ordemServicoId: string | null) =>
+    visitaLocal({ servidorId: 'servidor-1', status: 'FINALIZADA_LOCAL', latitudeFim: -3.2, longitudeFim: -60.1, ordemServicoId });
+
+  it('guarda a OS da visita como concluída no aparelho', async () => {
+    mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([finalizada('os-6580')]);
+    mockFinalizarVisita.mockResolvedValue({} as any);
+
+    await processarFilaEnvio('usuario-1');
+
+    expect(marcarOsConcluidaLocal).toHaveBeenCalledWith('usuario-1', 'os-6580', 'pdv-1');
+  });
+
+  it('vale a OS que o servidor devolveu no checkout, quando vem (reenvio de visita já encerrada)', async () => {
+    mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([finalizada('os-local')]);
+    mockFinalizarVisita.mockResolvedValue({ status: 'FINALIZADA', ordem_servico: { id: 'os-servidor' } } as any);
+
+    await processarFilaEnvio('usuario-1');
+
+    expect(marcarOsConcluidaLocal).toHaveBeenCalledWith('usuario-1', 'os-servidor', 'pdv-1');
+  });
+
+  // Revisão: a resposta normal do checkout (VisitaResource sem `ordemServico` carregado) não traz a
+  // OS; o servidor pode ter ligado a visita a outra OS no check-in (OrdemDoCheckin).
+  it('resposta sem OS: vale a que o servidor ligou no check-in, não a que o app mandou', async () => {
+    mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([{ ...finalizada('os-X-vencida'), ordemServicoServidorId: 'os-Y-do-dia' }]);
+    mockFinalizarVisita.mockResolvedValue({ id: 'servidor-1', status: 'FINALIZADA' } as any);
+
+    await processarFilaEnvio('usuario-1');
+
+    expect(marcarOsConcluidaLocal).toHaveBeenCalledTimes(1);
+    expect(marcarOsConcluidaLocal).toHaveBeenCalledWith('usuario-1', 'os-Y-do-dia', 'pdv-1');
+  });
+
+  it('servidor não ligou OS nenhuma no check-in: não marca a OS que o app tinha mandado', async () => {
+    mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([{ ...finalizada('os-X'), ordemServicoServidorId: null }]);
+    mockFinalizarVisita.mockResolvedValue({ id: 'servidor-1', status: 'FINALIZADA' } as any);
+
+    await processarFilaEnvio('usuario-1');
+
+    expect(marcarOsConcluidaLocal).not.toHaveBeenCalled();
+  });
+
+  it('visita cancelada pelo gestor antes do checkout chegar: a OS volta a ficar pendente, não marca', async () => {
+    mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([{ ...finalizada('os-X'), ordemServicoServidorId: 'os-X' }]);
+    mockFinalizarVisita.mockResolvedValue({ id: 'servidor-1', status: 'CANCELADA', ordem_servico: { id: 'os-X' } } as any);
+
+    expect((await processarFilaEnvio('usuario-1')).checkoutsConfirmados).toBe(1);
+    expect(marcarOsConcluidaLocal).not.toHaveBeenCalled();
+  });
+
+  it('o check-in confirmado guarda a OS que o servidor ligou (ou que ligou nenhuma)', async () => {
+    mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([visitaLocal({ ordemServicoId: 'os-X' })]);
+    mockIniciarVisita.mockResolvedValue({ id: 'servidor-9', ordem_servico: { id: 'os-Y' } } as any);
+    await processarFilaEnvio('usuario-1');
+    expect(mockMarcarCheckinEnviado).toHaveBeenCalledWith('visita-1', 'servidor-9', 'os-Y');
+
+    mockMarcarCheckinEnviado.mockClear();
+    mockIniciarVisita.mockResolvedValue({ id: 'servidor-9', ordem_servico: null } as any);
+    await processarFilaEnvio('usuario-1');
+    expect(mockMarcarCheckinEnviado).toHaveBeenCalledWith('visita-1', 'servidor-9', null);
+  });
+
+  it('visita sem OS não marca nada; falha ao guardar não desfaz o checkout', async () => {
+    mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([finalizada(null)]);
+    mockFinalizarVisita.mockResolvedValue({} as any);
+    expect((await processarFilaEnvio('usuario-1')).checkoutsConfirmados).toBe(1);
+    expect(marcarOsConcluidaLocal).not.toHaveBeenCalled();
+
+    marcarOsConcluidaLocal.mockRejectedValueOnce(new Error('disco cheio'));
+    mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([finalizada('os-1')]);
+    expect((await processarFilaEnvio('usuario-1')).checkoutsConfirmados).toBe(1);
+    expect(mockExcluirVisitaLocalCompleta).toHaveBeenCalledWith('visita-1', 'checkout-confirmado');
+  });
+
+  it('o checkout confirmado invalida a Agenda (todas as janelas)', async () => {
+    const queryClient = new QueryClient();
+    const hoje = ['ordens-servico-agenda', { prazoDe: '2026-11-25', prazoAte: '2026-11-25' }];
+    const semana = ['ordens-servico-agenda', { prazoDe: '2026-11-23', prazoAte: '2026-11-29' }];
+    queryClient.setQueryData(hoje, [{ id: 'os-6580', status: 'PENDENTE' }]);
+    queryClient.setQueryData(semana, [{ id: 'os-6580', status: 'PENDENTE' }]);
+    // Mesmo assinante do MainTabs (useAoServidorMudarPelaFila).
+    const aoMudar = () => recarregarConsultasDoServidor(queryClient);
+    filaEnvioEvents.addEventListener(FILA_ENVIO_SERVIDOR_MUDOU_EVENT, aoMudar);
+
+    mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([finalizada('os-6580')]);
+    mockFinalizarVisita.mockResolvedValue({} as any);
+    await processarFilaEnvio('usuario-1');
+    filaEnvioEvents.removeEventListener(FILA_ENVIO_SERVIDOR_MUDOU_EVENT, aoMudar);
+
+    expect(queryClient.getQueryState(hoje)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(semana)?.isInvalidated).toBe(true);
+    queryClient.clear();
+  });
+
+  it('checkout que falhou não invalida a Agenda', async () => {
+    const queryClient = new QueryClient();
+    const chave = ['ordens-servico-agenda', { prazoDe: '2026-11-25', prazoAte: '2026-11-25' }];
+    queryClient.setQueryData(chave, []);
+    const aoMudar = () => recarregarConsultasDoServidor(queryClient);
+    filaEnvioEvents.addEventListener(FILA_ENVIO_SERVIDOR_MUDOU_EVENT, aoMudar);
+
+    mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([finalizada('os-6580')]);
+    mockFinalizarVisita.mockRejectedValue(new Error('offline'));
+    mockEhErroDeRede.mockReturnValue(true);
+    await processarFilaEnvio('usuario-1');
+    filaEnvioEvents.removeEventListener(FILA_ENVIO_SERVIDOR_MUDOU_EVENT, aoMudar);
+
+    expect(queryClient.getQueryState(chave)?.isInvalidated).toBe(false);
+    expect(marcarOsConcluidaLocal).not.toHaveBeenCalled();
+    queryClient.clear();
+  });
+});

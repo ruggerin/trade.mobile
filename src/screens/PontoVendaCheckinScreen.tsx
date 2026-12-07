@@ -21,6 +21,8 @@ import { calcularDistanciaMetros, temLocalizacao } from '../lib/location/distanc
 import { LocalizacaoDemorouError, obterLocalizacaoAtual, useLocalizacaoAtual } from '../lib/location/useLocalizacaoAtual';
 import type { PontosVendaStackParamList } from '../navigation/PontosVendaStack';
 import type { OrdemServico } from '../types/api';
+import { conferirOsAntesDoCheckin, OsJaRealizadaError } from '../lib/osConcluida';
+import { listarOsConcluidasLocal } from '../lib/db/osConcluidasLocal';
 import { buscarVisitaEmAndamento, finalizarVisitaLocal, iniciarVisitaLocal, RascunhosPendentesError, VisitaEmAndamentoError } from '../lib/visitaLocal';
 import { amber, cores, espaco, indigo, neutro, raio as raioUI, sombraCard, tipografia, verde } from '../theme';
 
@@ -234,11 +236,34 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
     : !semLocalizacaoBloqueada;
 
   const checkinMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async ({ avulsa = false }: { avulsa?: boolean } = {}) => {
+      // Visita avulsa (docs/128 P1): a OS desta loja já foi realizada e o promotor escolheu visitar
+      // mesmo assim — sem OS nenhuma, como uma visita espontânea.
+      if (avulsa) {
+        const coords = await obterLocalizacaoAtual();
+        return iniciarVisitaLocal({
+          usuarioId: usuario!.id,
+          pontoVenda,
+          ordemServicoId: null,
+          liberacaoId: liberacao?.id,
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+        });
+      }
+      // OS escolhida no card da Agenda: confere antes se ela já não acabou (docs/128 P1) — com
+      // internet pergunta ao servidor; sem, vale o que o aparelho sabe (checkout feito aqui).
+      if (ordemServicoEscolhida && ordemServicoDaRota) {
+        const motivo = await conferirOsAntesDoCheckin(usuario!.id, ordemServicoDaRota.id, ordemServicoDaRota.status);
+        if (motivo) throw new OsJaRealizadaError(motivo);
+      }
       const coords = await obterLocalizacaoAtual();
       // Rebusca fresca no momento do check-in (rede primeiro, cache como fallback — mesma função
       // do resto do app); qualquer falha cai na OS que a tela já tinha, nunca trava o check-in.
-      let ordemServicoId = ordemServico?.id;
+      // OS com checkout confirmado neste aparelho nunca é candidata (docs/128 P1): sem sinal, as
+      // pendências vêm do cache e ainda podem trazê-la como PENDENTE.
+      const lerConcluidasAqui = async () => new Set((await listarOsConcluidasLocal(usuario!.id).catch(() => [])).map((e) => e.ordemServicoId));
+      let concluidasAqui = await lerConcluidasAqui();
+      let ordemServicoId = ordemServico && !concluidasAqui.has(ordemServico.id) ? ordemServico.id : undefined;
       // Veio do card da Agenda: o promotor escolheu ESTA OS — nada de reescolher entre as pendentes
       // da loja (era o que trocava a OS de hoje por uma vencida, produção 13/10/2026).
       if (ordemServicoEscolhida && ordemServicoDaRota) {
@@ -258,10 +283,14 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
           queryFn: listarOrdensServicoPendentes,
           staleTime: 0,
         });
+        // A resposta da rede já tirou da lista do aparelho a OS que o servidor reabriu (gestor anulou
+        // a visita): relê, senão ela seguia fora da escolha por até 7 dias.
+        concluidasAqui = await lerConcluidasAqui();
+        if (ordemServicoId === undefined && ordemServico && !concluidasAqui.has(ordemServico.id)) ordemServicoId = ordemServico.id;
         // Escolhe entre as pendentes desta loja (a com formulário por responder tem prioridade,
         // ver escolherOrdemDaLoja). Só cai na já escolhida se a busca não trouxe nenhuma.
         ordemServicoId =
-          escolherOrdemDaLoja(pendencias.filter((os) => os.ponto_venda.id === pontoVenda.id))?.id ?? ordemServicoId;
+          escolherOrdemDaLoja(pendencias.filter((os) => os.ponto_venda.id === pontoVenda.id && !concluidasAqui.has(os.id)))?.id ?? ordemServicoId;
       } catch {
         // mantém ordemServicoId atual
       }
@@ -279,6 +308,10 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
       navigation.replace('VisitaAndamento', { visitaLocalId: visitaLocal.id });
     },
     onError: (err) => {
+      if (err instanceof OsJaRealizadaError) {
+        avisarOsJaRealizada(err);
+        return;
+      }
       if (err instanceof VisitaEmAndamentoError) {
         void emAndamentoQuery.refetch();
         setErroCheckin(err.message);
@@ -298,6 +331,34 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
     },
   });
 
+  // OS do card já acabou (docs/128 P1): não inicia a visita ligada a ela. Quem pode visitar fora da
+  // agenda ganha a saída "Fazer visita avulsa"; perfil que só visita pela agenda fica só com o aviso.
+  function avisarOsJaRealizada(err: OsJaRealizadaError) {
+    void queryClient.invalidateQueries({ queryKey: ['ordens-servico-agenda'] });
+    const podeAvulsa = !exigeAgenda(usuario) || !!liberacao;
+    const detalhe =
+      err.motivo === 'CANCELADA'
+        ? 'Este compromisso foi cancelado. A visita não pode ser feita por ele.'
+        : 'Ela já consta como concluída. Não é preciso fazer de novo.';
+    Alert.alert(
+      err.message,
+      podeAvulsa ? `${detalhe} Se precisar voltar à loja, faça uma visita avulsa.` : detalhe,
+      podeAvulsa
+        ? [
+            { text: 'Agora não', style: 'cancel' },
+            {
+              text: 'Fazer visita avulsa',
+              onPress: () => {
+                if (iniciandoRef.current) return;
+                iniciandoRef.current = true;
+                checkinMutation.mutate({ avulsa: true });
+              },
+            },
+          ]
+        : [{ text: 'OK' }],
+    );
+  }
+
   function iniciarVisita() {
     if (visitaEmAndamento) {
       navigation.replace('VisitaAndamento', { visitaLocalId: visitaEmAndamento.id });
@@ -314,7 +375,7 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
     }
     if (iniciandoRef.current) return;
     iniciandoRef.current = true;
-    checkinMutation.mutate();
+    checkinMutation.mutate({});
   }
 
   // Depois de finalizar a outra visita pela saída: segue o "Iniciar visita" normal (com as regras

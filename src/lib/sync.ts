@@ -10,6 +10,7 @@ import {
   buscarMotivosNaoExecucaoNaRede,
   chaveCacheAgenda,
   CHAVE_CACHE_MOTIVOS_NAO_EXECUCAO,
+  comConferenciaDasConcluidasLocal,
 } from './api/ordensServico';
 import { janelaAgenda } from './prazoAgenda';
 import { salvarPontosVendaCache } from './db/pontosVendaCache';
@@ -99,9 +100,11 @@ async function executarSincronizacao(): Promise<ResultadoSincronizacao> {
     ),
     parte(
       'pendências',
-      async () =>
-        (await apiClient.get<{ ordens_servico: OrdemServico[] }>('/ordens-servico', { params: { status: 'PENDENTE', por_pagina: 200 } }))
-          .data.ordens_servico,
+      () =>
+        comConferenciaDasConcluidasLocal(async () =>
+          (await apiClient.get<{ ordens_servico: OrdemServico[] }>('/ordens-servico', { params: { status: 'PENDENTE', por_pagina: 200 } }))
+            .data.ordens_servico,
+        ),
       async (ordens) => {
         await salvarOrdensServicoCache(ordens);
         contagem.ordensServico = ordens.length;

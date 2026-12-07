@@ -18,6 +18,7 @@ import { modoVendas, podeTirarPedido } from '../lib/pedidoVenda';
 import { listarVisitasLocaisPendentesOuRejeitadas } from '../lib/db/filaVisitas';
 import { desligarRetentativaAutomatica, ligarRetentativaAutomatica, processarFilaEnvio } from '../lib/filaEnvio';
 import { aoReconectar } from '../lib/network';
+import { recarregarConsultasDoServidor } from '../lib/consultasDoServidor';
 import { ouvirToquesNasNotificacoes, registrarPush } from '../lib/push';
 import { useAoServidorMudarPelaFila } from '../lib/useFilaEnvioAtualizada';
 import { RastreamentoContext, useRastreamento } from '../lib/useRastreamento';
@@ -108,11 +109,7 @@ export function MainTabs() {
   // Visita finalizada/registro enviado pela fila: Agenda, pendências, Histórico e o histórico da loja
   // vêm do servidor e ficavam mostrando "Em andamento" até o app ser reaberto.
   const queryClient = useQueryClient();
-  useAoServidorMudarPelaFila(() => {
-    for (const chave of ['ordens-servico-agenda', 'ordens-servico', 'visitas', 'historico-loja', 'pedidos-loja', 'comentarios-nao-lidos', 'pedidos-venda-hoje', 'nao-vendas']) {
-      void queryClient.invalidateQueries({ queryKey: [chave] });
-    }
-  });
+  useAoServidorMudarPelaFila(() => recarregarConsultasDoServidor(queryClient));
 
   // Catálogo de venda no aparelho (docs/120) — o pedido sem internet busca produto e preço nele.
   // Só para quem emite pedido; baixa de novo quando passa da validade, nunca trava a tela.

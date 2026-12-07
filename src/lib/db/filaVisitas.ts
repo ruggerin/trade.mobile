@@ -35,6 +35,12 @@ export interface VisitaLocal {
   ordemServicoEscolhida: boolean;
   // Liberação do gestor pra visita fora da agenda (docs/74) — vai como `liberacao_uuid`.
   liberacaoId: string | null;
+  /**
+   * OS que o servidor ligou à visita no check-in (docs/128 P1) — é a que o checkout conclui. Pode
+   * diferir de `ordemServicoId` (OrdemDoCheckin troca por outra da loja). undefined = não se sabe
+   * (check-in não confirmado ou confirmado por versão antiga do app); null = visita sem OS lá.
+   */
+  ordemServicoServidorId?: string | null;
   latitudeInicio: number;
   longitudeInicio: number;
   inicioEm: string;
@@ -61,6 +67,7 @@ interface LinhaFilaVisita {
   ordem_servico_id: string | null;
   ordem_servico_escolhida: number | null;
   liberacao_id: string | null;
+  ordem_servico_servidor_id?: string | null;
   latitude_inicio: number;
   longitude_inicio: number;
   inicio_em: string;
@@ -85,6 +92,7 @@ function paraVisitaLocal(linha: LinhaFilaVisita): VisitaLocal {
     ordemServicoId: linha.ordem_servico_id,
     ordemServicoEscolhida: Boolean(linha.ordem_servico_escolhida),
     liberacaoId: linha.liberacao_id ?? null,
+    ordemServicoServidorId: linha.ordem_servico_servidor_id == null ? undefined : linha.ordem_servico_servidor_id || null,
     latitudeInicio: linha.latitude_inicio,
     longitudeInicio: linha.longitude_inicio,
     inicioEm: linha.inicio_em,
@@ -208,14 +216,15 @@ export async function listarVisitasLocaisPendentesOuRejeitadas(usuarioId: string
  * passada da fila, nem em nenhuma futura), então o checkout nunca era enviado e a visita ficava
  * "aberta" pro sempre no servidor.
  */
-export async function marcarCheckinEnviado(id: string, servidorId: string): Promise<void> {
+export async function marcarCheckinEnviado(id: string, servidorId: string, ordemServicoServidorId?: string | null): Promise<void> {
   const db = await getDatabase();
   await escrever(
     `UPDATE fila_visitas
      SET status = CASE WHEN status = 'RASCUNHO' THEN 'CHECKIN_ENVIADO' ELSE status END,
-         servidor_id = ?, erro = NULL, atualizado_em = ?
+         servidor_id = ?, ordem_servico_servidor_id = ?, erro = NULL, atualizado_em = ?
      WHERE id = ?`,
-    [servidorId, new Date().toISOString(), id],
+    // undefined = a resposta não disse (fica NULL, como antes); null = o servidor não ligou OS.
+    [servidorId, ordemServicoServidorId === undefined ? null : (ordemServicoServidorId ?? ''), new Date().toISOString(), id],
   );
 }
 

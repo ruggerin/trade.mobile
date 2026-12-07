@@ -8,6 +8,7 @@ import {
 import { apiClient } from './client';
 import { redeComPrazo } from '../redeComPrazo';
 import { consultaComCache } from '../db/consultasCache';
+import { esquecerReabertasNoServidor } from '../db/osConcluidasLocal';
 
 // Cache local (SQLite): o promotor precisa ver as próprias pendências (+ fila aberta) mesmo sem
 // sinal — mesmo padrão de lib/api/pontosVenda.ts. Só busca PENDENTE: EM_ANDAMENTO já vira uma
@@ -54,12 +55,14 @@ export function escolherOrdemDaLoja(ordens: OrdemServico[], agora: Date = new Da
 
 export async function listarOrdensServicoPendentes(): Promise<OrdemServico[]> {
   return redeComPrazo({
-    rede: async () =>
-      (
-        await apiClient.get<{ ordens_servico: OrdemServico[] }>('/ordens-servico', {
-          params: { status: 'PENDENTE', por_pagina: 200 },
-        })
-      ).data.ordens_servico,
+    rede: () =>
+      comConferenciaDasConcluidasLocal(async () =>
+        (
+          await apiClient.get<{ ordens_servico: OrdemServico[] }>('/ordens-servico', {
+            params: { status: 'PENDENTE', por_pagina: 200 },
+          })
+        ).data.ordens_servico,
+      ),
     salvar: salvarOrdensServicoCache,
     lerCache: lerOrdensServicoCache,
   });
@@ -92,12 +95,27 @@ export function chaveCacheAgenda(janela: JanelaAgenda): string {
 }
 
 export async function buscarAgendaNaRede(janela: JanelaAgenda): Promise<OrdemServico[]> {
-  const { data } = await apiClient.get<{ ordens_servico: OrdemServico[] }>('/ordens-servico', {
-    // Serialização padrão do axios já manda como status[]=A&status[]=B, formato que o Laravel
-    // espera pra montar um array a partir da query string — confirmado, não mexer.
-    params: { status: STATUS_AGENDA, prazo_de: janela.prazoDe, prazo_ate: janela.prazoAte },
+  return comConferenciaDasConcluidasLocal(async () => {
+    const { data } = await apiClient.get<{ ordens_servico: OrdemServico[] }>('/ordens-servico', {
+      // Serialização padrão do axios já manda como status[]=A&status[]=B, formato que o Laravel
+      // espera pra montar um array a partir da query string — confirmado, não mexer.
+      params: { status: STATUS_AGENDA, prazo_de: janela.prazoDe, prazo_ate: janela.prazoAte },
+    });
+    return data.ordens_servico;
   });
-  return data.ordens_servico;
+}
+
+/**
+ * Resposta da rede com OS (docs/128 P1): a OS concluída neste aparelho que ela ainda traz aberta foi
+ * reaberta no servidor (gestor anulou a visita) e deixa de ser marcada — senão a Agenda a mostrava
+ * Realizada e a aba Lojas a pulava por até 7 dias. Termina antes de devolver as OS, pra a tela já
+ * reler a lista do aparelho atualizada. Falhar aqui não derruba a consulta.
+ */
+export async function comConferenciaDasConcluidasLocal(buscar: () => Promise<OrdemServico[]>): Promise<OrdemServico[]> {
+  const pedidaEm = new Date();
+  const ordens = await buscar();
+  await esquecerReabertasNoServidor(ordens, pedidaEm).catch(() => {});
+  return ordens;
 }
 
 export interface NovoCompromissoPayload {
@@ -161,6 +179,15 @@ export async function buscarMotivosNaoExecucaoNaRede(): Promise<MotivoNaoExecuca
 // for de fila aberta), e a visita não fica bloqueada por essa consulta falhar.
 // Rede primeiro, cache como fallback: a visita em andamento precisa dos formulários da OS mesmo
 // sem sinal (lista do que falta e a trava de DIRECIONAMENTO_BLOQUEIA_CHECKOUT).
+/**
+ * Status da OS agora, direto do servidor e sem cache (docs/128 P1) — conferido antes de iniciar um
+ * check-in ligado a ela. Prazo curto: com rede lenta quem chama segue como sempre (offline first).
+ */
+export async function buscarStatusOrdemServicoNaRede(ordemServicoUuid: string, prazoMs = 4000): Promise<StatusOrdemServico> {
+  const { data } = await apiClient.get<{ ordem_servico: OrdemServico }>(`/ordens-servico/${ordemServicoUuid}`, { timeout: prazoMs });
+  return data.ordem_servico.status;
+}
+
 export async function buscarOrdemServico(ordemServicoUuid: string): Promise<OrdemServico> {
   return redeComPrazo({
     rede: async () => (await apiClient.get<{ ordem_servico: OrdemServico }>(`/ordens-servico/${ordemServicoUuid}`)).data.ordem_servico,

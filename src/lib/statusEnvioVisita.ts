@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { listarRegistrosLocais, type RegistroLocal } from './db/filaRegistros';
+import { listarOsConcluidasLocal } from './db/osConcluidasLocal';
 import {
   listarVisitasLocaisPendentesOuRejeitadas,
   visitasConfirmadasNestaSessao,
@@ -116,7 +117,7 @@ export function indexarVisitasLocais(locais: VisitaComSelo[], mapa: MapaSelos): 
   }
 }
 
-/** Selos de todas as visitas na fila do usuário + as confirmadas nesta sessão. Relê a cada passada da fila. */
+/** Selos de todas as visitas na fila do usuário + as confirmadas (nesta sessão ou guardadas no aparelho). Relê a cada passada da fila. */
 export function useSelosEnvio(usuarioId: string | undefined): MapaSelos {
   const online = useEstaOnline();
   const [mapa, setMapa] = useState<MapaSelos>(VAZIO);
@@ -130,6 +131,12 @@ export function useSelosEnvio(usuarioId: string | undefined): MapaSelos {
         const selo = seloDaConfirmada(c);
         if (c.ordemServicoId) novo.porOrdemServico.set(c.ordemServicoId, selo);
         novo.porPontoVenda.set(c.pontoVendaId, selo);
+      }
+      // Confirmadas antes de o app reiniciar (docs/128 P1): a lista guardada no aparelho mantém o
+      // "✓ Enviada" no card da OS até a Agenda do servidor mostrar a conclusão.
+      for (const os of await listarOsConcluidasLocal(usuarioId).catch(() => [])) {
+        if (novo.porOrdemServico.has(os.ordemServicoId)) continue;
+        novo.porOrdemServico.set(os.ordemServicoId, seloDaConfirmada({ ordemServicoId: os.ordemServicoId, pontoVendaId: os.pontoVendaId ?? '', confirmadaEm: os.concluidaEm }));
       }
       const enviando = filaEnviandoAgora();
       const locais: VisitaComSelo[] = [];

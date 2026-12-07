@@ -4,6 +4,7 @@
 
 jest.mock('./db/filaRegistros', () => ({ listarRegistrosLocais: jest.fn(async () => []) }));
 jest.mock('./db/filaVisitas', () => ({ listarVisitasLocaisPendentesOuRejeitadas: jest.fn(), visitasConfirmadasNestaSessao: () => [] }));
+jest.mock('./db/osConcluidasLocal', () => ({ listarOsConcluidasLocal: jest.fn(async () => []) }));
 jest.mock('./filaEnvio', () => ({ filaEnviandoAgora: () => false, filaEnvioEvents: new EventTarget(), FILA_ENVIO_INICIOU_EVENT: 'x' }));
 jest.mock('./network', () => ({ useEstaOnline: () => true }));
 jest.mock('./useFilaEnvioAtualizada', () => ({ useAoAtualizarFilaEnvio: () => {} }));
@@ -81,4 +82,14 @@ it('só a recusada na loja: o card da loja abre ela (o promotor consegue descart
 it('OS sem visita na fila: o card segue o fluxo normal (check-in)', async () => {
   const selos = await selosDaFila([RECUSADA_2511]);
   expect(visitaParaAbrirDoCompromisso(selos, 'os-nova')).toBeUndefined();
+});
+
+// docs/128 P1: o "✓ Enviada" da sessão sumia ao reiniciar o app e o card voltava a parecer pendente.
+it('OS com checkout guardado no aparelho mantém o selo "Enviada" depois de reiniciar o app', async () => {
+  const { listarOsConcluidasLocal } = jest.requireMock('./db/osConcluidasLocal') as { listarOsConcluidasLocal: jest.Mock };
+  listarOsConcluidasLocal.mockResolvedValueOnce([{ ordemServicoId: 'os-6580', pontoVendaId: COROADO.id, concluidaEm: '2026-11-25T15:04:00.000Z' }]);
+  const selos = await selosDaFila([]);
+  expect(selos.porOrdemServico.get('os-6580')?.tipo).toBe('ENVIADA');
+  // Selo só, sem visita pra abrir: o toque segue pro check-in, que confere a OS antes de iniciar.
+  expect(visitaParaAbrirDoCompromisso(selos, 'os-6580')).toBeUndefined();
 });

@@ -23,6 +23,8 @@ import {
   type VisitaLocal,
 } from './db/filaVisitas';
 import { contarNaoVendasLocaisPendentes } from './db/filaNaoVendas';
+import { marcarOsConcluidaLocal } from './db/osConcluidasLocal';
+import type { Visita } from '../types/api';
 import { contarPedidosLocaisPendentes } from './db/filaPedidosVenda';
 import { enviarNaoVendasPendentes } from './filaNaoVendas';
 import { enviarPedidosVendaPendentes } from './filaPedidosVenda';
@@ -353,6 +355,20 @@ export function montarCheckinPayload(visita: VisitaLocal): CheckinPayload {
   };
 }
 
+/**
+ * Qual OS o checkout confirmado concluiu no servidor (docs/128 P1). Vale, nesta ordem: a que a
+ * resposta do checkout trouxer (só o reenvio de visita já encerrada traz); a que o servidor ligou no
+ * check-in (pode não ser a que o app mandou — OrdemDoCheckin troca por outra da loja); e, só para
+ * check-in confirmado por versão antiga do app, a da visita local. Visita cancelada pelo gestor não
+ * concluiu nada: a OS volta a ficar pendente no servidor.
+ */
+export function osConcluidaPeloCheckout(visita: VisitaLocal, noServidor: Pick<Visita, 'status' | 'ordem_servico'> | null | undefined): string | null {
+  if (noServidor?.status === 'CANCELADA') return null;
+  if (noServidor && noServidor.ordem_servico !== undefined) return noServidor.ordem_servico?.id ?? null;
+  if (visita.ordemServicoServidorId !== undefined) return visita.ordemServicoServidorId;
+  return visita.ordemServicoId;
+}
+
 async function enviarCheckin(visita: VisitaLocal, resultado: ResultadoFilaEnvio): Promise<boolean> {
   try {
     const servidor = await iniciarVisita({
@@ -370,7 +386,9 @@ async function enviarCheckin(visita: VisitaLocal, resultado: ResultadoFilaEnvio)
       // não a hora em que o envio chegou.
       inicio_em: visita.inicioEm,
     });
-    await marcarCheckinEnviado(visita.id, servidor.id);
+    // Guarda a OS que o servidor ligou (docs/128 P1): é ela que o checkout conclui, e a resposta do
+    // checkout normal não traz a OS de volta.
+    await marcarCheckinEnviado(visita.id, servidor.id, servidor.ordem_servico === undefined ? undefined : (servidor.ordem_servico?.id ?? null));
     console.log(`[fila] check-in confirmado (visita ${visita.id} → servidor ${servidor.id})`);
     resultado.visitasEnviadas += 1;
     return true;
@@ -473,7 +491,12 @@ async function enviarCheckout(visita: VisitaLocal): Promise<boolean> {
       visita.obrigatoriasTotal !== null && visita.obrigatoriasTotal !== undefined
         ? { feitas: visita.obrigatoriasFeitas ?? 0, total: visita.obrigatoriasTotal }
         : null;
-    await finalizarVisita(visita.servidorId!, visita.latitudeFim!, visita.longitudeFim!, visita.fimEm, obrigatorias, visita.usarSaidaDetectada);
+    const noServidor = await finalizarVisita(visita.servidorId!, visita.latitudeFim!, visita.longitudeFim!, visita.fimEm, obrigatorias, visita.usarSaidaDetectada);
+    // docs/128 P1: a OS desta visita acabou. Fica guardada no aparelho (sobrevive a reiniciar o app)
+    // pra o card da Agenda não oferecer outro check-in nela enquanto a lista do servidor não for
+    // relida. Falhar aqui não pode desfazer um checkout que já foi aceito.
+    const ordemServicoId = osConcluidaPeloCheckout(visita, noServidor);
+    if (ordemServicoId) await marcarOsConcluidaLocal(visita.usuarioId, ordemServicoId, visita.pontoVenda.id).catch(() => {});
     // Servidor já tem tudo (check-in, registros e checkout confirmados) — a cópia local perdeu
     // utilidade, HistoricoScreen/VisitaDetalhe passam a mostrar essa visita vinda de lá.
     console.log(`[fila] checkout confirmado pelo servidor (visita ${visita.id})`);

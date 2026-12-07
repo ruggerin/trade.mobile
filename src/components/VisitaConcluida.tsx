@@ -11,7 +11,8 @@ import { formatarXp, xpVisivel } from '../lib/xp';
 import { buscarPontoVenda, listarPontosVenda } from '../lib/api/pontosVenda';
 import { useAuth } from '../lib/auth/AuthContext';
 import { compararRoteiro, exigeSequencia, filaDoDia } from '../lib/rotaObrigatoria';
-import type { OrdemServico, PontoVenda } from '../types/api';
+import { aplicarConclusoesLocais, useOsConcluidasLocal } from '../lib/osConcluida';
+import type { OrdemServico, PontoVenda, Usuario } from '../types/api';
 import { amber, cores, espaco, indigo, neutro, raio, verde } from '../theme';
 
 /** Números da visita guardados na hora do check-out — depois de enviada, a visita some do aparelho. */
@@ -62,22 +63,14 @@ export function VisitaConcluida({ resumo, enviado, online, onVoltarAgenda, onIrP
   const roteiroQuery = useQuery({ queryKey: ['parametros', 'roteiro-ordem'], queryFn: buscarRoteiroPorSequencia });
   const porSequencia = roteiroQuery.data ?? false;
 
-  const dia = useMemo(() => {
-    const ordens = (agendaQuery.data ?? []).filter((os) => os.status !== 'CANCELADA');
-    if (ordens.length === 0) return null;
-    const idAtual = resumo?.ordemServicoId ?? null;
-    // A OS desta visita pode ainda constar em andamento no servidor (fila não enviou) — já conta como feita.
-    const feitas = ordens.filter((os) => os.status === 'CONCLUIDA' || os.id === idAtual).length;
-    const restantes = ordens.filter((os) => os.id !== idAtual && (os.status === 'PENDENTE' || os.status === 'EM_ANDAMENTO'));
-    // Com sequência obrigatória (docs/74) a próxima é a primeira da fila; sem, a de horário mais cedo.
-    const proxima =
-      usuario && exigeSequencia(usuario)
-        ? (filaDoDia(restantes, usuario.id, hoje, porSequencia)[0] ?? null)
-        : porSequencia
-          ? ([...restantes].sort(compararRoteiro(hoje, true))[0] ?? null)
-          : ([...restantes].sort((a, b) => alvo(a) - alvo(b))[0] ?? null);
-    return { total: ordens.length, feitas, proxima };
-  }, [agendaQuery.data, resumo?.ordemServicoId, usuario, hoje, porSequencia]);
+  // OS concluídas neste aparelho (docs/128 P1): mesmo com a Agenda ainda em cache PENDENTE, não
+  // viram "Próxima visita" (o check-in nelas seria bloqueado logo depois).
+  const concluidasLocal = useOsConcluidasLocal(usuario?.id);
+
+  const dia = useMemo(
+    () => resumoDoDia(agendaQuery.data ?? [], concluidasLocal.ids, resumo?.ordemServicoId ?? null, usuario, hoje, porSequencia),
+    [agendaQuery.data, concluidasLocal.ids, resumo?.ordemServicoId, usuario, hoje, porSequencia],
+  );
 
   const [abrindoProxima, setAbrindoProxima] = useState(false);
   async function irParaProxima(os: OrdemServico) {
@@ -363,6 +356,30 @@ function Confete({ cheio }: { cheio: boolean }) {
       ))}
     </View>
   );
+}
+
+/** Progresso e próxima visita do dia, a partir da Agenda de hoje e das OS concluídas no aparelho. */
+export function resumoDoDia(
+  agenda: OrdemServico[],
+  concluidasNoAparelho: ReadonlySet<string>,
+  idAtual: string | null,
+  usuario: Usuario | null | undefined,
+  hoje: string,
+  porSequencia: boolean,
+): { total: number; feitas: number; proxima: OrdemServico | null } | null {
+  const ordens = aplicarConclusoesLocais(agenda, concluidasNoAparelho).filter((os) => os.status !== 'CANCELADA');
+  if (ordens.length === 0) return null;
+  // A OS desta visita pode ainda constar em andamento no servidor (fila não enviou) — já conta como feita.
+  const feitas = ordens.filter((os) => os.status === 'CONCLUIDA' || os.id === idAtual).length;
+  const restantes = ordens.filter((os) => os.id !== idAtual && (os.status === 'PENDENTE' || os.status === 'EM_ANDAMENTO'));
+  // Com sequência obrigatória (docs/74) a próxima é a primeira da fila; sem, a de horário mais cedo.
+  const proxima =
+    usuario && exigeSequencia(usuario)
+      ? (filaDoDia(restantes, usuario.id, hoje, porSequencia)[0] ?? null)
+      : porSequencia
+        ? ([...restantes].sort(compararRoteiro(hoje, true))[0] ?? null)
+        : ([...restantes].sort((a, b) => alvo(a) - alvo(b))[0] ?? null);
+  return { total: ordens.length, feitas, proxima };
 }
 
 function paraDataISO(d: Date): string {

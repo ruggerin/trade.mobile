@@ -2,6 +2,7 @@
 
 jest.mock('./db/filaRegistros', () => ({ listarRegistrosLocais: jest.fn() }));
 jest.mock('./db/filaVisitas', () => ({ listarVisitasLocaisPendentesOuRejeitadas: jest.fn(), visitasConfirmadasNestaSessao: () => [] }));
+jest.mock('./db/osConcluidasLocal', () => ({ listarOsConcluidasLocal: jest.fn(async () => []) }));
 jest.mock('./filaEnvio', () => ({ filaEnviandoAgora: () => false, filaEnvioEvents: new EventTarget(), FILA_ENVIO_INICIOU_EVENT: 'x' }));
 jest.mock('./network', () => ({ useEstaOnline: () => true }));
 jest.mock('./useFilaEnvioAtualizada', () => ({ useAoAtualizarFilaEnvio: () => {} }));
