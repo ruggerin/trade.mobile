@@ -4,6 +4,7 @@ import { tokenStorage } from '../auth/tokenStorage';
 import { registrarFalhaDeRede, registrarResposta } from '../qualidadeRede';
 import { assinarRequisicao, caminhoDaRequisicao, registrarHorarioServidor } from '../seguranca/chaveAparelho';
 import { identificacaoDoUpdate } from '../atualizacao';
+import { traduzirRotaAusente } from './rotaAusente';
 import { BUILD_APP, registrarVersaoApi, VERSAO_APP } from '../versao';
 
 // Disparado quando a API responde 401 — o AuthContext escuta isso pra limpar a sessão e
@@ -139,6 +140,9 @@ apiClient.interceptors.response.use(
       if (error.response?.status === 426) {
         authEvents.dispatchEvent(new Event(APP_DESATUALIZADO_EVENT));
       }
+
+      // Rota que a API ainda não tem (app atualizado por OTA antes do deploy): aviso em português.
+      traduzirRotaAusente(error.response?.status, error.response?.data);
     }
 
     return Promise.reject(error);
