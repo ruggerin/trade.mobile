@@ -6,12 +6,20 @@ import { modoVendas } from '../lib/pedidoVenda';
 import { PedidoVendaScreen, type PedidoVendaParams } from '../screens/PedidoVendaScreen';
 import { PedidosVendaListScreen } from '../screens/PedidosVendaListScreen';
 import type { SituacaoPedido } from '../lib/resumoVendedor';
+import type { AbaPedidos } from '../lib/esteiraPedido';
+import { AcompanhamentoPedidoScreen } from '../screens/posVenda/AcompanhamentoPedidoScreen';
+import { DuplicarPedidoScreen } from '../screens/posVenda/DuplicarPedidoScreen';
+import { OQueMudouScreen } from '../screens/posVenda/OQueMudouScreen';
+import { OrcamentoScreen } from '../screens/posVenda/OrcamentoScreen';
+import { PedidosVendedorScreen } from '../screens/posVenda/PedidosVendedorScreen';
+import type { RotasPosVendaParamList } from './rotasPosVenda';
 
 // Aba "Pedidos" do "modo Vendedor" — só montada em MainTabs quando o perfil tem
 // pedidos_venda.criar. Ver docs/38-PEDIDO-VENDEDOR.md §4/§8.
-export type PedidosStackParamList = {
-  // Da home do vendedor: só uma situação, desde o início do mês (lib/resumoVendedor).
-  PedidosLista: { situacao?: SituacaoPedido; desde?: string } | undefined;
+export type PedidosStackParamList = RotasPosVendaParamList & {
+  // Da home do vendedor: só uma situação, desde o início do mês (lib/resumoVendedor). `aba`: lista do
+  // modo vendas (docs/137).
+  PedidosLista: { situacao?: SituacaoPedido; desde?: string; aba?: AbaPedidos } | undefined;
   // Mesma tela registrada em PontosVendaStack/AgendaStack (pedido a partir da visita).
   PedidoVenda: PedidoVendaParams | undefined;
 };
@@ -23,12 +31,21 @@ export function PedidosStack() {
   const vendas = modoVendas(useAuth().usuario);
   return (
     <Stack.Navigator screenOptions={{ headerTitleStyle: { fontWeight: '700' } }}>
-      <Stack.Screen
-        name="PedidosLista"
-        component={PedidosVendaListScreen}
-        options={{ title: 'Meus pedidos', headerRight: () => <BotaoNotificacoes />, headerLeft: vendas ? () => <BotaoVoltarInicio /> : undefined }}
-      />
+      {/* Modo vendas (docs/137): lista por abas, com topo próprio. Promotor segue com a de antes. */}
+      {vendas ? (
+        <Stack.Screen name="PedidosLista" component={PedidosVendedorScreen} options={{ headerShown: false }} />
+      ) : (
+        <Stack.Screen
+          name="PedidosLista"
+          component={PedidosVendaListScreen}
+          options={{ title: 'Meus pedidos', headerRight: () => <BotaoNotificacoes />, headerLeft: vendas ? () => <BotaoVoltarInicio /> : undefined }}
+        />
+      )}
       <Stack.Screen name="PedidoVenda" component={PedidoVendaScreen} options={{ title: 'Pedido' }} />
+      <Stack.Screen name="AcompanhamentoPedido" component={AcompanhamentoPedidoScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="Orcamento" component={OrcamentoScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="DuplicarPedido" component={DuplicarPedidoScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="OQueMudou" component={OQueMudouScreen} options={{ headerShown: false }} />
     </Stack.Navigator>
   );
 }

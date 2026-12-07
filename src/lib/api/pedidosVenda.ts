@@ -51,6 +51,9 @@ export interface PermissoesPedidoVenda {
   concluir: boolean;
   cancelar: boolean;
   reenviar_erp?: boolean;
+  // docs/136: ausentes na API anterior.
+  duplicar?: boolean;
+  transformar_em_pedido?: boolean;
   e_autor: boolean;
 }
 

@@ -613,6 +613,8 @@ export interface PedidoVendaHistorico {
   descricao: string;
   motivo: string | null;
   usuario: { id: string; nome: string } | null;
+  // Ex.: MENSAGEM_ERP traz { tipo: 'INFO' | 'ALERTA' | 'ERRO' } (docs/118); duplicação traz as mudanças.
+  snapshot?: Record<string, unknown> | null;
   created_at: string;
 }
 
@@ -624,13 +626,21 @@ export interface PedidoVendaErp {
   numero_pedido: string | null;
   mensagem: string | null;
   posicao: string | null;
+  posicao_em?: string | null;
+  atualizado_em?: string | null;
   // Pedido do ERP que nasceu deste: previsão e entrega (NF/faturamento só pra quem tem permissão).
-  pedido: { faturado_em?: string; data_previsao_entrega?: string; entregue_em?: string } | null;
+  pedido: { numero_nf?: string; status_faturamento?: string; faturado_em?: string; data_previsao_entrega?: string; entregue_em?: string } | null;
 }
 
 export interface PedidoVenda {
   id: string;
+  // Número na empresa (docs/124 §2.9), dado na entrada na fila do ERP; ausente na API anterior.
+  numero?: number | null;
   status: StatusPedidoVenda;
+  // Orçamento (docs/136): RASCUNHO marcado, com validade (AAAA-MM-DD); nunca vai ao ERP.
+  orcamento?: boolean;
+  orcamento_validade?: string | null;
+  orcamento_vencido?: boolean | null;
   // Opcional: API anterior ao docs/118 não manda.
   erp?: PedidoVendaErp;
   ponto_venda?: { id: string; fantasia: string; razao_social: string | null; cnpj: string | null } | null;

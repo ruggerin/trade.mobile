@@ -15,11 +15,16 @@ import { ReagendarCompromissoScreen } from '../screens/ReagendarCompromissoScree
 import { VisitaAndamentoScreen } from '../screens/VisitaAndamentoScreen';
 import { VisitaDetalheScreen } from '../screens/VisitaDetalheScreen';
 import type { PontosVendaStackParamList } from './PontosVendaStack';
+import { AcompanhamentoPedidoScreen } from '../screens/posVenda/AcompanhamentoPedidoScreen';
+import { DuplicarPedidoScreen } from '../screens/posVenda/DuplicarPedidoScreen';
+import { OQueMudouScreen } from '../screens/posVenda/OQueMudouScreen';
+import { OrcamentoScreen } from '../screens/posVenda/OrcamentoScreen';
+import type { RotasPosVendaParamList } from './rotasPosVenda';
 
 // Modo vendas (docs/120): a home do vendedor é o ponto de partida (sem barra de abas) e abre a
 // carteira, os produtos e o desempenho. Check-in, visita e pedido são as mesmas telas do app de
 // trade — por isso as mesmas rotas do PontosVendaStack.
-export type VendasStackParamList = Omit<PontosVendaStackParamList, 'PontosVendaLista'> & {
+export type VendasStackParamList = Omit<PontosVendaStackParamList, 'PontosVendaLista'> & RotasPosVendaParamList & {
   Inicio: undefined;
   Carteira: undefined;
   Produtos: undefined;
@@ -48,6 +53,11 @@ export function VendasStack() {
       <Stack.Screen name="VisitaDetalhe" component={VisitaDetalheScreen} options={{ title: 'Detalhe da visita' }} />
       <Stack.Screen name="PedidoDetalhe" component={PedidoDetalheScreen} options={{ title: 'Pedido' }} />
       <Stack.Screen name="PontuacaoVisita" component={PontuacaoVisitaScreen} options={{ title: 'Pontuação da visita' }} />
+      {/* Depois do envio (docs/137): as mesmas telas do PedidosStack, para o Início e a ficha do cliente. */}
+      <Stack.Screen name="AcompanhamentoPedido" component={AcompanhamentoPedidoScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="Orcamento" component={OrcamentoScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="DuplicarPedido" component={DuplicarPedidoScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="OQueMudou" component={OQueMudouScreen} options={{ headerShown: false }} />
     </Stack.Navigator>
   );
 }
