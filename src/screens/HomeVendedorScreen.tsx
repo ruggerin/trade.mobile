@@ -23,6 +23,7 @@ import { useEstaOnline } from '../lib/network';
 import { diasUteis, faltaPorDia, indicadorGeral, percentualBarra, periodoDe, situacaoMeta } from '../lib/metas';
 import { inicioDaBusca, metaSemanal, pendenciasDoVendedor, transmitido, valorCurto, vendaPorSemana, type Pendencia } from '../lib/painelVendedor';
 import { formatarMoeda } from '../lib/pedidoVenda';
+import { modoSupervisor } from '../lib/modoSupervisor';
 import { usePendenciasEnvio } from '../lib/useFilaEnvioAtualizada';
 import { useRecarregarAoFocar } from '../lib/useRecarregarAoFocar';
 import { xpVisivel } from '../lib/xp';
@@ -131,6 +132,8 @@ export function HomeVendedorScreen({ navigation }: Props) {
     <View style={s.tela}>
       <StatusBar style="light" />
       <View style={[s.topo, { paddingTop: insets.top + espaco.sm }]}>
+        {/* Aberto pelo "Minha carteira" do Início do supervisor (docs/149): volta para ele. */}
+        {modoSupervisor(usuario) && navigation.canGoBack?.() && <BotaoTopo icone="arrow-left" rotulo="Voltar ao Início do supervisor" onPress={() => navigation.goBack()} />}
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={s.data} numberOfLines={1}>
             {dataExtenso.charAt(0).toUpperCase() + dataExtenso.slice(1)}

@@ -33,6 +33,11 @@ function feriado(d: Date): boolean {
   return d.getMonth() === sextaSanta.getMonth() && d.getDate() === sextaSanta.getDate();
 }
 
+/** Segunda a sexta, fora os feriados nacionais (a régua do ritmo; usada também no modo supervisor). */
+export function diaUtil(d: Date): boolean {
+  return d.getDay() !== 0 && d.getDay() !== 6 && !feriado(d);
+}
+
 export interface DiasUteis {
   total: number;
   passados: number;

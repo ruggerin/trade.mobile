@@ -15,6 +15,7 @@ import { atualizarCatalogoVendaSeNecessario } from '../lib/api/produtosAuditoria
 import { buscarPontuacaoHoje } from '../lib/api/xp';
 import { useAuth } from '../lib/auth/AuthContext';
 import { modoVendas, podeTirarPedido } from '../lib/pedidoVenda';
+import { modoSupervisor } from '../lib/modoSupervisor';
 import { listarVisitasLocaisPendentesOuRejeitadas } from '../lib/db/filaVisitas';
 import { desligarRetentativaAutomatica, ligarRetentativaAutomatica, processarFilaEnvio } from '../lib/filaEnvio';
 import { aoReconectar } from '../lib/network';
@@ -187,7 +188,8 @@ export function MainTabs() {
   // Selo da aba Pontos: quanto ele já fez hoje (mesma query da tela, sem buscar duas vezes).
   const xpHojeQuery = useQuery({ queryKey: ['xp', 'hoje'], queryFn: buscarPontuacaoHoje, enabled: xpVisivel(usuario) });
   const xpHoje = xpHojeQuery.data?.total ?? 0;
-  const vendas = modoVendas(usuario);
+  // Modo supervisor (docs/149) usa o app de vendas, sem barra de abas, mesmo sem emitir pedido.
+  const vendas = modoVendas(usuario) || modoSupervisor(usuario);
 
   return (
     <View style={styles.raiz}>

@@ -30,11 +30,18 @@ import { CortesScreen } from '../screens/relatorios/CortesScreen';
 import { PositivacaoScreen } from '../screens/relatorios/PositivacaoScreen';
 import { RelatoriosScreen } from '../screens/relatorios/RelatoriosScreen';
 import { VendaPeriodoScreen } from '../screens/relatorios/VendaPeriodoScreen';
+import { useAuth } from '../lib/auth/AuthContext';
+import { modoSupervisor } from '../lib/modoSupervisor';
+import { AutorizacoesScreen } from '../screens/supervisor/AutorizacoesScreen';
+import { CortesEquipeScreen } from '../screens/supervisor/CortesEquipeScreen';
+import { EquipeScreen } from '../screens/supervisor/EquipeScreen';
+import { InicioSupervisorScreen } from '../screens/supervisor/InicioSupervisorScreen';
+import type { RotasSupervisorParamList } from './rotasSupervisor';
 
 // Modo vendas (docs/120): a home do vendedor é o ponto de partida (sem barra de abas) e abre a
 // carteira, os produtos e o desempenho. Check-in, visita e pedido são as mesmas telas do app de
 // trade — por isso as mesmas rotas do PontosVendaStack.
-export type VendasStackParamList = Omit<PontosVendaStackParamList, 'PontosVendaLista'> & RotasPosVendaParamList & RotasClienteNovoParamList & {
+export type VendasStackParamList = Omit<PontosVendaStackParamList, 'PontosVendaLista'> & RotasPosVendaParamList & RotasClienteNovoParamList & RotasSupervisorParamList & {
   Inicio: undefined;
   Carteira: undefined;
   Produtos: undefined;
@@ -54,8 +61,10 @@ export type VendasStackParamList = Omit<PontosVendaStackParamList, 'PontosVendaL
 const Stack = createNativeStackNavigator<VendasStackParamList>();
 
 export function VendasStack() {
+  const { usuario } = useAuth();
   return (
-    <Stack.Navigator screenOptions={{ headerTitleStyle: { fontWeight: '700' } }}>
+    // Modo supervisor (docs/149): quem aprova pedido abre no Início do supervisor.
+    <Stack.Navigator initialRouteName={modoSupervisor(usuario) ? 'InicioSupervisor' : 'Inicio'} screenOptions={{ headerTitleStyle: { fontWeight: '700' } }}>
       <Stack.Screen name="Inicio" component={HomeVendedorScreen} options={{ headerShown: false }} />
       <Stack.Screen name="Carteira" component={CarteiraScreen} options={{ title: 'Clientes', headerRight: () => <BotaoNotificacoes /> }} />
       <Stack.Screen name="Produtos" component={ProdutosConsultaScreen} options={{ title: 'Produtos' }} />
@@ -84,6 +93,10 @@ export function VendasStack() {
       <Stack.Screen name="ClientesNovos" component={ClientesNovosScreen} options={{ headerShown: false }} />
       <Stack.Screen name="ClienteNovoCadastro" component={ClienteNovoCadastroScreen} options={{ headerShown: false }} />
       <Stack.Screen name="ClienteNovoAcompanhar" component={ClienteNovoAcompanharScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="InicioSupervisor" component={InicioSupervisorScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="Autorizacoes" component={AutorizacoesScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="Equipe" component={EquipeScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="CortesEquipe" component={CortesEquipeScreen} options={{ headerShown: false }} />
     </Stack.Navigator>
   );
 }

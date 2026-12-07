@@ -1,0 +1,15 @@
+import type { FiltroCortes } from '../lib/modoSupervisor';
+import type { RotasPosVendaParamList } from './rotasPosVenda';
+
+// Modo supervisor (docs/149): rotas registradas no VendasStack. O Início do supervisor é a rota
+// inicial do VendasStack para quem tem pedidos_venda.aprovar (lib/modoSupervisor.ts). "Ver pedido"
+// abre o AcompanhamentoPedido (rotasPosVenda) e "Minha carteira" o Início do vendedor.
+export type RotasSupervisorParamList = {
+  InicioSupervisor: undefined;
+  Autorizacoes: undefined;
+  Equipe: undefined;
+  CortesEquipe: { filtro?: FiltroCortes } | undefined;
+};
+
+/** O que as telas do supervisor usam para navegar. */
+export type NavegacaoSupervisor = RotasSupervisorParamList & Pick<RotasPosVendaParamList, 'AcompanhamentoPedido'> & { Inicio: undefined };

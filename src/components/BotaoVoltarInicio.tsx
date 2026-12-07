@@ -1,6 +1,8 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { type NavigationProp, useNavigation } from '@react-navigation/native';
 import { Pressable } from 'react-native';
+import { useAuth } from '../lib/auth/AuthContext';
+import { modoSupervisor } from '../lib/modoSupervisor';
 import type { MainTabsParamList } from '../navigation/MainTabs';
 import { cores } from '../theme';
 
@@ -8,9 +10,10 @@ import { cores } from '../theme';
 // vendedor por este botão no cabeçalho (o "voltar" do Android também cai na home).
 export function BotaoVoltarInicio() {
   const navigation = useNavigation<NavigationProp<MainTabsParamList>>();
+  const { usuario } = useAuth();
   return (
     <Pressable
-      onPress={() => navigation.navigate('Carteira', { screen: 'Inicio' })}
+      onPress={() => navigation.navigate('Carteira', { screen: modoSupervisor(usuario) ? 'InicioSupervisor' : 'Inicio' })}
       hitSlop={10}
       style={{ paddingRight: 16, paddingVertical: 4 }}
       accessibilityRole="button"
