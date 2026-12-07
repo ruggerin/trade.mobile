@@ -126,4 +126,54 @@ describe('conferência', () => {
     const mudar = (pf.atualizarItem as jest.Mock).mock.calls[0][1];
     expect(mudar(duvida).removido).toBe(true);
   });
+
+  it('"Qual destes?" não deixa escolher candidato que não pode entrar no pedido (achado da revisão)', () => {
+    const candidatos = [
+      { produto_uuid: 'sem-erp', descricao: 'Sem ERP', codigo_externo: null },
+      { produto_uuid: 'sem-preco', descricao: 'Sem preço', codigo_externo: 'X1' },
+      { produto_uuid: 'ok', descricao: 'Vendável', codigo_externo: 'X2' },
+    ];
+    const lido = itemDaLeitura(itemLido(2, { precisa_revisar: true, candidatos }), new Map());
+    const pf = fake([lido]);
+    (pf as { produtos: Map<string, unknown> }).produtos = new Map([['sem-preco', { id: 'sem-preco', descricao: 'Sem preço', codigo_externo: 'X1', preco_tabela: null, embalagens: [] }]]);
+    let r!: ReturnType<typeof create>;
+    act(() => {
+      r = create(<TelaConferir porFoto={pf} condicoes={condicoes} exigeCodigoErp />);
+    });
+    const semErp = porRotulo(r.root, /^Sem ERP: Sem código do ERP/)[0];
+    const semPreco = porRotulo(r.root, /^Sem preço: Sem preço/)[0];
+    expect(semErp.props.accessibilityState.disabled).toBe(true);
+    expect(semPreco.props.accessibilityState.disabled).toBe(true);
+    act(() => semErp.props.onPress());
+    expect(pf.atualizarItem).not.toHaveBeenCalled();
+    act(() => porRotulo(r.root, 'Escolher Vendável')[0].props.onPress());
+    expect(pf.atualizarItem).toHaveBeenCalledWith('0:2', expect.any(Function));
+    // O candidato desconhecido não vai para o mapa de produtos (o "Incluir" busca o completo).
+    expect(pf.lembrarProduto).not.toHaveBeenCalled();
+  });
+
+  it('"Incluir" passa a conferência de bloqueio (sem preço, filial, código do ERP) ao gravar', () => {
+    const pf = fake([pronto]);
+    let r!: ReturnType<typeof create>;
+    act(() => {
+      r = create(<TelaConferir porFoto={pf} condicoes={condicoes} exigeCodigoErp />);
+    });
+    act(() => porRotulo(r.root, 'Incluir 1 item no pedido')[0].props.onPress());
+    const bloqueio = (pf.incluir as jest.Mock).mock.calls[0][0];
+    expect(bloqueio({ id: 'x', descricao: 'X', codigo_externo: null, preco_tabela: 5 })).toBe('Sem código do ERP');
+    expect(bloqueio({ id: 'x', descricao: 'X', codigo_externo: 'C', preco_tabela: null })).toBe('Sem preço');
+  });
+
+  it('item com bloqueio aparece em "Confira estes" com o motivo e trava o botão', () => {
+    const pf = fake([{ ...pronto, bloqueio: 'Sem preço' }]);
+    let r!: ReturnType<typeof create>;
+    act(() => {
+      r = create(<TelaConferir porFoto={pf} condicoes={condicoes} exigeCodigoErp={false} />);
+    });
+    const texto = JSON.stringify(r.toJSON());
+    expect(texto).toContain('Confira estes');
+    expect(texto).toContain('Sem preço');
+    expect(porRotulo(r.root, 'Incluir 1 item no pedido')[0].props.accessibilityState.disabled).toBe(true);
+  });
 });
+

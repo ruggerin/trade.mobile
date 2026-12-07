@@ -62,4 +62,36 @@ describe('linhas do pedido por foto', () => {
     expect(juntas[0].quantidade).toBe('2,5');
     expect(unidadesDaLinha(juntas[0])).toBe(25);
   });
+
+  it('soma que não fecha na caixa da linha existente não vira fração de caixa (24 UN + 5 UN = 29 UN, não 2,417 CX)', () => {
+    const CAIXA12 = { ...FEIJAO, id: 'cx12', embalagens: [FEIJAO.embalagens![0], { ...FEIJAO.embalagens![1], fator: 12 }] } as ProdutoCatalogo;
+    const existente = { ...novaLinha(CAIXA12, condicoes)!, quantidade: '2' }; // 2 CX = 24 UN
+    const { linhas } = linhasDaFoto([{ produto_uuid: 'cx12', descricao: 'Feijão', quantidade: 5, codigo_barras_embalagem: null }], new Map([[CAIXA12.id, CAIXA12]]), condicoes, false);
+    const [junta] = juntarLinhas([existente], linhas);
+    expect(unidadesDaLinha(junta)).toBe(29);
+    expect(junta).toMatchObject({ quantidade: '29', fator: 1 });
+  });
+
+  it('soma que não fecha na linha existente mas fecha na embalagem da foto fica na da foto', () => {
+    const existente = { ...novaLinha(FEIJAO, condicoes)!, quantidade: '0,5' }; // 0,5 CX = 5 UN
+    const unidade = { ...existente, embalagem: '789-UN', fator: 1, quantidade: '5' };
+    const { linhas } = linhasDaFoto([{ produto_uuid: 'feijao', descricao: 'Feijão', quantidade: 20, codigo_barras_embalagem: '789-CX' }], produtos, condicoes, false);
+    expect(juntarLinhas([unidade], linhas)[0]).toMatchObject({ quantidade: '25', fator: 1 });
+    expect(juntarLinhas([existente], linhas)[0]).toMatchObject({ quantidade: '2,5', fator: 10 });
+  });
+
+  it('linha existente com a quantidade apagada conta como zero (não grava "NaN")', () => {
+    const existente = { ...novaLinha(FEIJAO, condicoes)!, quantidade: '' };
+    const { linhas } = linhasDaFoto([{ produto_uuid: 'feijao', descricao: 'Feijão', quantidade: 30, codigo_barras_embalagem: '789-CX' }], produtos, condicoes, false);
+    const [junta] = juntarLinhas([existente], linhas);
+    expect(junta.quantidade).toBe('3');
+    expect(unidadesDaLinha(junta)).toBe(30);
+  });
+
+  it('quantidade da foto que não fecha na embalagem lida fica em unidade', () => {
+    const CAIXA12 = { ...FEIJAO, id: 'cx12', embalagens: [FEIJAO.embalagens![0], { ...FEIJAO.embalagens![1], fator: 12 }] } as ProdutoCatalogo;
+    const { linhas } = linhasDaFoto([{ produto_uuid: 'cx12', descricao: 'Feijão', quantidade: 7, codigo_barras_embalagem: '789-CX' }], new Map([[CAIXA12.id, CAIXA12]]), condicoes, false);
+    expect(linhas[0]).toMatchObject({ quantidade: '7', fator: 1, embalagem: '789-UN' });
+    expect(unidadesDaLinha(linhas[0])).toBe(7);
+  });
 });

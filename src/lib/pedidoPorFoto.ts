@@ -72,8 +72,9 @@ export interface LeituraPedido {
 
 export const LEITURA_TERMINOU: StatusLeitura[] = ['lida', 'revisada', 'erro'];
 
-// Limites do servidor (PedidoVendaLeituraController): até 10 folhas e 30 MB somados.
+// Limites do servidor (PedidoVendaLeituraController): até 10 folhas, 8 MB cada e 30 MB somados.
 export const MAX_FOLHAS = 10;
+export const MAX_BYTES_FOLHA = 8 * 1024 * 1024;
 export const MAX_BYTES_FOLHAS = 30 * 1024 * 1024;
 export const MAX_CARACTERES_TEXTO = 20_000;
 
@@ -104,6 +105,9 @@ export interface ItemConferencia {
   quantidadeLida: number | null;
   removido: boolean;
   acrescentado: boolean;
+  // Produto que não pode entrar no pedido (sem preço, bloqueado na filial, sem código do ERP):
+  // vira pendência até trocar ou remover. Conferido antes de gravar a revisão.
+  bloqueio?: string | null;
 }
 
 const arred = (n: number) => Math.round(n * 1000) / 1000;
@@ -204,7 +208,7 @@ function embalagemPorUnidade(produto: ProdutoCatalogo | undefined, unidade: stri
 export function trocarProduto(i: ItemConferencia, produto: ProdutoCatalogo): ItemConferencia {
   const unidadeAtual = i.embalagem.unidade ?? (i.produto ? null : i.unidadeLida);
   const mesma = embalagemPorUnidade(produto, unidadeAtual);
-  const base = { ...i, produto: { uuid: produto.id, descricao: produto.descricao, codigo: produto.codigo_externo ?? null } };
+  const base = { ...i, bloqueio: null, produto: { uuid: produto.id, descricao: produto.descricao, codigo: produto.codigo_externo ?? null } };
   const quantidadeNaEmbalagem = i.produto ? i.quantidade : (i.quantidade ?? i.quantidadeLida);
   if (mesma) {
     return { ...base, quantidade: quantidadeNaEmbalagem, embalagem: { ean: mesma.codigo_barras, fator: mesma.fator, unidade: mesma.unidade } };
@@ -236,13 +240,14 @@ export function itemAcrescentado(produto: ProdutoCatalogo, n: number): ItemConfe
 }
 
 export function itemPendente(i: ItemConferencia): boolean {
-  return !i.removido && (!i.produto || i.quantidade === null || !(i.quantidade > 0));
+  return !i.removido && (!i.produto || !!i.bloqueio || i.quantidade === null || !(i.quantidade > 0));
 }
 
 /** O que ainda falta para incluir no pedido; vazio = botão liberado. */
 export function pendencias(itens: ItemConferencia[]): string[] {
   return itens.filter(itemPendente).map((i) => {
     if (!i.produto) return `qual é o produto de “${i.escrito ?? 'item sem descrição'}”`;
+    if (i.bloqueio) return `outro produto no lugar de ${i.produto.descricao} (${i.bloqueio.toLowerCase()}), ou remova`;
     return `a quantidade de ${i.produto.descricao}`;
   });
 }
@@ -256,6 +261,32 @@ export function textoPendencias(itens: ItemConferencia[]): string | null {
   if (!p.length) return null;
   if (p.length > 2) return `Falta resolver ${p.length} itens em dúvida.`;
   return `Falta informar ${p.join(' e ')}.`;
+}
+
+/**
+ * Antes de gravar a revisão: todo item que vai entrar precisa estar no catálogo de venda (com preço
+ * e embalagens) e poder ser vendido. O que não pode vira pendência (`bloqueio`); o que não carregou
+ * (sem rede, fora do catálogo do aparelho) volta em `naoCarregados` para tentar de novo.
+ */
+export function conferirProdutos(
+  itens: ItemConferencia[],
+  produtos: Map<string, ProdutoCatalogo>,
+  bloqueio: (p: ProdutoCatalogo) => string | null,
+): { itens: ItemConferencia[]; bloqueados: number; naoCarregados: string[] } {
+  let bloqueados = 0;
+  const naoCarregados: string[] = [];
+  const conferidos = itens.map((i) => {
+    if (i.removido || !i.produto) return i;
+    const p = produtos.get(i.produto.uuid);
+    if (!p) {
+      naoCarregados.push(i.produto.descricao);
+      return i;
+    }
+    const motivo = bloqueio(p);
+    if (motivo) bloqueados++;
+    return (i.bloqueio ?? null) === motivo ? i : { ...i, bloqueio: motivo };
+  });
+  return { itens: conferidos, bloqueados, naoCarregados };
 }
 
 export interface PayloadRevisao {
@@ -415,6 +446,20 @@ export function iniciarPolling(o: OpcoesPolling): () => void {
 
 export function cabeNoLimite(bytes: number[]): boolean {
   return bytes.reduce((s, b) => s + b, 0) <= MAX_BYTES_FOLHAS;
+}
+
+/** Folhas (contando de 1) que passam dos 8 MB por foto do servidor (ex.: a redução falhou). */
+export function folhasGrandes(bytes: number[]): number[] {
+  return bytes.flatMap((b, k) => (b > MAX_BYTES_FOLHA ? [k + 1] : []));
+}
+
+/** Mensagem antes de enviar quando alguma folha ou a soma passa do limite; null = pode enviar. */
+export function erroDoTamanho(bytes: number[]): string | null {
+  const grandes = folhasGrandes(bytes);
+  if (grandes.length === 1) return `A folha ${grandes[0]} passou de 8 MB. Remova e fotografe de novo.`;
+  if (grandes.length > 1) return `As folhas ${grandes.slice(0, -1).join(', ')} e ${grandes[grandes.length - 1]} passaram de 8 MB. Remova e fotografe de novo.`;
+  if (!cabeNoLimite(bytes)) return 'As folhas somam mais de 30 MB. Tire menos fotos ou remova alguma.';
+  return null;
 }
 
 /** jpg vira image/jpeg; o servidor aceita jpg, png, webp e heic. */

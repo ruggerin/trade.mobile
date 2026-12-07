@@ -2,7 +2,9 @@ import { AxiosError, type AxiosResponse } from 'axios';
 import type { ProdutoCatalogo } from '../types/api';
 import {
   conferenciaDaLeitura,
+  conferirProdutos,
   erroDaLeitura,
+  erroDoTamanho,
   iniciarPolling,
   INTERVALO_DEPOIS_MS,
   INTERVALO_INICIAL_MS,
@@ -294,3 +296,48 @@ describe('polling da leitura', () => {
     expect(aoFalhar).toHaveBeenCalledWith(expect.any(TempoEsgotadoLeitura));
   });
 });
+
+describe('revisão do achado: produto conferido antes de gravar a revisão', () => {
+  const produto = (id: string, extra: Partial<ProdutoCatalogo> = {}) =>
+    ({ id, descricao: `Produto ${id}`, codigo_barras: null, codigo_externo: `C-${id}`, propriedade: null, ativo: true, status_aprovacao: null, preco_tabela: 10, embalagens: [], ...extra }) as ProdutoCatalogo;
+  const bloqueio = (p: ProdutoCatalogo) => (p.preco_tabela == null ? 'Sem preço' : !p.codigo_externo ? 'Sem código do ERP' : null);
+  const conf = () => conferenciaDaLeitura({ itens: [item(0, 1, { sugestao: sugestao('a', 2) }), item(0, 2, { sugestao: sugestao('b', 3) }), item(0, 3, { sugestao: sugestao('c', 1) })] } as LeituraPedido, new Map());
+
+  it('produto sem preço ou sem código do ERP vira pendência (bloqueio) e trava o botão', () => {
+    const mapa = new Map([produto('a'), produto('b', { preco_tabela: null }), produto('c', { codigo_externo: null })].map((p) => [p.id, p]));
+    const r = conferirProdutos(conf(), mapa, bloqueio);
+    expect(r.bloqueados).toBe(2);
+    expect(r.naoCarregados).toEqual([]);
+    expect(r.itens.map((i) => i.bloqueio ?? null)).toEqual([null, 'Sem preço', 'Sem código do ERP']);
+    expect(podeIncluir(r.itens)).toBe(false);
+    expect(pendencias(r.itens)[0]).toContain('outro produto no lugar de Produto b (sem preço), ou remova');
+  });
+
+  it('trocar o produto ou remover o item tira a pendência', () => {
+    const mapa = new Map([produto('a'), produto('b', { preco_tabela: null }), produto('c')].map((p) => [p.id, p]));
+    const r = conferirProdutos(conf(), mapa, bloqueio);
+    const trocado = r.itens.map((i) => (i.bloqueio ? trocarProduto(i, produto('d')) : i));
+    expect(podeIncluir(trocado)).toBe(true);
+    const removido = r.itens.map((i) => (i.bloqueio ? { ...i, removido: true } : i));
+    expect(podeIncluir(removido)).toBe(true);
+  });
+
+  it('produto que não carregou do catálogo volta em naoCarregados (para tentar de novo, sem gravar a revisão)', () => {
+    const r = conferirProdutos(conf(), new Map([['a', produto('a')]]), bloqueio);
+    expect(r.naoCarregados).toEqual(['Produto b', 'Produto c']);
+    expect(r.bloqueados).toBe(0);
+  });
+});
+
+describe('revisão do achado: limite de 8 MB por folha', () => {
+  const MB = 1024 * 1024;
+  it('folha acima de 8 MB é barrada antes de enviar, dizendo qual', () => {
+    expect(erroDoTamanho([2 * MB, 12 * MB])).toBe('A folha 2 passou de 8 MB. Remova e fotografe de novo.');
+    expect(erroDoTamanho([9 * MB, 1 * MB, 9 * MB, 9 * MB])).toBe('As folhas 1, 3 e 4 passaram de 8 MB. Remova e fotografe de novo.');
+  });
+  it('soma acima de 30 MB e folhas dentro do limite', () => {
+    expect(erroDoTamanho([7 * MB, 7 * MB, 7 * MB, 7 * MB, 7 * MB])).toContain('30 MB');
+    expect(erroDoTamanho([8 * MB, 8 * MB])).toBeNull();
+  });
+});
+

@@ -70,6 +70,15 @@ export function passoDaLinha(l: Pick<LinhaItem, 'multiplo' | 'aceitaFracao' | 'f
   return passoDaEmbalagem(l, regras);
 }
 
+/** Por que o produto não pode entrar no pedido (null = pode). */
+export function bloqueioDoProduto(p: ProdutoCatalogo, c: CondicoesDoItem, exigeCodigoErp: boolean): string | null {
+  if (exigeCodigoErp && !p.codigo_externo) return 'Sem código do ERP';
+  const { preco, naFilial } = dadosDoCatalogo(p, c);
+  if (preco.precoTabela === null) return 'Sem preço';
+  if (naFilial.bloqueado) return 'Bloqueado nesta filial';
+  return null;
+}
+
 /** Produto do catálogo vira linha nova (ou null quando não pode ser vendido). */
 export function novaLinha(produto: ProdutoCatalogo, c: CondicoesDoItem): LinhaItem | null {
   const { preco, naFilial, piso } = dadosDoCatalogo(produto, c);
@@ -221,15 +230,40 @@ export function linhasDaFoto(
       continue;
     }
     const emb = i.codigo_barras_embalagem ? nova.embalagens.find((e) => e.codigo_barras === i.codigo_barras_embalagem && e.fator > 0) : undefined;
-    const fator = emb ? emb.fator : 1;
-    linhas.push({ ...nova, embalagem: emb?.codigo_barras ?? null, fator, quantidade: paraCampo(Math.round((i.quantidade / fator) * 1000) / 1000) });
+    linhas.push({ ...nova, ...naEmbalagemExata(i.quantidade, [{ embalagem: emb?.codigo_barras ?? null, fator: emb ? emb.fator : 1 }], nova.embalagens) });
   }
   return { linhas, fora };
 }
 
-/** Junta as linhas da foto às do pedido: produto que já está soma as unidades (a grade não repete produto). */
+/**
+ * Quantidade de `unidades` na primeira embalagem que a divide sem resto (a volta para UN fecha
+ * exata); sem nenhuma, fica em unidade. Evita "2,417 CX" que volta como 29,004 UN.
+ */
+export function naEmbalagemExata(
+  unidades: number,
+  opcoes: { embalagem: string | null; fator: number }[],
+  embalagens: EmbalagemProduto[],
+): { embalagem: string | null; fator: number; quantidade: string } {
+  for (const o of opcoes) {
+    const fator = o.fator > 0 ? o.fator : 1;
+    const q = Math.round((unidades / fator) * 1000) / 1000;
+    if (Math.abs(emUnidades(q, fator) - unidades) < 1e-6) return { embalagem: o.embalagem, fator, quantidade: paraCampo(q) };
+  }
+  const unidade = embalagens.find((e) => e.fator === 1);
+  return { embalagem: unidade?.codigo_barras ?? null, fator: 1, quantidade: paraCampo(Math.round(unidades * 1000) / 1000) };
+}
+
+/**
+ * Junta as linhas da foto às do pedido: produto que já está soma as unidades (a grade não repete
+ * produto). Fica na embalagem da linha que já estava se a soma fecha nela; senão na da foto; senão
+ * em unidade. Campo de quantidade apagado conta como zero.
+ */
 export function juntarLinhas(atual: LinhaItem[], novas: LinhaItem[]): LinhaItem[] {
   const resultado = [...atual];
+  const un = (l: LinhaItem) => {
+    const v = unidadesDaLinha(l);
+    return Number.isFinite(v) ? v : 0;
+  };
   for (const n of novas) {
     const k = resultado.findIndex((l) => l.produtoId === n.produtoId);
     if (k < 0) {
@@ -237,8 +271,9 @@ export function juntarLinhas(atual: LinhaItem[], novas: LinhaItem[]): LinhaItem[
       continue;
     }
     const l = resultado[k];
-    const un = unidadesDaLinha(l) + unidadesDaLinha(n);
-    resultado[k] = { ...l, quantidade: paraCampo(Math.round((un / l.fator) * 1000) / 1000) };
+    const soma = Math.round((un(l) + un(n)) * 1000) / 1000;
+    const embalagens = l.embalagens.length ? l.embalagens : n.embalagens;
+    resultado[k] = { ...l, ...naEmbalagemExata(soma, [l, n], embalagens) };
   }
   return resultado;
 }

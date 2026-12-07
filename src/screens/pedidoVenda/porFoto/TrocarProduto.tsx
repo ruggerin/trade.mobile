@@ -9,7 +9,7 @@ import { formatarMoeda, mensagemErroPedido } from '../../../lib/pedidoVenda';
 import { useDebounce } from '../../../lib/useDebounce';
 import { cores, espaco, raio, tipografia } from '../../../theme';
 import type { ProdutoCatalogo } from '../../../types/api';
-import { dadosDoCatalogo, type CondicoesDoItem } from '../linhas';
+import { bloqueioDoProduto, dadosDoCatalogo, type CondicoesDoItem } from '../linhas';
 import { Miniatura } from '../ui';
 import { Botao, pf, Topo } from './comum';
 
@@ -25,14 +25,6 @@ function detalheDoProduto(p: ProdutoCatalogo, c: CondicoesDoItem): string {
     .join(' · ');
 }
 
-/** Por que o produto não pode entrar no pedido (null = pode). */
-export function bloqueioDoProduto(p: ProdutoCatalogo, c: CondicoesDoItem, exigeCodigoErp: boolean): string | null {
-  if (exigeCodigoErp && !p.codigo_externo) return 'Sem código do ERP';
-  const { preco, naFilial } = dadosDoCatalogo(p, c);
-  if (preco.precoTabela === null) return 'Sem preço';
-  if (naFilial.bloqueado) return 'Bloqueado nesta filial';
-  return null;
-}
 
 // Trocar o produto de um item lido, ou acrescentar o que a leitura não pegou (protótipo Trocar):
 // a mesma busca do pedido (nome, código ou código de barras, com ou sem internet), com os

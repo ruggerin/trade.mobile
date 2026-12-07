@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { buscarLeitura, enviarLeitura, produtosDaLeitura, revisarLeitura } from '../../../lib/api/leiturasPedido';
 import { estaOnline } from '../../../lib/network';
 import {
-  cabeNoLimite,
   conferenciaDaLeitura,
+  conferirProdutos,
   erroDaLeitura,
+  erroDoTamanho,
   iniciarPolling,
   itemAcrescentado,
   payloadRevisao,
@@ -119,8 +120,9 @@ export function usePedidoPorFoto({ pontoVendaId, visitaId, onIncluir }: OpcoesPe
   async function enviar() {
     if (!pontoVendaId) return;
     const comTexto = texto !== null;
-    if (!comTexto && !cabeNoLimite(folhas.map((f) => f.bytes))) {
-      setErro({ mensagem: 'As folhas somam mais de 30 MB. Tire menos fotos ou remova alguma.', podeTentarDeNovo: false, limiteDoDia: false });
+    const tamanho = comTexto ? null : erroDoTamanho(folhas.map((f) => f.bytes));
+    if (tamanho) {
+      setErro({ mensagem: tamanho, podeTentarDeNovo: false, limiteDoDia: false });
       return;
     }
     setErro(null);
@@ -195,16 +197,40 @@ export function usePedidoPorFoto({ pontoVendaId, visitaId, onIncluir }: OpcoesPe
     setConferencia((atual) => [...atual, itemAcrescentado(p, atual.filter((i) => i.acrescentado).length + 1)]);
   }
 
-  async function incluir() {
+  /**
+   * Confere os produtos (catálogo de venda carregado e vendável) ANTES de gravar a revisão: nada que
+   * o servidor registra como incluído pode cair fora da grade depois. `bloqueio` diz por que um
+   * produto não pode entrar no pedido (o mesmo da troca de produto).
+   */
+  async function incluir(bloqueio: (p: ProdutoCatalogo) => string | null = () => null) {
     if (!leitura || !podeIncluir(conferencia) || incluindo) return;
     setIncluindo(true);
     setErroIncluir(null);
     try {
-      const { itens } = await revisarLeitura(leitura.id, payloadRevisao(conferencia));
+      const ativos = conferencia.flatMap((i) => (!i.removido && i.produto ? [i.produto] : []));
       const mapa = await produtosDaLeitura(
-        itens.map((i) => ({ uuid: i.produto_uuid, codigo: null, descricao: i.descricao })),
+        ativos.map((p) => ({ uuid: p.uuid, codigo: p.codigo, descricao: p.descricao })),
         produtos.current,
       );
+      if (!montado.current) return;
+      produtos.current = mapa;
+      const conferidos = conferirProdutos(conferencia, mapa, bloqueio);
+      if (conferidos.bloqueados) {
+        setConferencia(conferidos.itens);
+        setErroIncluir(
+          conferidos.bloqueados === 1
+            ? 'Um item não pode entrar no pedido. Troque o produto ou remova.'
+            : `${conferidos.bloqueados} itens não podem entrar no pedido. Troque o produto ou remova.`,
+        );
+        return;
+      }
+      if (conferidos.naoCarregados.length) {
+        setErroIncluir(
+          `Não deu para carregar do catálogo: ${conferidos.naoCarregados.join(', ')}. Confira a internet e toque de novo, ou troque o produto.`,
+        );
+        return;
+      }
+      const { itens } = await revisarLeitura(leitura.id, payloadRevisao(conferencia));
       if (!montado.current) return;
       onIncluir(itens, mapa);
       descartar();

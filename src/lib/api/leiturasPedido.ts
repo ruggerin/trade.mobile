@@ -51,9 +51,22 @@ export async function revisarLeitura(id: string, payload: PayloadRevisao): Promi
   return data;
 }
 
+/** Catálogo do pedido pelos códigos (externo ou de barras, casamento exato), numa chamada só. */
+export async function buscarProdutosPorCodigos(codigos: string[]): Promise<ProdutoCatalogo[]> {
+  const { data } = await apiClient.get<{ produtos: ProdutoCatalogo[] }>('/produtos-auditoria', {
+    params: { ativo: 1, para_pedido: 1, codigos: codigos.join(','), por_pagina: 1000 },
+  });
+  return data.produtos;
+}
+
+// Buscas pelo nome quando o produto não tem código ou o código não achou.
+const MAX_BUSCAS_POR_NOME = 20;
+
 /**
  * Produtos da leitura com preço, embalagens e estoque (para a grade do pedido): primeiro o catálogo
- * do aparelho; o que faltar, pela busca do pedido (pelo código do ERP). Nunca lança.
+ * do aparelho; o que faltar, pela rede — todos os códigos numa chamada e, para o resto, a busca
+ * pelo nome (até 20). Nunca lança: quem chama confere o que não veio (conferirProdutos) antes de
+ * gravar a revisão.
  */
 export async function produtosDaLeitura(
   pedidos: { uuid: string; codigo: string | null; descricao: string }[],
@@ -61,14 +74,25 @@ export async function produtosDaLeitura(
 ): Promise<Map<string, ProdutoCatalogo>> {
   const mapa = new Map(conhecidos);
   const faltam = () => pedidos.filter((p) => !mapa.has(p.uuid));
+  if (!faltam().length) return mapa;
   try {
     for (const p of await buscarProdutosVendaPorIds(faltam().map((p) => p.uuid))) mapa.set(p.id, p);
   } catch {
     // Sem catálogo no aparelho: tenta a rede.
   }
+  const codigos = [...new Set(faltam().flatMap((p) => (p.codigo?.trim() ? [p.codigo.trim()] : [])))];
+  if (codigos.length) {
+    try {
+      for (const achado of await buscarProdutosPorCodigos(codigos)) if (!mapa.has(achado.id)) mapa.set(achado.id, achado);
+    } catch {
+      // Segue para a busca pelo nome; se a rede caiu, ela também para.
+    }
+  }
   const vistos = new Set<string>();
-  for (const p of faltam().slice(0, 20)) {
-    const termo = (p.codigo || p.descricao).trim();
+  for (const p of faltam()) {
+    if (vistos.size >= MAX_BUSCAS_POR_NOME) break;
+    if (mapa.has(p.uuid)) continue;
+    const termo = p.descricao.trim();
     if (!termo || vistos.has(termo)) continue;
     vistos.add(termo);
     try {

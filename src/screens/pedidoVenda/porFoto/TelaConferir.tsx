@@ -16,13 +16,15 @@ import {
 import { numeroDigitado, paraCampo } from '../../../lib/pedidoVenda';
 import { cores, espaco, raio, tipografia } from '../../../theme';
 import type { ProdutoCatalogo } from '../../../types/api';
-import type { CondicoesDoItem } from '../linhas';
+import { bloqueioDoProduto, type CondicoesDoItem } from '../linhas';
 import { Aviso, Miniatura } from '../ui';
 import { Botao, pf, Topo } from './comum';
 import { TrocarProduto } from './TrocarProduto';
 import type { PedidoPorFoto } from './usePedidoPorFoto';
 
-// Candidato que o aparelho não achou no catálogo: só o que a leitura mandou (sem embalagens).
+// Candidato que o aparelho não achou no catálogo: só o que a leitura mandou (sem preço nem
+// embalagens). Serve para a troca no item; nunca vai para o mapa de produtos (o "Incluir" busca o
+// produto completo e confere se pode ser vendido antes de gravar a revisão).
 function produtoMinimo(c: CandidatoLeitura): ProdutoCatalogo {
   return { id: c.produto_uuid, descricao: c.descricao, codigo_externo: c.codigo_externo, codigo_barras: null, propriedade: null, ativo: true, status_aprovacao: null, embalagens: [] };
 }
@@ -54,8 +56,11 @@ export function TelaConferir({
   const [troca, setTroca] = useState<Troca>(null);
   const [verFotos, setVerFotos] = useState(false);
 
-  const duvidosos = conferencia.filter((i) => !i.acrescentado && i.duvidoso && !i.removido);
-  const prontos = conferencia.filter((i) => !i.acrescentado && !i.duvidoso && !i.removido);
+  // Item que não pode entrar no pedido (bloqueio) volta para "Confira estes" até trocar ou remover.
+  const emDuvida = (i: ItemConferencia) => i.duvidoso || !!i.bloqueio;
+  const duvidosos = conferencia.filter((i) => !i.acrescentado && emDuvida(i) && !i.removido);
+  const prontos = conferencia.filter((i) => !i.acrescentado && !emDuvida(i) && !i.removido);
+  const bloqueio = (p: ProdutoCatalogo) => bloqueioDoProduto(p, condicoes, exigeCodigoErp);
   const acrescentados = conferencia.filter((i) => i.acrescentado && !i.removido);
   const removidos = conferencia.filter((i) => i.removido);
   const pendencia = textoPendencias(conferencia);
@@ -78,9 +83,16 @@ export function TelaConferir({
     setTroca(null);
   }
 
+  /** Por que o candidato não pode ser escolhido (null = pode; desconhecido é conferido no "Incluir"). */
+  function bloqueioDoCandidato(c: CandidatoLeitura): string | null {
+    const conhecido = produtos.get(c.produto_uuid);
+    if (conhecido) return bloqueio(conhecido);
+    return exigeCodigoErp && !c.codigo_externo ? 'Sem código do ERP' : null;
+  }
+
   function escolherCandidato(chave: string, c: CandidatoLeitura) {
+    if (bloqueioDoCandidato(c)) return;
     const p = produtos.get(c.produto_uuid) ?? produtoMinimo(c);
-    porFoto.lembrarProduto(p);
     porFoto.atualizarItem(chave, (i) => trocarProduto(i, p));
   }
 
@@ -94,6 +106,12 @@ export function TelaConferir({
           <View style={s.motivo}>
             <MaterialCommunityIcons name="alert-outline" size={14} color={cores.acentoTexto} />
             <Text style={s.motivoTexto}>{i.motivo}</Text>
+          </View>
+        )}
+        {!!i.bloqueio && (
+          <View style={[s.motivo, { backgroundColor: cores.erroFundo }]}>
+            <MaterialCommunityIcons name="block-helper" size={14} color={cores.erroTexto} accessibilityLabel="Não pode entrar no pedido" />
+            <Text style={[s.motivoTexto, { color: cores.erroTexto }]}>{i.bloqueio}: troque o produto ou remova</Text>
           </View>
         )}
         {!!i.escrito && <Text style={s.escrito}>Escrito: “{i.escrito}”</Text>}
@@ -112,24 +130,29 @@ export function TelaConferir({
         ) : i.candidatos.length > 0 ? (
           <View style={{ gap: espaco.sm }}>
             <Text style={pf.rotulo}>Qual destes?</Text>
-            {i.candidatos.map((c) => (
-              <Pressable
-                key={c.produto_uuid}
-                style={s.candidato}
-                onPress={() => escolherCandidato(i.chave, c)}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: false }}
-                accessibilityLabel={`Escolher ${c.descricao}`}
-              >
-                <MaterialCommunityIcons name="radiobox-blank" size={20} color={cores.bordaForte} />
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={s.nome} numberOfLines={2}>
-                    {c.descricao}
-                  </Text>
-                  {!!c.codigo_externo && <Text style={s.detalhe}>Cód. {c.codigo_externo}</Text>}
-                </View>
-              </Pressable>
-            ))}
+            {i.candidatos.map((c) => {
+              const motivo = bloqueioDoCandidato(c);
+              return (
+                <Pressable
+                  key={c.produto_uuid}
+                  style={[s.candidato, !!motivo && { opacity: 0.6 }]}
+                  onPress={() => escolherCandidato(i.chave, c)}
+                  disabled={!!motivo}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: false, disabled: !!motivo }}
+                  accessibilityLabel={motivo ? `${c.descricao}: ${motivo}, não pode ser escolhido` : `Escolher ${c.descricao}`}
+                >
+                  <MaterialCommunityIcons name={motivo ? 'block-helper' : 'radiobox-blank'} size={20} color={motivo ? cores.erroTexto : cores.bordaForte} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={s.nome} numberOfLines={2}>
+                      {c.descricao}
+                    </Text>
+                    {!!c.codigo_externo && <Text style={s.detalhe}>Cód. {c.codigo_externo}</Text>}
+                    {!!motivo && <Text style={[s.detalhe, { color: cores.erroTexto }]}>{motivo}</Text>}
+                  </View>
+                </Pressable>
+              );
+            })}
           </View>
         ) : (
           <Text style={[s.detalhe, { color: cores.acentoTexto }]}>Nenhum produto escolhido. Toque em “Buscar produto”.</Text>
@@ -305,7 +328,7 @@ export function TelaConferir({
         <Botao
           rotulo={`Incluir ${qtd} ${qtd === 1 ? 'item' : 'itens'} no pedido`}
           icone="cart-arrow-down"
-          onPress={() => void porFoto.incluir()}
+          onPress={() => void porFoto.incluir(bloqueio)}
           desabilitado={!podeIncluir(conferencia)}
           carregando={porFoto.incluindo}
         />
