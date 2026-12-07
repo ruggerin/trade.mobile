@@ -1,5 +1,5 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import type { OcorrenciasTrade, OcorrenciaTrade, ProdutoFicha } from '../../lib/api/fichaCliente';
+import type { ErroDaAba, OcorrenciasTrade, OcorrenciaTrade, ProdutoFicha } from '../../lib/api/fichaCliente';
 import { cores, espaco, raio, tipografia } from '../../theme';
 
 // Aba Trade da ficha do cliente (docs/138): rupturas e alertas abertos que o promotor registrou na
@@ -15,7 +15,7 @@ export function AbaTrade({
 }: {
   dados: OcorrenciasTrade | undefined;
   carregando: boolean;
-  erro: boolean;
+  erro: ErroDaAba;
   onTentar: () => void;
   onIncluir: ((produto: ProdutoFicha) => void) | null;
 }) {
@@ -23,7 +23,7 @@ export function AbaTrade({
   if (!dados) {
     return (
       <View style={s.vazio}>
-        <Text style={s.vazioTexto}>{erro ? 'Sem conexão: as ocorrências do promotor aparecem quando a rede voltar.' : 'Não foi possível carregar as ocorrências.'}</Text>
+        <Text style={s.vazioTexto}>{erro === 'rede' ? 'Sem conexão: as ocorrências do promotor aparecem quando a rede voltar.' : 'Não foi possível carregar as ocorrências. O servidor não respondeu como esperado; tente de novo.'}</Text>
         <Pressable style={s.tentar} onPress={onTentar} accessibilityRole="button">
           <Text style={s.tentarTexto}>Tentar de novo</Text>
         </Pressable>

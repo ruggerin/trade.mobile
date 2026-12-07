@@ -54,6 +54,9 @@ jest.mock('../../lib/api/pontosVenda', () => ({ buscarTitulosCliente: jest.fn(as
 jest.mock('../../components/PedidosNaFila', () => ({ usePedidosNaFila: () => ({ pedidos: [], recarregar: () => {} }) }));
 jest.mock('../../lib/network', () => ({ estaOnline: jest.fn(async () => true) }));
 jest.mock('../../lib/uuid', () => ({ gerarUuidLocal: () => 'uuid-local' }));
+jest.mock('../../lib/db/database', () => ({
+  ehErroDeRede: (e: { isAxiosError?: boolean; response?: unknown }) => !!e?.isAxiosError && e.response === undefined,
+}));
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -170,20 +173,43 @@ describe('folha rápida do cliente', () => {
   });
 });
 
+describe('folha rápida com visita obrigatória e pedido por foto', () => {
+  it('Pedido por foto abre o check-in e o texto diz onde a foto fica (não promete a câmera)', async () => {
+    mockSemVisita = false;
+    mockPorFoto = true;
+    await montar(<FolhaCliente item={ITEM} hoje={HOJE} limiteDias={30} onFechar={() => {}} />);
+    expect(textos().some((x) => x.includes('o check-in abre primeiro') && x.includes('escolha "Pedido por foto"'))).toBe(true);
+    await tocar('Pedido por foto');
+    expect(mockNavigate).toHaveBeenLastCalledWith('PontoVendaCheckin', { pontoVenda: CLIENTE, ordemServico: undefined });
+  });
+});
+
 describe('abas Mix e Trade', () => {
   it('Mix mostra cobertura e os três grupos; sem sortimento, estado vazio honesto', async () => {
     const mix = await mockMix();
-    await montar(<AbaMix mix={mix} carregando={false} erro={false} onTentar={() => {}} onVerSugestao={null} />);
+    await montar(<AbaMix mix={mix} carregando={false} erro={null} onTentar={() => {}} onVerSugestao={null} />);
     expect(textos()).toEqual(expect.arrayContaining(['Compra 1 de 4 itens do sortimento', 'Compra sempre', 'Parou de comprar', 'Nunca comprou', 'Arroz 5 kg', 'a cada 14 dias', 'última há 52 dias', 'Café 500 g']));
     expect(textos()).not.toContain('Ver sugestão de pedido');
 
     act(() => tela.unmount());
-    await montar(<AbaMix mix={{ ...mix, sortimento_total: 0 }} carregando={false} erro={false} onTentar={() => {}} onVerSugestao={null} />);
+    await montar(<AbaMix mix={{ ...mix, sortimento_total: 0 }} carregando={false} erro={null} onTentar={() => {}} onVerSugestao={null} />);
     expect(textos().some((x) => x.includes('ainda não tem sortimento'))).toBe(true);
 
     act(() => tela.unmount());
-    await montar(<AbaMix mix={undefined} carregando={false} erro onTentar={() => {}} onVerSugestao={null} />);
+    await montar(<AbaMix mix={undefined} carregando={false} erro="rede" onTentar={() => {}} onVerSugestao={null} />);
     expect(textos().some((x) => x.startsWith('Sem conexão'))).toBe(true);
+
+    // Erro com resposta (403, 500): não é falta de rede.
+    act(() => tela.unmount());
+    await montar(<AbaMix mix={undefined} carregando={false} erro="servidor" onTentar={() => {}} onVerSugestao={null} />);
+    expect(textos().some((x) => x.startsWith('Sem conexão'))).toBe(false);
+    expect(textos().some((x) => x.startsWith('Não foi possível carregar o mix'))).toBe(true);
+  });
+
+  it('Mix: o servidor corta a lista e o "e mais N" vem do total', async () => {
+    const mix = await mockMix();
+    await montar(<AbaMix mix={{ ...mix, nunca_comprou_total: 45, limite_lista: 30 }} carregando={false} erro={null} onTentar={() => {}} onVerSugestao={null} />);
+    expect(textos()).toContain('e mais 44');
   });
 
   it('Trade: Incluir no pedido só em ruptura com produto vendável; alerta é só leitura', async () => {
@@ -201,7 +227,7 @@ describe('abas Mix e Trade', () => {
           ],
         }}
         carregando={false}
-        erro={false}
+        erro={null}
         onTentar={() => {}}
         onIncluir={incluir}
       />,
@@ -262,6 +288,26 @@ describe('ficha do cliente', () => {
     expect(mockNavigate).toHaveBeenLastCalledWith('AcompanhamentoPedido', { pedidoId: 'ped-1' });
     await tocar('Duplicar pedido');
     expect(mockNavigate).toHaveBeenLastCalledWith('DuplicarPedido', { pedidoId: 'ped-1' });
+  });
+
+  it('Repetir este pedido abre um pedido novo com os itens, sem servidor', async () => {
+    mockSemVisita = true;
+    await abrirFicha();
+    await tocar('Pedidos');
+    await tocar('Emitido no app');
+    await tocar('Repetir este pedido');
+    expect(mockNavigate).toHaveBeenLastCalledWith('PedidoVenda', {
+      pontoVenda: { id: 'pdv-1', fantasia: CLIENTE.fantasia },
+      repetirItens: [{ produto: { id: 'pr', descricao: 'Arroz', codigo_barras: undefined, codigo_externo: undefined, preco_tabela: undefined, desconto_maximo_pct: undefined }, quantidade: 2 }],
+    });
+  });
+
+  it('aba Mix com erro do servidor e internet não diz "Sem conexão"', async () => {
+    mockMix.mockRejectedValue({ isAxiosError: true, response: { status: 500 } });
+    await abrirFicha();
+    await tocar('Mix');
+    expect(textos().some((x) => x.startsWith('Não foi possível carregar o mix'))).toBe(true);
+    expect(textos().some((x) => x.startsWith('Sem conexão'))).toBe(false);
   });
 
   it('aba Mix carrega do servidor', async () => {

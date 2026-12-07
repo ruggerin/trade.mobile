@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import type { LinhaMixComprado, MixCliente } from '../../lib/api/fichaCliente';
+import type { ErroDaAba, LinhaMixComprado, MixCliente } from '../../lib/api/fichaCliente';
 import { cores, espaco, raio, tipografia } from '../../theme';
 
 type Icone = keyof typeof MaterialCommunityIcons.glyphMap;
@@ -17,7 +17,8 @@ export function AbaMix({
 }: {
   mix: MixCliente | undefined;
   carregando: boolean;
-  erro: boolean;
+  /** 'rede' só quando o aparelho não alcançou o servidor; erro com resposta (403, 500) é 'servidor'. */
+  erro: ErroDaAba;
   onTentar: () => void;
   onVerSugestao: (() => void) | null;
 }) {
@@ -25,7 +26,7 @@ export function AbaMix({
   if (!mix) {
     return (
       <View style={s.vazio}>
-        <Text style={s.vazioTexto}>{erro ? 'Sem conexão: o mix do cliente aparece quando a rede voltar.' : 'Não foi possível carregar o mix.'}</Text>
+        <Text style={s.vazioTexto}>{erro === 'rede' ? 'Sem conexão: o mix do cliente aparece quando a rede voltar.' : 'Não foi possível carregar o mix. O servidor não respondeu como esperado; tente de novo.'}</Text>
         <Pressable style={s.tentar} onPress={onTentar} accessibilityRole="button">
           <Text style={s.tentarTexto}>Tentar de novo</Text>
         </Pressable>
@@ -58,7 +59,8 @@ export function AbaMix({
         icone="check"
         cor={cores.sucessoTexto}
         titulo="Compra sempre"
-        sub={`${mix.compra_sempre.length} ${mix.compra_sempre.length === 1 ? 'item' : 'itens'} · comprou nos últimos ${mix.dias_parou} dias`}
+        sub={`${mix.comprando} ${mix.comprando === 1 ? 'item' : 'itens'} · comprou nos últimos ${mix.dias_parou} dias`}
+        total={mix.comprando}
         linhas={mix.compra_sempre.map((l) => ({ id: l.produto.id, nome: l.produto.descricao, info: frequencia(l) }))}
       />
       <Grupo
@@ -66,6 +68,7 @@ export function AbaMix({
         cor={cores.acentoTexto}
         titulo="Parou de comprar"
         sub={`Comprava e não compra há mais de ${mix.dias_parou} dias`}
+        total={mix.parou_total ?? mix.parou_de_comprar.length}
         linhas={mix.parou_de_comprar.map((l) => ({ id: l.produto.id, nome: l.produto.descricao, info: `última há ${l.dias_desde_ultima} dias` }))}
       />
       <Grupo
@@ -73,6 +76,7 @@ export function AbaMix({
         cor={cores.primariaTexto}
         titulo="Nunca comprou"
         sub="Está no sortimento e ele nunca levou"
+        total={mix.nunca_comprou_total ?? mix.nunca_comprou.length}
         linhas={mix.nunca_comprou.map((l) => ({ id: l.produto.id, nome: l.produto.descricao, info: l.produto.codigo_externo ? `cód. ${l.produto.codigo_externo}` : '' }))}
       />
 
@@ -85,9 +89,12 @@ export function AbaMix({
   );
 }
 
+// O servidor já corta cada lista (mix.limite_lista, hoje 30) e manda o total à parte.
 const LIMITE_LINHAS = 30;
 
-function Grupo({ icone, cor, titulo, sub, linhas }: { icone: Icone; cor: string; titulo: string; sub: string; linhas: { id: string; nome: string; info: string }[] }) {
+function Grupo({ icone, cor, titulo, sub, total, linhas }: { icone: Icone; cor: string; titulo: string; sub: string; total: number; linhas: { id: string; nome: string; info: string }[] }) {
+  const mostradas = linhas.slice(0, LIMITE_LINHAS);
+  const restantes = Math.max(total, linhas.length) - mostradas.length;
   return (
     <View style={s.grupo} accessibilityLabel={titulo}>
       <View style={s.grupoTopo}>
@@ -100,7 +107,7 @@ function Grupo({ icone, cor, titulo, sub, linhas }: { icone: Icone; cor: string;
       {linhas.length === 0 ? (
         <Text style={[s.linhaInfo, s.linha]}>Nenhum item.</Text>
       ) : (
-        linhas.slice(0, LIMITE_LINHAS).map((l) => (
+        mostradas.map((l) => (
           <View key={l.id} style={s.linha}>
             <Text style={s.linhaNome} numberOfLines={2}>
               {l.nome}
@@ -109,7 +116,7 @@ function Grupo({ icone, cor, titulo, sub, linhas }: { icone: Icone; cor: string;
           </View>
         ))
       )}
-      {linhas.length > LIMITE_LINHAS && <Text style={[s.linhaInfo, s.linha]}>{`e mais ${linhas.length - LIMITE_LINHAS}`}</Text>}
+      {restantes > 0 && <Text style={[s.linhaInfo, s.linha]}>{`e mais ${restantes}`}</Text>}
     </View>
   );
 }

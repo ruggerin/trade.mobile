@@ -10,13 +10,14 @@ import { useAcoesCliente } from '../components/cliente/useAcoesCliente';
 import { usePedidosNaFila } from '../components/PedidosNaFila';
 import { dataLocal } from '../lib/acompanhamentos';
 import { buscarCondicoesPagamento } from '../lib/api/condicoesPagamento';
-import { buscarCarteiraDiasSemCompra, buscarMixCliente, buscarOcorrenciasTrade, type ProdutoFicha } from '../lib/api/fichaCliente';
+import { buscarCarteiraDiasSemCompra, buscarMixCliente, buscarOcorrenciasTrade, type ErroDaAba, type ProdutoFicha } from '../lib/api/fichaCliente';
 import { buscarPedidosLoja, type PedidoLoja } from '../lib/api/historicoLoja';
 import { listarMinhasNaoVendas } from '../lib/api/naoVendas';
 import { listarMeusPedidosVenda } from '../lib/api/pedidosVenda';
 import { buscarTitulosCliente } from '../lib/api/pontosVenda';
 import { useAuth } from '../lib/auth/AuthContext';
 import { situacaoDoCliente } from '../lib/carteira';
+import { ehErroDeRede } from '../lib/db/database';
 import { avisoDoCliente, chipsDoCliente, DIAS_SEM_COMPRA_PADRAO, resumoComercial, textoUltimaCompra } from '../lib/carteiraVendedor';
 import { diaMes } from '../lib/pedidoLoja';
 import { formatarMoeda, paraCampo, seloErp, STATUS_PEDIDO_VENDA } from '../lib/pedidoVenda';
@@ -73,6 +74,8 @@ export function ClienteScreen({ navigation, route }: Props) {
   const mixQuery = useQuery({ queryKey: ['mix-compras', cliente.id], queryFn: () => buscarMixCliente(cliente.id), retry: false, enabled: acoes.emitePedido });
   const tradeQuery = useQuery({ queryKey: ['ocorrencias-trade', cliente.id], queryFn: () => buscarOcorrenciasTrade(cliente.id), retry: false, enabled: acoes.emitePedido && comTrade });
   const titulos = titulosQuery.data?.titulos ?? [];
+  // "Sem conexão" só quando o aparelho não alcançou o servidor; 403/500 com internet é outro texto.
+  const erroDaAba = (q: { isError: boolean; error: unknown }): ErroDaAba => (!q.isError ? null : ehErroDeRede(q.error) ? 'rede' : 'servidor');
   const { atualizando, puxarParaAtualizar } = useRecarregarAoFocar(
     pedidosHojeQuery.refetch,
     naoVendasQuery.refetch,
@@ -129,6 +132,25 @@ export function ClienteScreen({ navigation, route }: Props) {
   // Duplicar e acompanhar abrem as telas do pós-venda (docs/137): a de duplicar escolhe o cliente
   // (este ou outro da carteira), confere a internet e mostra "O que mudou" depois.
   const duplicar = (p: PedidoVenda) => navigation.navigate('DuplicarPedido', { pedidoId: p.id });
+  // "Repetir este pedido" (de antes do protótipo, docs/120): abre um pedido novo deste cliente com os
+  // itens do pedido escolhido, sem servidor — funciona sem internet e entra na fila offline. Segue a
+  // regra do "Iniciar pedido" (visita obrigatória abre o check-in).
+  const repetir = (p: PedidoVenda) =>
+    acoes.incluirNoPedido(
+      (p.itens ?? [])
+        .filter((i) => i.produto)
+        .map((i) => ({
+          produto: {
+            id: i.produto!.id,
+            descricao: i.produto!.descricao,
+            codigo_barras: i.produto!.codigo_barras,
+            codigo_externo: i.produto!.codigo_externo,
+            preco_tabela: i.preco_tabela,
+            desconto_maximo_pct: i.desconto_maximo_pct,
+          },
+          quantidade: i.quantidade,
+        })),
+    );
 
   function acompanhar(p: PedidoVenda) {
     if (p.orcamento && p.status === 'RASCUNHO') navigation.navigate('Orcamento', { pedidoId: p.id });
@@ -401,6 +423,7 @@ export function ClienteScreen({ navigation, route }: Props) {
                       onAlternar={() => setAberto(aberto === p.id ? null : p.id)}
                       onAcompanhar={() => acompanhar(p)}
                       onDuplicar={acoes.emitePedido && (p.itens?.length ?? 0) > 0 ? () => duplicar(p) : undefined}
+                      onRepetir={acoes.emitePedido && (p.itens ?? []).some((i) => i.produto) ? () => repetir(p) : undefined}
                     />
                   ))}
                 {filtro !== 'app' && pedidosErp.length > 0 && (
@@ -418,10 +441,10 @@ export function ClienteScreen({ navigation, route }: Props) {
           </>
         )}
 
-        {aba === 'mix' && <AbaMix mix={mixQuery.data} carregando={mixQuery.isLoading} erro={mixQuery.isError} onTentar={() => void mixQuery.refetch()} onVerSugestao={acoes.verSugestao} />}
+        {aba === 'mix' && <AbaMix mix={mixQuery.data} carregando={mixQuery.isLoading} erro={erroDaAba(mixQuery)} onTentar={() => void mixQuery.refetch()} onVerSugestao={acoes.verSugestao} />}
 
         {aba === 'trade' && (
-          <AbaTrade dados={tradeQuery.data} carregando={tradeQuery.isLoading} erro={tradeQuery.isError} onTentar={() => void tradeQuery.refetch()} onIncluir={acoes.emitePedido ? incluirNoPedido : null} />
+          <AbaTrade dados={tradeQuery.data} carregando={tradeQuery.isLoading} erro={erroDaAba(tradeQuery)} onTentar={() => void tradeQuery.refetch()} onIncluir={acoes.emitePedido ? incluirNoPedido : null} />
         )}
       </ScrollView>
 
@@ -435,7 +458,7 @@ export function ClienteScreen({ navigation, route }: Props) {
         {!!acoes.dicaIniciar && <Text style={s.dica}>{acoes.dicaIniciar}</Text>}
         <View style={s.botoes}>
           {!!acoes.pedidoPorFoto && (
-            <Pressable style={({ pressed }) => [s.botaoSec, s.botaoFoto, pressed && { opacity: 0.85 }]} onPress={acoes.pedidoPorFoto} accessibilityRole="button">
+            <Pressable style={({ pressed }) => [s.botaoSec, s.botaoFoto, pressed && { opacity: 0.85 }]} onPress={acoes.pedidoPorFoto} accessibilityRole="button" accessibilityHint={acoes.dicaPorFoto ?? undefined}>
               <MaterialCommunityIcons name="camera-outline" size={18} color={cores.primariaEscura} />
               <Text style={[s.botaoSecTexto, { color: cores.primariaEscura }]}>Pedido por foto</Text>
             </Pressable>
@@ -528,6 +551,7 @@ function PedidoApp({
   onAlternar,
   onAcompanhar,
   onDuplicar,
+  onRepetir,
   duplicando,
 }: {
   pedido: PedidoVenda;
@@ -535,6 +559,7 @@ function PedidoApp({
   onAlternar: () => void;
   onAcompanhar: () => void;
   onDuplicar?: () => void;
+  onRepetir?: () => void;
   duplicando?: boolean;
 }) {
   const status = STATUS_PEDIDO_VENDA[p.status];
@@ -569,6 +594,11 @@ function PedidoApp({
               <Text style={s.itemValor}>{formatarMoeda(i.subtotal)}</Text>
             </View>
           ))}
+          {!!onRepetir && (
+            <Pressable style={({ pressed }) => [s.pedidoBotao, s.pedidoBotaoSec, s.repetir, pressed && { opacity: 0.85 }]} onPress={onRepetir} accessibilityRole="button" accessibilityHint="Abre um pedido novo com estes itens. Funciona sem internet.">
+              <Text style={s.pedidoBotaoSecTexto}>Repetir este pedido</Text>
+            </Pressable>
+          )}
         </View>
       )}
       <View style={s.pedidoBotoes}>
@@ -666,6 +696,7 @@ const s = StyleSheet.create({
   pedidoBotaoSec: { borderWidth: 1, borderColor: cores.bordaForte },
   pedidoBotaoSecTexto: { fontSize: 13, fontWeight: '700', color: cores.texto },
   pedidoBotaoDup: { backgroundColor: cores.primariaClara },
+  repetir: { flex: 0, alignSelf: 'stretch', marginTop: espaco.sm },
   pedidoBotaoDupTexto: { fontSize: 13, fontWeight: '700', color: cores.primariaEscura },
   tag: { paddingHorizontal: espaco.sm, paddingVertical: 2, borderRadius: raio.pill },
   tagTexto: { fontSize: 11, fontWeight: '700' },

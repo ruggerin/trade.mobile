@@ -40,6 +40,7 @@ export function PainelAlertas({
   onCorrigir,
   onConfirmar,
   rotuloSemEnvio,
+  onTentar,
 }: {
   cliente: string;
   total: number;
@@ -60,6 +61,8 @@ export function PainelAlertas({
   // null = quem vê não pode enviar daqui; `rotuloSemEnvio` explica.
   onConfirmar: (() => void) | null;
   rotuloSemEnvio?: string;
+  // Sem conexão: "Tentar de novo" (busca a conferência outra vez). Sem ele, só "Abrir o pedido".
+  onTentar?: () => void;
 }) {
   const c = contarAlertas(alertas);
   const rodape = rodapeDosAlertas(c);
@@ -85,6 +88,14 @@ export function PainelAlertas({
           <MaterialCommunityIcons name="wifi-off" size={36} color={cores.textoTerciario} />
           <Text style={s.semConexaoTitulo}>Sem conexão</Text>
           <Text style={s.semConexaoTexto}>A conferência deste pedido vem do servidor. Abra o pedido para ver a conferência do aparelho, ou tente de novo com internet.</Text>
+          <Pressable style={[s.primario, s.semConexaoBotao]} onPress={onCorrigir} accessibilityRole="button">
+            <Text style={s.primarioTexto}>Abrir o pedido</Text>
+          </Pressable>
+          {!!onTentar && (
+            <Pressable style={[s.secundario, s.semConexaoBotao]} onPress={onTentar} accessibilityRole="button">
+              <Text style={s.secundarioTexto}>Tentar de novo</Text>
+            </Pressable>
+          )}
         </View>
       ) : (
         <>
@@ -214,6 +225,7 @@ const s = StyleSheet.create({
   semConexao: { alignItems: 'center', padding: espaco.xl, gap: espaco.sm },
   semConexaoTitulo: { ...tipografia.destaque, color: cores.texto },
   semConexaoTexto: { ...tipografia.corpoSecundario, color: cores.textoSecundario, textAlign: 'center' },
+  semConexaoBotao: { alignSelf: 'stretch', marginTop: espaco.xs },
   rodape: { gap: espaco.sm, paddingHorizontal: espaco.lg, paddingTop: espaco.md, backgroundColor: cores.fundoCard, borderTopWidth: 1, borderTopColor: cores.borda },
   rodapeTexto: { ...tipografia.corpoSecundario, fontSize: 13, color: cores.textoSecundario },
   primario: { height: 50, borderRadius: raio.md, alignItems: 'center', justifyContent: 'center', backgroundColor: cores.primaria },

@@ -171,6 +171,31 @@ describe('PedidosVendedorScreen', () => {
   });
 });
 
+describe('PedidosVendedorScreen montada (sem barra inferior)', () => {
+  it('o Início chama de novo com aba: a lista volta para a aba pedida', async () => {
+    mockListar.mockResolvedValue({ pedidos: [], orcamentoHabilitado: false });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    const nav = navegacao();
+    const tela = (params: unknown) => (
+      <QueryClientProvider client={qc}>
+        <PedidosVendedorScreen navigation={nav as never} route={{ key: 'k', name: 'PedidosLista', params } as never} />
+      </QueryClientProvider>
+    );
+    let arvore!: ReactTestRenderer;
+    await act(async () => {
+      arvore = create(tela({ aba: 'aberto' }));
+    });
+    const ativa = () => arvore.root.find((n) => typeof n.props.onEscolher === 'function' && 'ativa' in n.props).props.ativa;
+    await act(async () => botao(arvore, 'Encerrados').props.onPress());
+    expect(ativa()).toBe('enc');
+
+    // Mesma aba de antes, mas uma navegação nova (objeto de params novo).
+    await act(async () => arvore.update(tela({ aba: 'aberto' })));
+    expect(ativa()).toBe('aberto');
+    act(() => arvore.unmount());
+  });
+});
+
 describe('OQueMudouScreen', () => {
   it('resume o que mudou e abre o rascunho', async () => {
     const nav = navegacao();

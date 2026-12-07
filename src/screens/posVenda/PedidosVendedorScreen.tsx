@@ -2,7 +2,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { type NavigationProp, useNavigation } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Modal, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PedidosNaFila } from '../../components/PedidosNaFila';
@@ -56,6 +56,12 @@ export function PedidosVendedorScreen({ navigation, route }: Props) {
   const { usuario } = useAuth();
   const online = useEstaOnline();
   const [aba, setAba] = useState<AbaPedidos>(route.params?.aba ?? 'aberto');
+  // Sem barra inferior a aba Pedidos continua montada: quando o Início chama de novo com `aba`
+  // (atalho "Pedidos", "Ver todos" das pendências), o param muda mas o estado não. Cada navegação
+  // traz um objeto de params novo, então segue o pedido mesmo se a aba pedida for a mesma de antes.
+  useEffect(() => {
+    if (route.params?.aba) setAba(route.params.aba);
+  }, [route.params]);
   const [menu, setMenu] = useState<PedidoVenda | null>(null);
   const [espelho, setEspelho] = useState<PedidoVenda | null>(null);
   const [ocupado, setOcupado] = useState(false);

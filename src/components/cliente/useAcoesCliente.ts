@@ -44,14 +44,21 @@ export function useAcoesCliente(cliente: PontoVenda | null, ordemServico?: Ordem
     navigation.navigate('SugestaoPedido', { pontoVendaUuid: cliente.id, fantasia: cliente.fantasia });
   }
 
+  const porFoto = emitePedido && (porFotoQuery.data ?? false);
+  const pedeVisita = emitePedido && destino === 'PontoVendaCheckin' && semVisitaQuery.isSuccess;
+  // Com a visita obrigatória, o "Pedido por foto" também abre o check-in e a câmera não vem junto
+  // (os parâmetros não atravessam a visita): o texto diz onde a foto fica, em vez de prometer.
+  const dicaPorFoto = porFoto && pedeVisita ? 'Depois do check-in, toque em "Emitir pedido" e escolha "Pedido por foto".' : null;
+
   return {
     podeSemVisita,
     // Texto de apoio do botão quando ele vai abrir a visita.
-    dicaIniciar: emitePedido && destino === 'PontoVendaCheckin' && semVisitaQuery.isSuccess ? 'Sua empresa pede a visita para emitir o pedido: o check-in abre primeiro.' : null,
+    dicaIniciar: pedeVisita ? `Sua empresa pede a visita para emitir o pedido: o check-in abre primeiro.${dicaPorFoto ? ` ${dicaPorFoto}` : ''}` : null,
+    dicaPorFoto,
     emitePedido,
     iniciarPedido: () => iniciarPedido(),
     incluirNoPedido: (itens: UltimaCompra['itens']) => iniciarPedido({ repetirItens: itens }),
-    pedidoPorFoto: emitePedido && (porFotoQuery.data ?? false) ? () => iniciarPedido({ abrirPorFoto: true }) : null,
+    pedidoPorFoto: porFoto ? () => iniciarPedido({ abrirPorFoto: true }) : null,
     registrarNaoVenda: () => cliente && navigation.navigate('NaoVenda', { cliente: { id: cliente.id, fantasia: cliente.fantasia } }),
     abrirFicha: () => cliente && navigation.navigate('Cliente', { cliente, ordemServico: ordemServico ?? undefined }),
     abrirVisita: () => cliente && navigation.navigate('PontoVendaCheckin', { pontoVenda: cliente, ordemServico: ordemServico ?? undefined }),

@@ -108,6 +108,8 @@ describe('card do produto', () => {
     });
     expect(textos(r.root)).toMatch(/R\$\s?298,80/);
     expect(textos(r.root)).toContain('Acima do estoque. Vai aparecer nos alertas ao enviar.');
+    // O leitor de tela ouve o número, não só a embalagem.
+    expect(r.root.findAll((n) => n.props.accessibilityLabel === 'Quantidade: 2, Fardo com 6 pacotes de 5 kg, de Arroz Tipo 1 5 kg' && (n.type as unknown) === 'Text')).toHaveLength(1);
     act(() => porRotulo(r.root, 'Aumentar Arroz Tipo 1 5 kg')[0].props.onPress());
     expect(acoes.onSomar).toHaveBeenCalledWith('p1', 1);
     act(() => porRotulo(r.root, /^Trocar embalagem/)[0].props.onPress());
@@ -188,12 +190,18 @@ describe('painel de alertas', () => {
   });
 
   it('sem conexão (rota de fora do pedido): estado claro, sem rodapé de envio', () => {
+    const onTentar = jest.fn();
     let r!: ReturnType<typeof create>;
     act(() => {
-      r = create(<PainelAlertas {...base} alertas={[]} semConexao onRapida={null} onConfirmar={null} />);
+      r = create(<PainelAlertas {...base} alertas={[]} semConexao onRapida={null} onConfirmar={null} onTentar={onTentar} />);
     });
     expect(textos(r.root)).toContain('Sem conexão');
     expect(textos(r.root)).not.toContain('Enviar');
+    // O texto manda abrir o pedido: o botão está ali, e "Tentar de novo" busca outra vez.
+    act(() => porTexto(r.root, 'Abrir o pedido').props.onPress());
+    expect(base.onCorrigir).toHaveBeenCalled();
+    act(() => porTexto(r.root, 'Tentar de novo').props.onPress());
+    expect(onTentar).toHaveBeenCalled();
   });
 });
 

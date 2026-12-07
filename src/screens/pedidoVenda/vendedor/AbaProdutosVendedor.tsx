@@ -413,7 +413,7 @@ export const CardProduto = memo(function CardProduto({
               >
                 <MaterialCommunityIcons name="minus" size={18} color={linha ? cores.primaria : cores.textoTerciario} />
               </Pressable>
-              <Text style={s.qtdTexto} accessibilityLabel={`Quantidade em ${embalagemCurta(emb)}`}>
+              <Text style={s.qtdTexto} accessibilityLabel={`Quantidade: ${linha ? linha.quantidade : 0}, ${embalagemPorExtenso(emb)}, de ${p.descricao}`}>
                 {linha ? linha.quantidade : '0'}
               </Text>
               <Pressable

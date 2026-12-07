@@ -56,7 +56,9 @@ export function resumoComercial(item: Pick<ItemCarteira, 'cliente' | 'situacao'>
     creditoEstourado,
     diasSemCompra,
     semCompra,
-    ativo: !bloqueado && !creditoEstourado,
+    // "Ativo" afirma que está liberado: só com o bloqueio e o crédito vindos do ERP. Sem crédito do
+    // ERP (extrator que não manda, #437) ou sem permissão de ver crédito, o app não sabe, e não marca.
+    ativo: cliente.comercial != null && !bloqueado && creditoDisponivel !== null && !creditoEstourado,
   };
 }
 
@@ -155,7 +157,7 @@ export interface ItemLegenda {
 export function legendaDaCarteira(limiteDias: number): ItemLegenda[] {
   return [
     { chip: chipDe('hoje'), texto: 'Está na sua rota de hoje.' },
-    { chip: chipDe('ativo'), texto: 'Liberado para comprar: sem bloqueio e com crédito.' },
+    { chip: chipDe('ativo'), texto: 'Liberado para comprar: sem bloqueio e com o crédito do ERP não estourado. Sem crédito vindo do ERP, o chip não aparece.' },
     { chip: chipDe('vendido'), texto: 'Já tem pedido emitido hoje.' },
     { chip: chipDe('bloqueado'), texto: 'Bloqueado no ERP. A empresa decide se o pedido pode ser emitido.' },
     { chip: chipDe('credito'), texto: 'O crédito disponível que o ERP mandou está negativo.' },

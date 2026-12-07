@@ -73,6 +73,10 @@ export function AlertasPedidoScreen({ route, navigation }: Props) {
       onIr={abrirPedido}
       onRapida={null}
       onCorrigir={abrirPedido}
+      onTentar={() => {
+        void pedidoQuery.refetch();
+        void alertasQuery.refetch();
+      }}
       onConfirmar={podeEnviar ? () => void enviar() : null}
       rotuloSemEnvio={pedido && ehOrcamento(pedido) ? 'Isto é um orçamento: transforme em pedido para enviar.' : 'Abra o pedido para corrigir ou enviar.'}
     />

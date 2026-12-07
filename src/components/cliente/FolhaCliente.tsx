@@ -61,7 +61,7 @@ export function FolhaCliente({ item, hoje, limiteDias, onFechar }: { item: ItemC
             <Text style={s.secundarioTexto}>Abrir ficha</Text>
           </Pressable>
           {!!acoes.pedidoPorFoto && (
-            <Pressable style={({ pressed }) => [s.secundario, s.foto, pressed && { opacity: 0.85 }]} onPress={fechar(acoes.pedidoPorFoto)} accessibilityRole="button">
+            <Pressable style={({ pressed }) => [s.secundario, s.foto, pressed && { opacity: 0.85 }]} onPress={fechar(acoes.pedidoPorFoto)} accessibilityRole="button" accessibilityHint={acoes.dicaPorFoto ?? undefined}>
               <MaterialCommunityIcons name="camera-outline" size={18} color={cores.primariaEscura} />
               <Text style={[s.secundarioTexto, { color: cores.primariaEscura }]}>Pedido por foto</Text>
             </Pressable>

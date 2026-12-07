@@ -73,6 +73,16 @@ describe('carteira rica do vendedor (docs/138)', () => {
     expect(r).toMatchObject({ creditoDisponivel: null, creditoEstourado: false, diasSemCompra: null, semCompra: false });
   });
 
+  it('sem crédito do ERP ou sem permissão de ver crédito, não afirma "Ativo"', () => {
+    const semCredito = item(cliente({ credito: null }));
+    expect(resumoComercial(semCredito, HOJE, 30).ativo).toBe(false);
+    expect(chaves(semCredito)).toEqual([]);
+    expect(passaNoFiltro(semCredito, 'ativo', HOJE, 30)).toBe(false);
+    const semPermissao = item(cliente({ credito: undefined, comercial: undefined }));
+    expect(resumoComercial(semPermissao, HOJE, 30).ativo).toBe(false);
+    expect(legendaDaCarteira(30)[1].texto).not.toMatch(/e com crédito\./);
+  });
+
   it('pedido emitido hoje conta como compra de hoje e mostra o chip do dia', () => {
     const i = item(cliente({ ultima_compra_em: '2026-09-01' }), { situacao: 'POSITIVADO' });
     expect(resumoComercial(i, HOJE, 30).diasSemCompra).toBe(0);

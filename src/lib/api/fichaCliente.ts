@@ -32,10 +32,18 @@ export interface MixCliente {
   percentual: number;
   dias_parou: number;
   janela_dias: number;
+  /** Cada lista vem cortada em `limite_lista` itens; os totais vêm à parte (`comprando` é o de compra_sempre). */
   compra_sempre: LinhaMixComprado[];
   parou_de_comprar: LinhaMixComprado[];
   nunca_comprou: { produto: ProdutoFicha }[];
+  // Opcionais: resposta antiga guardada no cache do aparelho não tem.
+  parou_total?: number;
+  nunca_comprou_total?: number;
+  limite_lista?: number;
 }
+
+/** Por que a aba (Mix, Trade) não carregou: 'rede' = sem resposta do servidor; 'servidor' = respondeu com erro. */
+export type ErroDaAba = 'rede' | 'servidor' | null;
 
 export async function buscarMixCliente(pontoVendaUuid: string): Promise<MixCliente> {
   return consultaComCache(`mix-compras:${pontoVendaUuid}`, async () =>
