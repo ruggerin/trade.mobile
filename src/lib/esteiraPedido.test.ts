@@ -185,6 +185,11 @@ describe('lista do vendedor', () => {
     expect(iconesDoPedido(pedido({ erp: { situacao: 'IMPORTADO', numero_pedido: '1', mensagem: null, posicao: 'B', pedido: null } }))).toEqual(['critica']);
     expect(iconesDoPedido(pedido({ status: 'PENDENTE_AUTORIZACAO', requer_autorizacao: true, erp: undefined }))).toEqual(['preco']);
     expect(iconesDoPedido(pedido())).toEqual([]);
+    // docs/152: faltas só com corte de verdade; nulo (ERP não informou) e zero não acendem.
+    const item = (q: number | null) => ({ id: 'i', produto: null, quantidade: 6, preco_tabela: 1, desconto_maximo_pct: null, preco_minimo: 1, preco: 1, desconto_pct: 0, subtotal: 6, requer_autorizacao: false, quantidade_cortada: q });
+    expect(iconesDoPedido(pedido({ itens: [item(null), item(0)] }))).toEqual([]);
+    expect(iconesDoPedido(pedido({ itens: [item(0), item(2)] }))).toEqual(['faltas']);
+    expect(iconesDoPedido(pedido({ status: 'CANCELADO', itens: [item(2)] }))).toEqual([]);
 
     expect(tipoDoMenu(pedido({ status: 'RASCUNHO', orcamento: true }))).toBe('orcamento');
     expect(tipoDoMenu(pedido({ status: 'RASCUNHO' }))).toBe('rascunho');

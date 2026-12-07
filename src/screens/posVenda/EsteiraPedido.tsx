@@ -1,11 +1,12 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { COR_DO_TOM, type Esteira } from '../../lib/esteiraPedido';
 import { cores, espaco, raio, tipografia } from '../../theme';
 import { dataHora } from './ui';
 
 // A esteira do acompanhamento (docs/137 §5): bolinhas ligadas por trilho e a faixa da situação atual.
-export function EsteiraPedido({ esteira }: { esteira: Esteira }) {
+// `corte`: o resumo do que o ERP cortou (docs/152), com toque que abre a aba Faltas e cortes.
+export function EsteiraPedido({ esteira, corte }: { esteira: Esteira; corte?: { texto: string; onAbrir: () => void } | null }) {
   const tom = COR_DO_TOM[esteira.tom];
   const resumo = esteira.etapas.map((e) => `${e.nome}: ${e.estado === 'feita' ? 'feito' : e.estado === 'futura' ? 'ainda não' : e.estado === 'problema' ? 'com problema' : 'agora'}`).join(', ');
   return (
@@ -55,11 +56,26 @@ export function EsteiraPedido({ esteira }: { esteira: Esteira }) {
         </Text>
         <Text style={[s.faixaTexto, { color: tom.cor }]}>{esteira.texto}</Text>
       </View>
+      {!!corte && (
+        <Pressable
+          style={({ pressed }) => [s.corte, pressed && { opacity: 0.8 }]}
+          onPress={corte.onAbrir}
+          accessibilityRole="button"
+          accessibilityLabel={`${corte.texto}. Ver faltas e cortes`}
+        >
+          <MaterialCommunityIcons name="package-variant-remove" size={16} color={cores.acentoTexto} />
+          <Text style={s.corteTexto}>{corte.texto}</Text>
+          <Text style={s.corteVer}>Ver faltas</Text>
+        </Pressable>
+      )}
     </View>
   );
 }
 
 const s = StyleSheet.create({
+  corte: { flexDirection: 'row', alignItems: 'center', gap: espaco.sm, backgroundColor: cores.acentoMedio, borderRadius: raio.md, paddingHorizontal: espaco.md, paddingVertical: espaco.sm },
+  corteTexto: { ...tipografia.corpoSecundario, fontSize: 13, color: cores.acentoTexto, fontWeight: '700', flex: 1 },
+  corteVer: { fontSize: 12, color: cores.acentoTexto, fontWeight: '800', textDecorationLine: 'underline' },
   caixa: { backgroundColor: cores.fundoCard, borderRadius: raio.lg, padding: espaco.md, gap: espaco.md },
   linha: { flexDirection: 'row' },
   etapa: { flex: 1, alignItems: 'center', gap: 6 },

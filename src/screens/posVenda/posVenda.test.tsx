@@ -2,12 +2,17 @@
 // (sem "Novo pedido", menu ⋮ por tipo) e "O que mudou".
 
 const mockBuscar = jest.fn();
+const mockAcompanhamento = jest.fn();
 const mockListar = jest.fn();
 const mockTransformar = jest.fn();
 let mockOnline = true;
 const mockNavegarAbas = jest.fn();
 
-jest.mock('../../lib/api/pedidosVenda', () => ({ buscarPedidoVenda: (...a: unknown[]) => mockBuscar(...a), acaoPedidoVenda: jest.fn() }));
+jest.mock('../../lib/api/pedidosVenda', () => ({
+  buscarPedidoVenda: (...a: unknown[]) => mockBuscar(...a),
+  buscarAcompanhamentoErp: (...a: unknown[]) => mockAcompanhamento(...a),
+  acaoPedidoVenda: jest.fn(),
+}));
 jest.mock('../../lib/api/posVendaPedido', () => ({
   listarPedidosDoVendedor: (...a: unknown[]) => mockListar(...a),
   transformarEmPedido: (...a: unknown[]) => mockTransformar(...a),
@@ -26,10 +31,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { Modal, Text } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
-import type { PedidoVenda } from '../../types/api';
+import type { AcompanhamentoErpPedido, PedidoVenda } from '../../types/api';
 import { AcompanhamentoPedidoScreen } from './AcompanhamentoPedidoScreen';
 import { OQueMudouScreen } from './OQueMudouScreen';
 import { PedidosVendedorScreen } from './PedidosVendedorScreen';
+import { moedaBR } from './ui';
 
 function pedido(extra: Partial<PedidoVenda> = {}): PedidoVenda {
   return {
@@ -49,6 +55,24 @@ function pedido(extra: Partial<PedidoVenda> = {}): PedidoVenda {
     updated_at: '2026-12-07T10:52:00-03:00',
     ...extra,
   } as PedidoVenda;
+}
+
+// docs/141 §5: o que o servidor devolve sem nada do ERP (extrator desligado).
+function acompanhamentoVazio(extra: Partial<AcompanhamentoErpPedido> = {}): AcompanhamentoErpPedido {
+  return {
+    pedido_venda_id: 'p1',
+    status_integracao: 'IMPORTADO',
+    numero_pedido_erp: '101042863',
+    posicao_erp: 'B',
+    posicao_erp_em: null,
+    tem_retorno_itens: false,
+    resumo: { itens: 1, itens_com_corte: 0, valor_pedido: 20, valor_cortado: 0, criticas: 0, criticas_erro: 0, criticas_alerta: 0 },
+    itens: [
+      { id: 'i1', produto_id: 'pr1', codigo_externo_produto: '1', descricao: 'Arroz 5 kg', preco: 10, quantidade_pedida: 2, quantidade_atendida: null, quantidade_faturada: null, quantidade_cortada: null, situacao: 'SEM_RETORNO', motivo: null, motivo_codigo: null, numero_nf: null, data_nf: null, atualizado_em: null },
+    ],
+    criticas: [],
+    ...extra,
+  };
 }
 
 function textos(arvore: ReactTestRenderer): string[] {
@@ -79,18 +103,20 @@ async function montar(el: ReactElement): Promise<ReactTestRenderer> {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 10));
     });
-    if (!arvore.root.findAll((n) => (n.type as unknown as { displayName?: string })?.displayName === 'ActivityIndicator').length) break;
+    // Pelo menos alguns ciclos: a consulta do acompanhamento do ERP só começa depois do pedido (docs/152).
+    if (i >= 5 && !arvore.root.findAll((n) => (n.type as unknown as { displayName?: string })?.displayName === 'ActivityIndicator').length) break;
   }
   return arvore;
 }
 
 const navegacao = () => ({ navigate: jest.fn(), replace: jest.fn(), goBack: jest.fn(), setOptions: jest.fn() });
 
-jest.setTimeout(30_000);
+jest.setTimeout(90_000);
 
 beforeEach(() => {
   mockOnline = true;
   jest.clearAllMocks();
+  mockAcompanhamento.mockResolvedValue(acompanhamentoVazio());
 });
 
 describe('AcompanhamentoPedidoScreen', () => {
@@ -104,7 +130,8 @@ describe('AcompanhamentoPedidoScreen', () => {
     expect(textos(arvore)).toContain('Limite de crédito excedido');
 
     await act(async () => botao(arvore, 'Faltas e cortes').props.onPress());
-    expect(textos(arvore).some((t) => t.includes('O ERP ainda não manda ao Horus o que foi faturado item a item'))).toBe(true);
+    expect(textos(arvore).some((t) => t.includes('O ERP ainda não mandou ao Horus o que atendeu de cada item deste pedido'))).toBe(true);
+    expect(textos(arvore).some((t) => t.startsWith('Ficou fora'))).toBe(false);
     expect(textos(arvore).some((t) => /R\$/.test(t) && t.includes('não foram faturados'))).toBe(false);
 
     await act(async () => botao(arvore, 'Críticas (1)').props.onPress());
@@ -112,6 +139,83 @@ describe('AcompanhamentoPedidoScreen', () => {
 
     await act(async () => botao(arvore, 'Duplicar pedido').props.onPress());
     expect(nav.navigate).toHaveBeenCalledWith('DuplicarPedido', { pedidoId: 'p1' });
+  });
+
+  it('com retorno do ERP: faltas item a item, resumo na esteira e críticas estruturadas sem repetir o histórico', async () => {
+    const historico = [
+      { id: 'h0', acao: 'ENVIADO_AO_ERP', descricao: 'Enviado ao ERP', motivo: null, usuario: null, snapshot: null, created_at: '2026-12-07T13:41:00.000000Z' },
+      // A crítica estruturada também gera esta linha no histórico (docs/141 §1): não pode aparecer duas vezes.
+      { id: 'h1', acao: 'MENSAGEM_ERP', descricao: 'ERP (alerta): Pedido bloqueado: limite de crédito', motivo: 'Pedido bloqueado: limite de crédito', usuario: null, snapshot: { tipo: 'ALERTA', critica: 'c1' }, created_at: '2026-12-07T13:50:00.000000Z' },
+    ];
+    const itemBase = { id: 'i1', produto: { id: 'pr1', descricao: 'Arroz 5 kg', codigo_barras: null, codigo_externo: 'P1', imagem_url: null }, quantidade: 12, preco_tabela: 10, desconto_maximo_pct: null, preco_minimo: 9, preco: 10, desconto_pct: 0, subtotal: 120, requer_autorizacao: false };
+    mockBuscar.mockResolvedValue({
+      pedido_venda: pedido({
+        erp: { situacao: 'IMPORTADO', numero_pedido: '554120', mensagem: null, posicao: 'F', pedido: null },
+        itens: [itemBase, { ...itemBase, id: 'i2', produto: { ...itemBase.produto, id: 'pr2', descricao: 'Feijão 1kg', codigo_externo: 'P2' }, quantidade: 6, preco: 20, subtotal: 120 }],
+        historico,
+      }),
+      permissoes: { duplicar: true },
+    });
+    mockAcompanhamento.mockResolvedValue(
+      acompanhamentoVazio({
+        posicao_erp: 'F',
+        tem_retorno_itens: true,
+        resumo: { itens: 2, itens_com_corte: 1, valor_pedido: 240, valor_cortado: 40, criticas: 1, criticas_erro: 0, criticas_alerta: 1 },
+        itens: [
+          { id: 'i1', produto_id: 'pr1', codigo_externo_produto: 'P1', descricao: 'Arroz 5 kg', preco: 10, quantidade_pedida: 12, quantidade_atendida: 12, quantidade_faturada: 12, quantidade_cortada: 0, situacao: 'FATURADO', motivo: null, motivo_codigo: null, numero_nf: '88001', data_nf: '2026-12-07', atualizado_em: null },
+          { id: 'i2', produto_id: 'pr2', codigo_externo_produto: 'P2', descricao: 'Feijão 1kg', preco: 20, quantidade_pedida: 6, quantidade_atendida: 4, quantidade_faturada: 4, quantidade_cortada: 2, situacao: 'CORTE_PARCIAL', motivo: 'Falta no Winthor', motivo_codigo: 'FALTA', numero_nf: null, data_nf: null, atualizado_em: null },
+        ],
+        criticas: [
+          { id: 'c1', nivel: 'ALERTA', codigo: '12', mensagem: 'Pedido bloqueado: limite de crédito', item: null, origem: 'ERP', ocorreu_em: '2026-12-07T13:50:00Z' },
+          { id: 'c2', nivel: 'INFO', codigo: null, mensagem: 'Falta de estoque', item: { id: 'i2', produto_id: 'pr2', descricao: 'Feijão 1kg' }, origem: 'ERP', ocorreu_em: '2026-12-07T14:00:00Z' },
+        ],
+      }),
+    );
+    const nav = navegacao();
+    const arvore = await montar(<AcompanhamentoPedidoScreen navigation={nav as never} route={{ key: 'k', name: 'AcompanhamentoPedido', params: { pedidoId: 'p1' } } as never} />);
+    expect(mockAcompanhamento).toHaveBeenCalledWith('p1');
+
+    // Resumo na esteira e no Detalhes.
+    expect(textos(arvore)).toContain(`Ficou fora: ${moedaBR(40)} · 1 de 2 itens com corte`);
+    expect(textos(arvore)).toContain(`${moedaBR(40)} · 1 de 2 itens com corte`);
+
+    // O toque no resumo abre a aba Faltas e cortes; o item cortado vem primeiro.
+    await act(async () => botao(arvore, `Ficou fora: ${moedaBR(40)} · 1 de 2 itens com corte. Ver faltas e cortes`).props.onPress());
+    const t = textos(arvore);
+    expect(t).toContain('Faltas e cortes (1)');
+    expect(t).toContain('Corte parcial');
+    expect(t).toContain('Faturado');
+    expect(t).toContain('Motivo: Falta no Winthor');
+    expect(t).toContain(`Valor que ficou fora: ${moedaBR(40)}`);
+    expect(t).toContain('NF 88001 · 07/12/2026');
+    expect(t.indexOf('Feijão 1kg')).toBeLessThan(t.indexOf('Arroz 5 kg'));
+    expect(t.some((x) => x.includes('O ERP ainda não mandou'))).toBe(false);
+
+    // Críticas: a fila do histórico + as estruturadas, sem a linha repetida, com o produto.
+    await act(async () => botao(arvore, 'Críticas (3)').props.onPress());
+    const c = textos(arvore);
+    expect(c.filter((x) => x === 'Pedido bloqueado: limite de crédito')).toHaveLength(1);
+    expect(c).toContain('Enviado ao ERP');
+    expect(c).toContain('Produto: Feijão 1kg');
+    expect(c).toContain('Alerta');
+  });
+
+  it('se a leitura do acompanhamento falha, as críticas seguem do histórico e a aba de faltas oferece tentar de novo', async () => {
+    mockBuscar.mockResolvedValue({ pedido_venda: pedido(), permissoes: { duplicar: true } });
+    mockAcompanhamento.mockRejectedValue(new Error('500'));
+    const arvore = await montar(<AcompanhamentoPedidoScreen navigation={navegacao() as never} route={{ key: 'k', name: 'AcompanhamentoPedido', params: { pedidoId: 'p1' } } as never} />);
+    await act(async () => botao(arvore, 'Faltas e cortes').props.onPress());
+    expect(textos(arvore)).toContain('Não foi possível buscar as faltas e cortes no servidor.');
+    mockAcompanhamento.mockResolvedValue(acompanhamentoVazio());
+    await act(async () => botao(arvore, 'Tentar de novo').props.onPress());
+    await act(async () => botao(arvore, 'Críticas (1)').props.onPress());
+    expect(textos(arvore)).toContain('Limite de crédito excedido');
+  });
+
+  it('rascunho não consulta o acompanhamento do ERP', async () => {
+    mockBuscar.mockResolvedValue({ pedido_venda: pedido({ status: 'RASCUNHO', erp: undefined }), permissoes: {} });
+    await montar(<AcompanhamentoPedidoScreen navigation={navegacao() as never} route={{ key: 'k', name: 'AcompanhamentoPedido', params: { pedidoId: 'p1' } } as never} />);
+    expect(mockAcompanhamento).not.toHaveBeenCalled();
   });
 
   it('sem conexão, diz que a tela precisa de internet', async () => {
@@ -148,6 +252,21 @@ describe('PedidosVendedorScreen', () => {
     expect(t).toContain('Rascunho');
     expect(t).not.toContain('Faturado');
     expect(mockListar).toHaveBeenCalledWith({ orcamento: 0, status: ['RASCUNHO', 'PENDENTE_AUTORIZACAO', 'APROVADO', 'CONCLUIDO'] });
+  });
+
+  it('ícone "faltas e cortes" só no pedido com corte informado pelo ERP (docs/152)', async () => {
+    const itemCortado = { id: 'i1', produto: null, quantidade: 6, preco_tabela: 10, desconto_maximo_pct: null, preco_minimo: 9, preco: 10, desconto_pct: 0, subtotal: 60, requer_autorizacao: false, quantidade_cortada: 2 };
+    mockListar.mockResolvedValue({
+      pedidos: [
+        pedido({ id: 'c', numero: 5001, erp: { situacao: 'IMPORTADO', numero_pedido: '7', mensagem: null, posicao: 'L', pedido: null }, itens: [itemCortado] }),
+        pedido({ id: 's', numero: 5002, erp: { situacao: 'IMPORTADO', numero_pedido: '8', mensagem: null, posicao: 'L', pedido: null }, itens: [{ ...itemCortado, quantidade_cortada: null }] }),
+      ],
+      orcamentoHabilitado: false,
+    });
+    const arvore = await montar(<PedidosVendedorScreen navigation={navegacao() as never} route={{ key: 'k', name: 'PedidosLista', params: undefined } as never} />);
+    const rotulos = arvore.root.findAll((n) => typeof n.props.accessibilityLabel === 'string' && typeof n.props.onPress === 'function' && n.props.accessibilityLabel.includes('Comercial Aleixo')).map((n) => n.props.accessibilityLabel as string);
+    expect(rotulos.find((r) => r.startsWith('Pedido 5.001'))).toContain('Tem faltas ou cortes');
+    expect(rotulos.find((r) => r.startsWith('Pedido 5.002'))).not.toContain('Tem faltas ou cortes');
   });
 
   it('menu ⋮ por tipo: rascunho pode continuar, duplicar e cancelar', async () => {

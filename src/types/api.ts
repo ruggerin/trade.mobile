@@ -610,6 +610,61 @@ export interface PedidoVendaItem {
   // Embalagem escolhida (docs/120). Quantidade é sempre em unidade.
   codigo_barras_embalagem?: string | null;
   fator_embalagem?: number | null;
+  // Quanto o ERP cortou (docs/141, docs/152). null/ausente = o ERP não informou (não é "sem corte").
+  quantidade_cortada?: number | null;
+}
+
+// GET /pedidos-venda/{uuid}/acompanhamento (docs/141 §5): faltas/cortes por item e críticas do ERP.
+export type SituacaoItemErp = 'SEM_RETORNO' | 'CORTADO' | 'CORTE_PARCIAL' | 'FATURADO' | 'ATENDIDO';
+export type NivelCriticaErp = 'INFO' | 'ALERTA' | 'ERRO';
+
+export interface ItemAcompanhamentoErp {
+  id: string;
+  produto_id: string | null;
+  codigo_externo_produto: string | null;
+  descricao: string | null;
+  preco: number;
+  quantidade_pedida: number;
+  quantidade_atendida: number | null;
+  quantidade_faturada: number | null;
+  quantidade_cortada: number | null;
+  situacao: SituacaoItemErp;
+  motivo: string | null;
+  motivo_codigo: string | null;
+  // Só para quem vê faturamento (Faturamento::podeVer); a tela não conta com eles.
+  numero_nf: string | null;
+  data_nf: string | null;
+  atualizado_em: string | null;
+}
+
+export interface CriticaErp {
+  id: string;
+  nivel: NivelCriticaErp;
+  codigo: string | null;
+  mensagem: string;
+  item: { id: string; produto_id: string | null; descricao: string | null } | null;
+  origem: 'ERP' | 'RETORNO';
+  ocorreu_em: string | null;
+}
+
+export interface AcompanhamentoErpPedido {
+  pedido_venda_id: string;
+  status_integracao: string | null;
+  numero_pedido_erp: string | null;
+  posicao_erp: string | null;
+  posicao_erp_em: string | null;
+  tem_retorno_itens: boolean;
+  resumo: {
+    itens: number;
+    itens_com_corte: number;
+    valor_pedido: number;
+    valor_cortado: number;
+    criticas: number;
+    criticas_erro: number;
+    criticas_alerta: number;
+  };
+  itens: ItemAcompanhamentoErp[];
+  criticas: CriticaErp[];
 }
 
 export interface PedidoVendaHistorico {

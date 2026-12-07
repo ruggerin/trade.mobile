@@ -3,16 +3,18 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { buscarPedidoVenda } from '../../lib/api/pedidosVenda';
+import { buscarAcompanhamentoErp, buscarPedidoVenda } from '../../lib/api/pedidosVenda';
 import { useAuth } from '../../lib/auth/AuthContext';
 import { criticasDoPedido, esteiraDoPedido, tituloDoPedido, type TipoCritica } from '../../lib/esteiraPedido';
+import { acompanhamentoTemCorte, criticasDoAcompanhamento, itensDaAbaFaltas, quantidadeErp, SELO_SITUACAO_ITEM, textoItensComCorte, type CriticaComProduto } from '../../lib/faltasCortes';
+import type { AcompanhamentoErpPedido, ItemAcompanhamentoErp } from '../../types/api';
 import { mensagemErroPedido } from '../../lib/pedidoVenda';
 import { useEstaOnline } from '../../lib/network';
 import type { NavegacaoPosVenda } from '../../navigation/rotasPosVenda';
 import { cores, espaco, raio, tipografia } from '../../theme';
 import { CompartilharPedido } from '../pedidoVenda/CompartilharPedido';
 import { EsteiraPedido } from './EsteiraPedido';
-import { AbasTicket, Aviso, Botao, Cartao, dataDeIso, dataHora, EstadoServidor, LinhaValor, moedaBR, quantidadeDoItem, Rodape, TopoTicket, ui } from './ui';
+import { AbasTicket, Aviso, Botao, Cartao, dataDeIso, dataHora, EstadoServidor, LinhaValor, moedaBR, quantidadeDoItem, Rodape, Selo, TopoTicket, ui } from './ui';
 
 type Props = NativeStackScreenProps<NavegacaoPosVenda, 'AcompanhamentoPedido'>;
 type Aba = 'detalhes' | 'itens' | 'faltas' | 'criticas';
@@ -34,6 +36,14 @@ export function AcompanhamentoPedidoScreen({ navigation, route }: Props) {
   const query = useQuery({ queryKey: ['pedido-venda', pedidoId, 'acompanhamento'], queryFn: () => buscarPedidoVenda(pedidoId) });
   const pedido = query.data?.pedido_venda;
   const permissoes = query.data?.permissoes;
+  // Faltas, cortes e críticas do ERP (docs/141 §5, docs/152). Rascunho e orçamento não foram ao ERP.
+  const comErp = !!pedido && pedido.status !== 'RASCUNHO';
+  const acompQuery = useQuery({
+    queryKey: ['pedido-venda', pedidoId, 'acompanhamento-erp'],
+    queryFn: () => buscarAcompanhamentoErp(pedidoId),
+    enabled: comErp,
+  });
+  const acomp = comErp ? acompQuery.data : undefined;
 
   // Orçamento tem tela própria.
   useEffect(() => {
@@ -54,7 +64,9 @@ export function AcompanhamentoPedidoScreen({ navigation, route }: Props) {
   }
 
   const esteira = esteiraDoPedido(pedido);
-  const criticas = criticasDoPedido(pedido.historico);
+  // Sem a leitura do acompanhamento (erro), as críticas seguem só do histórico, como antes.
+  const criticas: CriticaComProduto[] = acomp ? criticasDoAcompanhamento(pedido.historico, acomp.criticas) : criticasDoPedido(pedido.historico);
+  const comCorte = acompanhamentoTemCorte(acomp);
   const itens = pedido.itens ?? [];
   const erp = pedido.erp;
   const numero = [pedido.numero ? `App ${pedido.numero.toLocaleString('pt-BR')}` : null, erp?.numero_pedido ? `ERP ${erp.numero_pedido}` : null].filter(Boolean).join(' · ');
@@ -70,12 +82,15 @@ export function AcompanhamentoPedidoScreen({ navigation, route }: Props) {
         onVoltar={() => navigation.goBack()}
         rotuloVoltar="Voltar aos pedidos"
       >
-        <EsteiraPedido esteira={esteira} />
+        <EsteiraPedido
+          esteira={esteira}
+          corte={acomp && comCorte ? { texto: `Ficou fora: ${moedaBR(acomp.resumo.valor_cortado)} · ${textoItensComCorte(acomp)}`, onAbrir: () => setAba('faltas') } : null}
+        />
         <AbasTicket
           abas={[
             { id: 'detalhes', nome: 'Detalhes' },
             { id: 'itens', nome: `Itens (${itens.length})` },
-            { id: 'faltas', nome: 'Faltas e cortes' },
+            { id: 'faltas', nome: acomp && acomp.resumo.itens_com_corte > 0 ? `Faltas e cortes (${acomp.resumo.itens_com_corte})` : 'Faltas e cortes' },
             { id: 'criticas', nome: criticas.length ? `Críticas (${criticas.length})` : 'Críticas' },
           ]}
           ativa={aba}
@@ -84,6 +99,9 @@ export function AcompanhamentoPedidoScreen({ navigation, route }: Props) {
       </TopoTicket>
 
       <ScrollView contentContainerStyle={ui.corpo}>
+        {aba === 'criticas' && comErp && acompQuery.isError && (
+          <Aviso tom="neutro" icone="cloud-alert-outline" texto="Não foi possível buscar as críticas do ERP no servidor. Abaixo, só o que está no histórico do pedido." />
+        )}
         {aba === 'detalhes' && (
           <>
             <Cartao>
@@ -100,6 +118,7 @@ export function AcompanhamentoPedidoScreen({ navigation, route }: Props) {
             <Cartao>
               <LinhaValor primeira rotulo="Pedido" valor={moedaBR(pedido.total)} />
               <LinhaValor rotulo="Faturado" valor={faturadoTexto} />
+              {!!acomp && comCorte && <LinhaValor rotulo="Ficou fora (cortes)" valor={`${moedaBR(acomp.resumo.valor_cortado)} · ${textoItensComCorte(acomp)}`} />}
               {!!erp?.pedido?.numero_nf && <LinhaValor rotulo="Nota fiscal" valor={erp.pedido.numero_nf} />}
               {!!erp?.pedido?.entregue_em && <LinhaValor rotulo="Entregue" valor={dataHora(erp.pedido.entregue_em)} />}
             </Cartao>
@@ -134,14 +153,14 @@ export function AcompanhamentoPedidoScreen({ navigation, route }: Props) {
           ))}
 
         {aba === 'faltas' && (
-          <View style={{ gap: espaco.md }}>
-            {!esteira.faturado && <Aviso texto="O pedido ainda não foi faturado. Faltas e cortes aparecem aqui depois do faturamento." />}
-            <Aviso
-              icone="database-off-outline"
-              tom="neutro"
-              texto="O ERP ainda não manda ao Horus o que foi faturado item a item. Quando mandar, cada falta e cada corte aparecem aqui, com a quantidade pedida, a faturada e o valor que ficou fora."
-            />
-          </View>
+          <AbaFaltas
+            acomp={acomp}
+            carregando={comErp && acompQuery.isLoading}
+            falhou={comErp && acompQuery.isError}
+            onTentar={() => void acompQuery.refetch()}
+            faturado={esteira.faturado}
+            semErp={!erp?.situacao}
+          />
         )}
 
         {aba === 'criticas' &&
@@ -156,7 +175,8 @@ export function AcompanhamentoPedidoScreen({ navigation, route }: Props) {
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={s.criticaTexto}>{c.texto}</Text>
-                    <Text style={s.itemSub}>{dataHora(c.quando)}</Text>
+                    {!!c.produto && <Text style={s.itemSub}>Produto: {c.produto}</Text>}
+                    <Text style={s.itemSub}>{c.quando ? dataHora(c.quando) : '—'}</Text>
                   </View>
                 </View>
               ))}
@@ -184,7 +204,98 @@ export function AcompanhamentoPedidoScreen({ navigation, route }: Props) {
   );
 }
 
+// Aba "Faltas e cortes" (docs/152): por item, pedido × atendido × faturado × ficou fora, situação, motivo
+// e a NF quando o usuário pode ver. Sem retorno do ERP, o estado vazio honesto (nada inventado).
+function AbaFaltas({ acomp, carregando, falhou, onTentar, faturado, semErp }: {
+  acomp: AcompanhamentoErpPedido | undefined;
+  carregando: boolean;
+  falhou: boolean;
+  onTentar: () => void;
+  faturado: boolean;
+  semErp: boolean;
+}) {
+  if (carregando) return <ActivityIndicator style={{ marginTop: espaco.xl }} size="large" color={cores.primaria} />;
+  if (falhou) {
+    return (
+      <View style={{ gap: espaco.md }}>
+        <Aviso tom="neutro" icone="cloud-alert-outline" texto="Não foi possível buscar as faltas e cortes no servidor." />
+        <Botao tipo="secundario" icone="refresh" titulo="Tentar de novo" onPress={onTentar} />
+      </View>
+    );
+  }
+  if (!acomp || !acomp.tem_retorno_itens) {
+    if (semErp) return <Text style={s.vazio}>Esta empresa não recebe do ERP o que foi atendido de cada item.</Text>;
+    return (
+      <View style={{ gap: espaco.md }}>
+        {!faturado && <Aviso texto="Faltas e cortes aparecem aqui quando o ERP informar o que atendeu de cada item, normalmente depois da importação ou do faturamento." />}
+        <Aviso
+          icone="database-off-outline"
+          tom="neutro"
+          texto="O ERP ainda não mandou ao Horus o que atendeu de cada item deste pedido. Quando mandar, cada falta e cada corte aparecem aqui, com a quantidade pedida, a atendida, a faturada e o valor que ficou fora."
+        />
+      </View>
+    );
+  }
+
+  const itens = itensDaAbaFaltas(acomp);
+  const algumFaturado = acomp.itens.some((i) => i.quantidade_faturada !== null);
+  return (
+    <View style={{ gap: espaco.md }}>
+      <Cartao>
+        <LinhaValor primeira rotulo="Pedido" valor={moedaBR(acomp.resumo.valor_pedido)} />
+        <LinhaValor rotulo="Ficou fora" valor={moedaBR(acomp.resumo.valor_cortado)} />
+        <LinhaValor rotulo="Itens com corte" valor={textoItensComCorte(acomp)} />
+      </Cartao>
+      {!algumFaturado && <Aviso texto="Ainda sem nota fiscal: o atendido é o que o ERP tem hoje no pedido dele e pode mudar até o faturamento." />}
+      <Cartao titulo="Item a item (em unidades)">
+        {itens.map((i, n) => (
+          <LinhaFalta key={i.id} item={i} primeira={n === 0} />
+        ))}
+      </Cartao>
+    </View>
+  );
+}
+
+function LinhaFalta({ item, primeira }: { item: ItemAcompanhamentoErp; primeira: boolean }) {
+  const selo = SELO_SITUACAO_ITEM[item.situacao];
+  const fora = (item.quantidade_cortada ?? 0) > 0;
+  const colunas: { rotulo: string; valor: string; forte?: boolean }[] = [
+    { rotulo: 'Pedido', valor: quantidadeErp(item.quantidade_pedida) },
+    { rotulo: 'Atendido', valor: quantidadeErp(item.quantidade_atendida) },
+    { rotulo: 'Faturado', valor: quantidadeErp(item.quantidade_faturada) },
+    { rotulo: 'Ficou fora', valor: quantidadeErp(item.quantidade_cortada), forte: fora },
+  ];
+  return (
+    <View style={[s.falta, !primeira && s.divisor]}>
+      <View style={s.faltaTopo}>
+        <Text style={[s.itemNome, { flex: 1 }]} numberOfLines={2}>
+          {item.descricao ?? 'Produto'}
+        </Text>
+        <Selo texto={selo.texto} tom={selo.tom} />
+      </View>
+      <View style={s.grade} accessible accessibilityLabel={colunas.map((c) => `${c.rotulo}: ${c.valor}`).join(', ')}>
+        {colunas.map((c) => (
+          <View key={c.rotulo} style={s.celula}>
+            <Text style={s.celulaRotulo}>{c.rotulo}</Text>
+            <Text style={[s.celulaValor, c.forte && { color: cores.erroTexto }]}>{c.valor}</Text>
+          </View>
+        ))}
+      </View>
+      {fora && <Text style={s.itemSub}>Valor que ficou fora: {moedaBR((item.quantidade_cortada ?? 0) * item.preco)}</Text>}
+      {!!item.motivo && <Text style={s.motivo}>Motivo: {item.motivo}</Text>}
+      {!!item.numero_nf && <Text style={s.itemSub}>NF {item.numero_nf}{item.data_nf ? ` · ${dataDeIso(item.data_nf)}` : ''}</Text>}
+    </View>
+  );
+}
+
 const s = StyleSheet.create({
+  falta: { paddingVertical: espaco.md, gap: 6 },
+  faltaTopo: { flexDirection: 'row', alignItems: 'flex-start', gap: espaco.sm },
+  grade: { flexDirection: 'row', backgroundColor: cores.fundo, borderRadius: raio.sm, paddingVertical: 6 },
+  celula: { flex: 1, alignItems: 'center', gap: 2 },
+  celulaRotulo: { fontSize: 11, color: cores.textoSecundario, fontWeight: '600' },
+  celulaValor: { ...tipografia.destaque, fontSize: 14, color: cores.texto, fontVariant: ['tabular-nums'] },
+  motivo: { ...tipografia.corpoSecundario, fontSize: 13, color: cores.texto },
   vazio: { ...tipografia.corpoSecundario, color: cores.textoSecundario, textAlign: 'center', padding: espaco.lg },
   item: { flexDirection: 'row', alignItems: 'center', gap: espaco.md, paddingVertical: espaco.md },
   divisor: { borderTopWidth: 1, borderTopColor: cores.divisor },

@@ -293,17 +293,20 @@ export function seloDoPedido(p: PedidoVenda, hoje: Date = new Date()): { texto: 
   return { texto: e.selo, tom: e.tom };
 }
 
-export type IconePedido = 'critica' | 'preco';
+export type IconePedido = 'critica' | 'faltas' | 'preco';
 
-/** Na linha, só ícone com legenda (docs/137). "Faltas e cortes" ainda não: o ERP não informa (#437). */
+/** Na linha, só ícone com legenda (docs/137). "Faltas e cortes" vem do corte por item do ERP (docs/152). */
 export const LEGENDA_ICONE: Record<IconePedido, string> = {
   critica: 'Tem crítica do ERP',
+  faltas: 'Tem faltas ou cortes',
   preco: 'Preço em autorização',
 };
 
 export function iconesDoPedido(p: PedidoVenda): IconePedido[] {
   const icones: IconePedido[] = [];
   if (p.erp?.situacao === 'ERRO' || posicaoErp(p.erp?.posicao) === 'BLOQUEADO' || (!!p.erp?.mensagem && p.status !== 'CANCELADO')) icones.push('critica');
+  // quantidade_cortada nula = o ERP não informou; só acende com corte de verdade (docs/141).
+  if (p.status !== 'CANCELADO' && (p.itens ?? []).some((i) => (i.quantidade_cortada ?? 0) > 0)) icones.push('faltas');
   if (p.status === 'PENDENTE_AUTORIZACAO' && p.requer_autorizacao) icones.push('preco');
   return icones;
 }

@@ -35,6 +35,7 @@ type Props = NativeStackScreenProps<NavegacaoPosVenda & { PedidosLista: { aba?: 
 
 const ICONE: Record<IconePedido, { icone: Icone; cor: string; fundo: string }> = {
   critica: { icone: 'alert-octagon-outline', cor: cores.erroTexto, fundo: cores.erroFundo },
+  faltas: { icone: 'package-variant-remove', cor: cores.acentoTexto, fundo: cores.acentoMedio },
   preco: { icone: 'currency-usd', cor: cores.primariaEscura, fundo: cores.primariaMedia },
 };
 

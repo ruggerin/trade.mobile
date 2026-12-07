@@ -1,4 +1,4 @@
-import type { PaginatedMeta, PedidoVenda, StatusPedidoVenda } from '../../types/api';
+import type { AcompanhamentoErpPedido, PaginatedMeta, PedidoVenda, StatusPedidoVenda } from '../../types/api';
 import { consultaComCache } from '../db/consultasCache';
 import { apiClient } from './client';
 
@@ -67,6 +67,15 @@ export async function buscarPedidoVenda(uuid: string): Promise<PedidoVendaDetail
   // editar pedido que já foi enviado.
   const { data } = await apiClient.get<PedidoVendaDetailResponse>(`/pedidos-venda/${uuid}`);
   return data;
+}
+
+/**
+ * Faltas, cortes e críticas do ERP do pedido (docs/141 §5, docs/152). Só leitura e online, como o
+ * detalhe: sem extrator ligado, volta tudo SEM_RETORNO e críticas só das mensagens do retorno.
+ */
+export async function buscarAcompanhamentoErp(uuid: string): Promise<AcompanhamentoErpPedido> {
+  const { data } = await apiClient.get<{ acompanhamento: AcompanhamentoErpPedido }>(`/pedidos-venda/${uuid}/acompanhamento`);
+  return data.acompanhamento;
 }
 
 export interface ItemPedidoVendaPayload {
