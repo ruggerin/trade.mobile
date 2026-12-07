@@ -12,6 +12,7 @@ import { usePedidosNaFila } from '../components/PedidosNaFila';
 import { dataLocal } from '../lib/acompanhamentos';
 import { buscarAvisosPedido } from '../lib/api/historicoLoja';
 import { buscarNaoLidos } from '../lib/api/comentarios';
+import { buscarCadastroClienteLigado } from '../lib/api/clientesNovos';
 import { buscarMinhasMetas } from '../lib/api/metas';
 import { listarMeusPedidosVenda, listarTodosMeusPedidosVenda } from '../lib/api/pedidosVenda';
 import { listarPontosVenda } from '../lib/api/pontosVenda';
@@ -69,6 +70,8 @@ export function HomeVendedorScreen({ navigation }: Props) {
   const metasQuery = useQuery({ queryKey: ['metas', periodoDe(agora)], queryFn: () => buscarMinhasMetas(periodoDe(agora)), retry: false });
   const naoLidosQuery = useQuery({ queryKey: ['comentarios-nao-lidos'], queryFn: buscarNaoLidos, retry: false });
   const avisosQuery = useQuery({ queryKey: ['avisos-pedido'], queryFn: buscarAvisosPedido, retry: false });
+  // Cliente novo (docs/147): só com PEDIDO_VENDA_CADASTRO_CLIENTE ligado (do cache sem internet).
+  const clienteNovoQuery = useQuery({ queryKey: ['cadastro-cliente-ligado'], queryFn: buscarCadastroClienteLigado, retry: false });
   const { atualizando, puxarParaAtualizar } = useRecarregarAoFocar(clientesQuery.refetch, pedidosQuery.refetch, abertosQuery.refetch, metasQuery.refetch);
 
   const pedidos = pedidosQuery.data ?? [];
@@ -241,6 +244,7 @@ export function HomeVendedorScreen({ navigation }: Props) {
           <Atalho icone="chart-bar" titulo="Desempenho" onPress={ir.desempenho} />
           <Atalho icone="package-variant-closed" titulo="Produtos" onPress={ir.produtos} />
           {xpVisivel(usuario) && <Atalho icone="trophy-outline" titulo="Pontos" onPress={ir.pontos} />}
+          {clienteNovoQuery.data && <Atalho icone="account-plus-outline" titulo="Cliente novo" onPress={() => navigation.navigate('ClientesNovos')} />}
         </View>
 
         <Secao titulo="Pedidos com pendência" acao="Ver todos" onAcao={ir.pedidos}>

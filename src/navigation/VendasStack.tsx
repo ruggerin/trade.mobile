@@ -22,11 +22,15 @@ import { DuplicarPedidoScreen } from '../screens/posVenda/DuplicarPedidoScreen';
 import { OQueMudouScreen } from '../screens/posVenda/OQueMudouScreen';
 import { OrcamentoScreen } from '../screens/posVenda/OrcamentoScreen';
 import type { RotasPosVendaParamList } from './rotasPosVenda';
+import { ClienteNovoAcompanharScreen } from '../screens/clienteNovo/ClienteNovoAcompanharScreen';
+import { ClienteNovoCadastroScreen } from '../screens/clienteNovo/ClienteNovoCadastroScreen';
+import { ClientesNovosScreen } from '../screens/clienteNovo/ClientesNovosScreen';
+import type { RotasClienteNovoParamList } from './rotasClienteNovo';
 
 // Modo vendas (docs/120): a home do vendedor é o ponto de partida (sem barra de abas) e abre a
 // carteira, os produtos e o desempenho. Check-in, visita e pedido são as mesmas telas do app de
 // trade — por isso as mesmas rotas do PontosVendaStack.
-export type VendasStackParamList = Omit<PontosVendaStackParamList, 'PontosVendaLista'> & RotasPosVendaParamList & {
+export type VendasStackParamList = Omit<PontosVendaStackParamList, 'PontosVendaLista'> & RotasPosVendaParamList & RotasClienteNovoParamList & {
   Inicio: undefined;
   Carteira: undefined;
   Produtos: undefined;
@@ -64,6 +68,9 @@ export function VendasStack() {
       <Stack.Screen name="Orcamento" component={OrcamentoScreen} options={{ headerShown: false }} />
       <Stack.Screen name="DuplicarPedido" component={DuplicarPedidoScreen} options={{ headerShown: false }} />
       <Stack.Screen name="OQueMudou" component={OQueMudouScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="ClientesNovos" component={ClientesNovosScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="ClienteNovoCadastro" component={ClienteNovoCadastroScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="ClienteNovoAcompanhar" component={ClienteNovoAcompanharScreen} options={{ headerShown: false }} />
     </Stack.Navigator>
   );
 }

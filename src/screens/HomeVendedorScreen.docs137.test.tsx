@@ -26,6 +26,9 @@ jest.mock('../lib/network', () => ({ useEstaOnline: () => true }));
 jest.mock('../lib/useFilaEnvioAtualizada', () => ({ usePendenciasEnvio: () => ({ pendentes: 0, ultimaTentativaEm: null }) }));
 jest.mock('../lib/useRecarregarAoFocar', () => ({ useRecarregarAoFocar: () => ({ atualizando: false, puxarParaAtualizar: jest.fn() }) }));
 jest.mock('../lib/xp', () => ({ xpVisivel: () => false }));
+// docs/147: atalho "Cliente novo" só com PEDIDO_VENDA_CADASTRO_CLIENTE ligado.
+let mockCadastroLigado = false;
+jest.mock('../lib/api/clientesNovos', () => ({ buscarCadastroClienteLigado: jest.fn(async () => mockCadastroLigado) }));
 jest.mock('../lib/auth/AuthContext', () => ({ useAuth: () => ({ usuario: { id: 'u1', nome: 'Carlos Menezes', empresa: { nome_fantasia: 'Boa Mesa' } } }) }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
@@ -66,6 +69,18 @@ async function montar() {
 beforeEach(() => {
   jest.clearAllMocks();
   mockMetas = { metas: [] };
+  mockCadastroLigado = false;
+});
+
+it('atalho "Cliente novo" só com o cadastro de cliente ligado, e abre a lista de cadastros (docs/147)', async () => {
+  const desligado = await montar();
+  expect(textos(desligado.arvore)).not.toContain('Cliente novo');
+
+  mockCadastroLigado = true;
+  const { arvore, navigation } = await montar();
+  const atalho = arvore.root.findAll((n) => n.props.accessibilityLabel === 'Cliente novo' && typeof n.props.onPress === 'function')[0];
+  await act(async () => atalho.props.onPress());
+  expect(navigation.navigate).toHaveBeenCalledWith('ClientesNovos');
 });
 
 it('não tem "Emitir pedido"; tem os atalhos, o perfil no topo e as pendências', async () => {

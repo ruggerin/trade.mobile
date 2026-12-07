@@ -92,6 +92,12 @@ jest.mock('./db/filaNaoVendas', () => ({
 jest.mock('./filaNaoVendas', () => ({
   enviarNaoVendasPendentes: jest.fn().mockResolvedValue({ enviadas: 0, comErro: 0 }),
 }));
+jest.mock('./db/filaClientesNovos', () => ({
+  contarClientesNovosLocaisPendentes: jest.fn().mockResolvedValue(0),
+}));
+jest.mock('./filaClientesNovos', () => ({
+  enviarClientesNovosPendentes: jest.fn().mockResolvedValue({ enviados: 0, comErro: 0 }),
+}));
 
 const mockIniciarVisita = iniciarVisita as jest.MockedFunction<typeof iniciarVisita>;
 const mockCriarRegistro = criarRegistro as jest.MockedFunction<typeof criarRegistro>;

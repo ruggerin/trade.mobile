@@ -1,3 +1,4 @@
+import { useCadastroPendenteDaLoja } from '../lib/api/clientesNovos';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
@@ -52,6 +53,8 @@ export function ClienteScreen({ navigation, route }: Props) {
   const [filtro, setFiltro] = useState<FiltroPedidos>('todos');
   const [aberto, setAberto] = useState<string | null>(null);
   const acoes = useAcoesCliente(cliente, ordemServico);
+  // Cliente novo antes da aprovação (docs/147, decisão 1): só orçamento; o pedido libera ao aprovar.
+  const cadastroPendente = useCadastroPendenteDaLoja(cliente.id, acoes.emitePedido);
   const comTrade = usuario?.empresa?.trade_habilitado !== false;
 
   useLayoutEffect(() => navigation.setOptions({ headerShown: false }), [navigation]);
@@ -452,7 +455,12 @@ export function ClienteScreen({ navigation, route }: Props) {
         {acoes.emitePedido && (
           <Pressable style={({ pressed }) => [s.botaoPri, pressed && { backgroundColor: cores.primariaEscura }]} onPress={acoes.iniciarPedido} accessibilityRole="button" accessibilityHint={acoes.dicaIniciar ?? undefined}>
             <MaterialCommunityIcons name="plus" size={20} color={cores.onPrimaria} />
-            <Text style={s.botaoPriTexto}>Iniciar pedido</Text>
+            <Text style={s.botaoPriTexto}>{cadastroPendente ? 'Salvar orçamento' : 'Iniciar pedido'}</Text>
+          </Pressable>
+        )}
+        {!!cadastroPendente && (
+          <Pressable onPress={() => navigation.navigate('ClienteNovoAcompanhar', { id: cadastroPendente.id })} accessibilityRole="button">
+            <Text style={s.dica}>Cliente novo aguardando aprovação: pedido só depois de aprovado. Toque para acompanhar o cadastro.</Text>
           </Pressable>
         )}
         {!!acoes.dicaIniciar && <Text style={s.dica}>{acoes.dicaIniciar}</Text>}
