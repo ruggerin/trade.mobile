@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { ComSeloAmbiente } from './src/components/SeloAmbiente';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
 import { TelaErro } from './src/components/TelaErro';
 import { useBaixarAtualizacao } from './src/lib/atualizacao';
@@ -104,7 +105,10 @@ export default function App() {
         <SafeAreaProvider>
           <QueryClientProvider client={queryClient}>
             <AuthProvider>
-              <RootNavigator />
+              {/* Faixa de HOMOLOGAÇÃO fora de produção (chamado #42). */}
+              <ComSeloAmbiente>
+                <RootNavigator />
+              </ComSeloAmbiente>
               {/* App é sempre claro: "auto" seguia o modo escuro do sistema e deixava ícones brancos no fundo claro (docs/75 item 1). */}
               <StatusBar style="dark" />
             </AuthProvider>

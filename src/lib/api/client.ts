@@ -4,6 +4,7 @@ import { tokenStorage } from '../auth/tokenStorage';
 import { registrarFalhaDeRede, registrarResposta } from '../qualidadeRede';
 import { assinarRequisicao, caminhoDaRequisicao, registrarHorarioServidor } from '../seguranca/chaveAparelho';
 import { identificacaoDoUpdate } from '../atualizacao';
+import { registrarAmbienteApi } from '../ambiente';
 import { traduzirRotaAusente } from './rotaAusente';
 import { BUILD_APP, registrarVersaoApi, VERSAO_APP } from '../versao';
 
@@ -101,6 +102,7 @@ apiClient.interceptors.response.use(
     registrarResposta(duracaoDesde(response.config));
     registrarHorarioServidor(response.headers.date as string | undefined);
     registrarVersaoApi(response.headers['x-api-version'] as string | undefined);
+    registrarAmbienteApi(response.headers['x-ambiente'] as string | undefined);
     return response;
   },
   async (error) => {
@@ -129,6 +131,7 @@ apiClient.interceptors.response.use(
 
       registrarHorarioServidor(error.response?.headers?.date as string | undefined);
       registrarVersaoApi(error.response?.headers?.['x-api-version'] as string | undefined);
+      registrarAmbienteApi(error.response?.headers?.['x-ambiente'] as string | undefined);
 
       if (error.response?.status === 401) {
         await tokenStorage.clear();
