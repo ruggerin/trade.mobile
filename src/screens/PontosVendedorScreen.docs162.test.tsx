@@ -1,7 +1,7 @@
 // docs/162 §6 — "Minha pontuação" do vendedor: placar por período, desafios, regras e liga.
 
 const mockRanking = jest.fn(async (periodo: string) => ({
-  periodo, inicio: '2026-12-07', fecha_em: 'domingo', grupo: 'Equipe', participantes: 9,
+  periodo, inicio: '2026-12-07', fecha_em: '2026-12-14T03:00:00.000000Z', grupo: 'Equipe', participantes: 9,
   linhas: [
     { posicao: 1, nome: 'Bruno', pontos: 1800, eu: false, foto_url: null },
     { posicao: 3, nome: 'Carlos', pontos: 1240, eu: true, foto_url: null },
@@ -66,6 +66,9 @@ it('mostra a semana com a posição, o desafio, as regras e a liga; troca para h
   expect(t).toContain('Você');
   expect(mockRanking).toHaveBeenCalledWith('semana');
   expect(t).not.toContain('Pedidos de hoje');
+  // O instante do servidor (ISO, em UTC) nunca aparece cru: texto fixo como no protótipo.
+  expect(t).toContain('Fecha segunda, 00h.');
+  expect(t.join(' ')).not.toContain('2026-12-14T03');
 
   await act(async () => {
     arvore.root.findAllByProps({ accessibilityRole: 'tab' })[0].props.onPress();

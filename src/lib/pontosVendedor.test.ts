@@ -1,5 +1,5 @@
 import type { PontuacaoVendedor, Usuario } from '../types/api';
-import { cartaoInicio, ligaVendedorVisivel, placar, pontosVendedorVisivel, progressoDesafio, valorDaLinha } from './pontosVendedor';
+import { cartaoInicio, ligaVendedorVisivel, placar, pontosVendedorVisivel, progressoDesafio, textoFechamento, valorDaLinha } from './pontosVendedor';
 
 const base: PontuacaoVendedor = {
   estado: 'LIGADO',
@@ -28,6 +28,20 @@ describe('pontos do vendedor (docs/162)', () => {
     expect(pontosVendedorVisivel(usuario('LIGADO', false))).toBe(false);
     expect(pontosVendedorVisivel(null)).toBe(false);
     expect(ligaVendedorVisivel(usuario('LIGADO', true, false))).toBe(false);
+  });
+
+  it('liga do vendedor segue o próprio parâmetro, não a liga do promotor', () => {
+    const comLiga = (vendedorRanking: boolean | undefined, promotor: boolean) =>
+      ({ empresa: { controle_xp_habilitado: true, xp: { visivel_promotor: false, pendente_visivel_promotor: true, ranking_habilitado: promotor, vendedor: 'LIGADO', vendedor_ranking: vendedorRanking } } }) as unknown as Usuario;
+    expect(ligaVendedorVisivel(comLiga(true, false))).toBe(true);
+    expect(ligaVendedorVisivel(comLiga(false, true))).toBe(false);
+    // API antiga (sem o campo): segue a liga do promotor.
+    expect(ligaVendedorVisivel(comLiga(undefined, true))).toBe(true);
+  });
+
+  it('texto de fechamento da liga, sem o instante ISO do servidor', () => {
+    expect(textoFechamento('semana')).toBe('Fecha segunda, 00h.');
+    expect(textoFechamento('mes')).toBe('Fecha no dia 1º, 00h.');
   });
 
   it('placar por período com a frase da liga', () => {

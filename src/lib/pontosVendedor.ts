@@ -13,8 +13,18 @@ export function pontosVendedorVisivel(usuario: Usuario | null | undefined): bool
   return Boolean(usuario?.empresa?.controle_xp_habilitado && usuario.empresa.xp?.vendedor === 'LIGADO');
 }
 
+/**
+ * Liga dos vendedores: parâmetro próprio XP_VENDEDOR_RANKING (empresa.xp.vendedor_ranking),
+ * independente da liga dos promotores. API antiga sem o campo: segue a liga dos promotores.
+ */
 export function ligaVendedorVisivel(usuario: Usuario | null | undefined): boolean {
-  return pontosVendedorVisivel(usuario) && Boolean(usuario?.empresa?.xp?.ranking_habilitado);
+  const xp = usuario?.empresa?.xp;
+  return pontosVendedorVisivel(usuario) && Boolean(xp?.vendedor_ranking ?? xp?.ranking_habilitado);
+}
+
+/** Quando a liga fecha, como no protótipo e na tela do promotor (nunca o instante cru do servidor). */
+export function textoFechamento(periodo: 'semana' | 'mes'): string {
+  return periodo === 'mes' ? 'Fecha no dia 1º, 00h.' : 'Fecha segunda, 00h.';
 }
 
 /** "1.240 pts" */

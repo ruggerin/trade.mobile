@@ -5,7 +5,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'r
 import { buscarPontuacaoVendedor, buscarRankingVendedor } from '../lib/api/pontosVendedor';
 import { useAuth } from '../lib/auth/AuthContext';
 import { useEstaOnline } from '../lib/network';
-import { formatarPontos, ligaVendedorVisivel, placar, progressoDesafio, type PeriodoPontos } from '../lib/pontosVendedor';
+import { formatarPontos, ligaVendedorVisivel, placar, progressoDesafio, textoFechamento, type PeriodoPontos } from '../lib/pontosVendedor';
 import { useRecarregarAoFocar } from '../lib/useRecarregarAoFocar';
 import { formatarXp } from '../lib/xp';
 import { amber, cores, espaco, indigo, raio, tipografia, verde } from '../theme';
@@ -186,7 +186,7 @@ function Liga({ r, carregando }: { r: RankingVendedor | undefined; carregando: b
               Faltam {formatarXp(r.alvo.faltam)} pts para passar {r.alvo.nome}.
             </Text>
           )}
-          <Text style={s.linhaSub}>Fecha em {r.fecha_em}.</Text>
+          <Text style={s.linhaSub}>{textoFechamento(r.periodo)}</Text>
         </>
       )}
     </Secao>

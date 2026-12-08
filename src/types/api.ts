@@ -18,7 +18,7 @@ export interface Empresa {
   // Régua de XP (docs/88): recurso de plano + o que o promotor pode ver (modo prévia, pendente, liga).
   controle_xp_habilitado?: boolean;
   // vendedor: pontos do vendedor (docs/162) — DESLIGADO, PREVIA (só o gestor vê) ou LIGADO.
-  xp?: { visivel_promotor: boolean; pendente_visivel_promotor: boolean; ranking_habilitado: boolean; vendedor?: EstadoPontosVendedor };
+  xp?: { visivel_promotor: boolean; pendente_visivel_promotor: boolean; ranking_habilitado: boolean; vendedor?: EstadoPontosVendedor; vendedor_ranking?: boolean };
   // Comunicados do gestor (docs/155, COMUNICADOS): caixa, sino e confirmação antes do Início (docs/159).
   comunicados_habilitado?: boolean;
   // "Do trade na sua carteira" no Início do vendedor (docs/159, ALERTAS_TRADE_VENDEDOR).
