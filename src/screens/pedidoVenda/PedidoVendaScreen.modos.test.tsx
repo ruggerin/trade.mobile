@@ -6,6 +6,8 @@
 const mockPorFotoAbrir = jest.fn();
 let mockModoVendedor = true;
 let mockPorFoto = false;
+let mockOrcamento = false;
+let mockPendente: unknown = null;
 
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
@@ -30,12 +32,13 @@ jest.mock('../../lib/api/pedidosVenda', () => ({
   criarPedidoVenda: jest.fn(),
 }));
 jest.mock('../../lib/api/parametros', () => ({
-  buscarConfigOrcamento: jest.fn(async () => ({ habilitado: false, validadeDias: 7 })),
+  buscarConfigOrcamento: jest.fn(async () => ({ habilitado: mockOrcamento, validadeDias: 7 })),
   buscarPedidoIntegracaoErp: jest.fn(async () => false),
   buscarPedidoPorFoto: jest.fn(async () => mockPorFoto),
   buscarPedidoSemVisitaPermitido: jest.fn(async () => true),
   buscarPedidoVendaOffline: jest.fn(async () => true),
 }));
+jest.mock('../../lib/api/clientesNovos', () => ({ useCadastroPendenteDaLoja: () => mockPendente }));
 jest.mock('../../lib/api/pedidoVendedor', () => ({ buscarAlertasPedido: jest.fn(), buscarMixCliente: jest.fn(async () => ({ dias: 180, produtos: [] })) }));
 jest.mock('../../lib/api/pontosVenda', () => ({ listarPontosVenda: jest.fn(async () => ({ pontos_venda: [] })) }));
 jest.mock('../../lib/api/leiturasPedido', () => ({ produtosDaLeitura: jest.fn(async () => []) }));
@@ -90,6 +93,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockModoVendedor = true;
   mockPorFoto = false;
+  mockOrcamento = false;
+  mockPendente = null;
   qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
 });
 
@@ -169,6 +174,31 @@ describe('PedidoVendaScreen por modo', () => {
     mockPorFoto = true;
     await montar({ pontoVenda: CLIENTE, abrirPorFoto: true });
     expect(mockPorFotoAbrir).toHaveBeenCalledTimes(1);
+  });
+
+  it('cliente novo aguardando aprovação: sem "Enviar", só "Salvar como orçamento" (também sem internet)', async () => {
+    mockOrcamento = true;
+    await montar({ pontoVenda: CLIENTE, soOrcamento: true });
+    await irPara('Fechar');
+    expect(textos()).not.toContain('Revisar e enviar');
+    expect(textos()).toContain('Salvar como orçamento');
+    act(() => tela.unmount());
+
+    // Vindo de outro caminho (visita, foto, repetir), sem o parâmetro: o cadastro pendente no cache decide.
+    mockPendente = { id: 'cn-1', loja: { id: 'pdv-1' }, pedido_liberado: false };
+    await montar({ pontoVenda: CLIENTE });
+    await irPara('Fechar');
+    expect(textos()).not.toContain('Revisar e enviar');
+    expect(textos()).toContain('Salvar como orçamento');
+    act(() => tela.unmount());
+
+    // Sem orçamento na empresa: nenhuma ação que o servidor recusaria.
+    mockOrcamento = false;
+    await montar({ pontoVenda: CLIENTE, soOrcamento: true });
+    await irPara('Fechar');
+    expect(textos()).not.toContain('Revisar e enviar');
+    expect(textos()).not.toContain('Salvar como orçamento');
+    expect(textos()).not.toContain('Salvar');
   });
 
   it('sem o parâmetro do pedido por foto, abrirPorFoto não abre nada', async () => {

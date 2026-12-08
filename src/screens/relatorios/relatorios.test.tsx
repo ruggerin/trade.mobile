@@ -143,6 +143,20 @@ describe('telas', () => {
     expect(navigation.navigate).toHaveBeenCalledWith('Desempenho');
   });
 
+  test('Relatórios: servidor sem a rota nova (OTA antes da API) não diz "Sem conexão"', async () => {
+    const erro404 = Object.assign(new Error('404'), {
+      isAxiosError: true,
+      response: { status: 404, data: { message: 'Esta função ainda não está disponível no servidor da sua empresa. Avise o suporte.' } },
+    });
+    mockResumo.mockRejectedValue(erro404);
+    const arvore = await montar(<RelatoriosScreen navigation={{ navigate: jest.fn() } as never} route={{ key: 'k', name: 'Relatorios' } as never} />);
+    expect(textos(arvore)).toContain('Esta função ainda não está disponível no servidor da sua empresa. Avise o suporte.');
+
+    mockResumo.mockRejectedValue(Object.assign(new Error('Network Error'), { isAxiosError: true, response: undefined }));
+    const semRede = await montar(<RelatoriosScreen navigation={{ navigate: jest.fn() } as never} route={{ key: 'k', name: 'Relatorios' } as never} />);
+    expect(textos(semRede)).toContain('Sem conexão: os números aparecem quando a internet voltar.');
+  });
+
   test('Venda por período: total × anterior, por cliente, troca de período e datas escolhidas', async () => {
     mockVendas.mockResolvedValue(venda());
     const navigation = { navigate: jest.fn() };

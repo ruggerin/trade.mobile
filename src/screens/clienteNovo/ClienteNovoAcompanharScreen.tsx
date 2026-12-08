@@ -64,7 +64,7 @@ export function ClienteNovoAcompanharScreen({ navigation, route }: Props) {
     if (acao === 'ficha' && loja) return navigation.navigate('Cliente', { cliente: loja });
     // Orçamento: abre o pedido (onde a empresa exige visita, o check-in primeiro); "Salvar como orçamento" no fechamento.
     if (destinoIniciarPedido(semVisita.data) === 'PontoVendaCheckin' && loja) return navigation.navigate('PontoVendaCheckin', { pontoVenda: loja });
-    navigation.navigate('PedidoVenda', { pontoVenda: { id: c.loja.id, fantasia: c.loja.fantasia } });
+    navigation.navigate('PedidoVenda', { pontoVenda: { id: c.loja.id, fantasia: c.loja.fantasia }, soOrcamento: true });
   }
 
   return (

@@ -83,7 +83,7 @@ it('aguardando: histórico, orçamentos e "Salvar outro orçamento", sem ficha n
   expect(t).toEqual(expect.arrayContaining(['Aguardando aprovação', 'Na fila do escritório', 'Cadastro enviado', 'Orçamentos para este cliente', 'Iniciar pedido libera quando o cadastro for aprovado.']));
   expect(botao(arvore, 'Abrir ficha do cliente')).toBeUndefined();
   await act(async () => botao(arvore, 'Salvar outro orçamento').props.onPress());
-  expect(navigation.navigate).toHaveBeenCalledWith('PedidoVenda', { pontoVenda: { id: 'loja-1', fantasia: 'Mercearia Bom Preço' } });
+  expect(navigation.navigate).toHaveBeenCalledWith('PedidoVenda', { pontoVenda: { id: 'loja-1', fantasia: 'Mercearia Bom Preço' }, soOrcamento: true });
 });
 
 it('correção pedida: motivo de quem pediu e "Corrigir e reenviar"', async () => {

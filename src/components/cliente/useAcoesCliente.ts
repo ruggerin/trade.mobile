@@ -22,7 +22,7 @@ export function useAcoesCliente(cliente: PontoVenda | null, ordemServico?: Ordem
   const destino = destinoIniciarPedido(semVisitaQuery.data);
   const emitePedido = podeTirarPedido(usuario);
 
-  function iniciarPedido(extra?: { abrirPorFoto?: boolean; repetirItens?: UltimaCompra['itens'] }) {
+  function iniciarPedido(extra?: { abrirPorFoto?: boolean; repetirItens?: UltimaCompra['itens']; soOrcamento?: boolean }) {
     if (!cliente) return;
     if (destino === 'PedidoVenda') {
       navigation.navigate('PedidoVenda', { pontoVenda: { id: cliente.id, fantasia: cliente.fantasia }, ...extra });
@@ -57,6 +57,8 @@ export function useAcoesCliente(cliente: PontoVenda | null, ordemServico?: Ordem
     dicaPorFoto,
     emitePedido,
     iniciarPedido: () => iniciarPedido(),
+    // Cliente novo aguardando aprovação (docs/147): o pedido abre só com "Salvar como orçamento".
+    iniciarOrcamento: () => iniciarPedido({ soOrcamento: true }),
     incluirNoPedido: (itens: UltimaCompra['itens']) => iniciarPedido({ repetirItens: itens }),
     pedidoPorFoto: porFoto ? () => iniciarPedido({ abrirPorFoto: true }) : null,
     registrarNaoVenda: () => cliente && navigation.navigate('NaoVenda', { cliente: { id: cliente.id, fantasia: cliente.fantasia } }),

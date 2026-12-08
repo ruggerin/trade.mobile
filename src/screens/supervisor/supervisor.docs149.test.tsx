@@ -29,7 +29,7 @@ jest.mock('@react-navigation/native', () => ({
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
-import { Text, TextInput } from 'react-native';
+import { Alert, Text, TextInput } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { AutorizacoesScreen } from './AutorizacoesScreen';
 import { InicioSupervisorScreen } from './InicioSupervisorScreen';
@@ -163,6 +163,24 @@ describe('Autorizações', () => {
     jest.useRealTimers();
     await esperar(3);
     expect(textos(arvore).some((x) => x.startsWith('Aprovado por você agora'))).toBe(true);
+  });
+
+  it('sem justificativa do vendedor não diz que ele deixou de escrever', async () => {
+    mockAutorizacoes = [{ ...autorizacao, justificativa: null }];
+    const arvore = await montar(<AutorizacoesScreen />);
+    expect(textos(arvore).some((x) => /justificativa/i.test(x))).toBe(false);
+  });
+
+  it('saiu da tela na contagem e a decisão falhou: avisa num alerta', async () => {
+    const alerta = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    mockAprovar.mockRejectedValueOnce(Object.assign(new Error('422'), { isAxiosError: true, response: { status: 422, data: { message: 'Este pedido já foi decidido.' } } }));
+    const arvore = await montar(<AutorizacoesScreen />);
+    act(() => botao(arvore, 'Aprovar').props.onPress());
+    await act(async () => arvore.unmount());
+    await esperar(3);
+    expect(mockAprovar).toHaveBeenCalledWith('p1');
+    expect(alerta).toHaveBeenCalledWith('Aprovação não registrada', expect.stringContaining('Pedido de Mercantil Compensa: Este pedido já foi decidido.'));
+    alerta.mockRestore();
   });
 
   it('sem pedidos: estado vazio', async () => {

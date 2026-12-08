@@ -14,6 +14,7 @@ import {
   type PedidoVendaDetailResponse,
   type UltimaCompra,
 } from '../lib/api/pedidosVenda';
+import { useCadastroPendenteDaLoja } from '../lib/api/clientesNovos';
 import { buscarConfigOrcamento, buscarPedidoIntegracaoErp, buscarPedidoPorFoto, buscarPedidoSemVisitaPermitido, buscarPedidoVendaOffline } from '../lib/api/parametros';
 import { buscarAlertasPedido, buscarMixCliente } from '../lib/api/pedidoVendedor';
 import { alertasDaConferencia, alertasDoServidor, contarAlertas, type AcaoRapida } from '../lib/alertasPedido';
@@ -104,6 +105,8 @@ export type PedidoVendaParams = {
   abrirPorFoto?: boolean;
   // Volta da tela "Sugestão de pedido" (docs/139): itens escolhidos que entram no pedido em edição.
   incluirNoPedido?: IncluirNoPedido;
+  // Cliente novo aguardando aprovação (docs/147, decisão 1): o pedido novo só salva como orçamento.
+  soOrcamento?: boolean;
 };
 type Props = NativeStackScreenProps<{ PedidoVenda: PedidoVendaParams | undefined }, 'PedidoVenda'>;
 
@@ -184,6 +187,12 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   const [folhaOrcamento, setFolhaOrcamento] = useState(false);
   const [historicoDe, setHistoricoDe] = useState<ProdutoCatalogo | null>(null);
   const orcamentoQuery = useQuery({ queryKey: ['pedido-venda-orcamento-config'], queryFn: buscarConfigOrcamento, enabled: vendedor });
+  // Cliente novo aguardando aprovação (docs/147, decisão 1): pedido novo só como orçamento, venha de
+  // onde vier (ficha, acompanhamento, visita, foto, repetir itens). A lista de cadastros vem do cache
+  // sem internet; sem isso, o pedido iria para a fila do aparelho e só seria recusado ao sincronizar.
+  const cadastroPendente = useCadastroPendenteDaLoja(pontoVenda?.id, vendedor && !pedidoId);
+  const soOrcamento = !pedidoId && (!!params.soOrcamento || !!cadastroPendente);
+  const orcamentoLigado = orcamentoQuery.data?.habilitado ?? false;
   const mixQuery = useQuery({
     queryKey: ['compras-produtos', pontoVenda?.id],
     queryFn: () => buscarMixCliente(pontoVenda!.id),
@@ -699,6 +708,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   // O envio em si. O promotor chega aqui pela pergunta de autorização; o vendedor, pelo painel de
   // alertas (que já mostrou o que vai para autorização).
   function enviarAgora() {
+    if (soOrcamento) return;
     void executar(async () => {
       // Já sabe que está sem rede: nem tenta. Só quando o servidor ainda não tem edição desta tela
       // por gravar (senão a fila mandaria a versão antiga).
@@ -792,7 +802,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   const erp = seloErp(pedido?.erp);
   const noErp = pedido?.erp?.situacao === 'RECEBIDO' || pedido?.erp?.situacao === 'IMPORTADO';
   const pedidoErp = pedido?.erp?.pedido;
-  const mostrarEnviar = !pedidoId || !!permissoes?.enviar || (pedido?.status === 'APROVADO' && alterado);
+  const mostrarEnviar = !soOrcamento && (!pedidoId || !!permissoes?.enviar || (pedido?.status === 'APROVADO' && alterado));
   const abas: AbaPedido[] = editavel ? ['cabecalho', 'produtos', 'itens', 'fechar'] : ['cabecalho', 'itens', 'fechar'];
   const abaAtual = abas.includes(aba) ? aba : 'itens';
   const quandoUltima = ultimaCompra ? ultimaCompra.data.split('-').reverse().join('/') : null;
@@ -881,6 +891,13 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
 
   const situacao = (
     <>
+      {soOrcamento && (
+        <Aviso nivel={orcamentoLigado ? 'info' : 'impede'} icone="clock-outline">
+          {orcamentoLigado
+            ? 'Cliente novo aguardando aprovação: por enquanto, só orçamento. O pedido libera quando o escritório aprovar o cadastro.'
+            : 'Cliente novo aguardando aprovação: o pedido libera quando o escritório aprovar o cadastro. Sua empresa não usa orçamento, então não dá para salvar agora.'}
+        </Aviso>
+      )}
       {pedido?.erp?.situacao === 'ERRO' && (
         <Aviso nivel="impede">{`O ERP recusou o pedido${pedido.erp.mensagem ? `: ${pedido.erp.mensagem}` : '.'} Corrija e envie de novo, ou fale com o escritório.`}</Aviso>
       )}
@@ -918,7 +935,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   );
 
   const acoesFechar = [
-    ...(editavel ? [{ rotulo: 'Salvar rascunho', icone: 'content-save-outline' as const, onPress: salvarRascunho, desabilitada: salvando || (!!pedidoId && !alterado) }] : []),
+    ...(editavel && !soOrcamento ? [{ rotulo: 'Salvar rascunho', icone: 'content-save-outline' as const, onPress: salvarRascunho, desabilitada: salvando || (!!pedidoId && !alterado) }] : []),
     ...(pedido && ((pedido.status !== 'RASCUNHO' && pedido.status !== 'CANCELADO') || (vendedor && orcamentoDoPedido)) ? [{ rotulo: 'Enviar cópia ao cliente', icone: 'share-variant-outline' as const, onPress: compartilhar }] : []),
     ...(!pedidoId ? [{ rotulo: 'Descartar', icone: 'delete-outline' as const, perigo: true, onPress: descartar }] : []),
     ...(pedidoId && permissoes?.cancelar ? [{ rotulo: 'Cancelar pedido', icone: 'close-circle-outline' as const, perigo: true, onPress: cancelarPedido, desabilitada: salvando }] : []),
@@ -940,7 +957,11 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
             ? { rotulo: 'Revisar e enviar', onPress: revisarEEnviar, desabilitado: salvando || linhas.length === 0 }
             : mostrarEnviar
             ? { rotulo: calculo.abaixo > 0 ? 'Solicitar autorização' : 'Enviar pedido', onPress: enviar, desabilitado: salvando || impede || linhas.length === 0, destaque: calculo.abaixo > 0 }
-            : { rotulo: 'Salvar', onPress: salvarRascunho, desabilitado: salvando || (!!pedidoId && !alterado) };
+            : soOrcamento
+              ? vendedor && orcamentoLigado
+                ? { rotulo: 'Salvar como orçamento', onPress: () => setFolhaOrcamento(true), desabilitado: salvando || linhas.length === 0 }
+                : null
+              : { rotulo: 'Salvar', onPress: salvarRascunho, desabilitado: salvando || (!!pedidoId && !alterado) };
   const faltaMinimo = contexto.valorMinimo && calculo.total < contexto.valorMinimo ? contexto.valorMinimo - calculo.total : 0;
 
   return (
@@ -1066,7 +1087,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
                 : null
             }
             onSalvarOrcamento={editavel && ((!pedidoId && orcamentoQuery.data?.habilitado) || orcamentoDoPedido) ? () => setFolhaOrcamento(true) : null}
-            onSalvarRascunho={editavel ? salvarRascunho : null}
+            onSalvarRascunho={editavel && !soOrcamento ? salvarRascunho : null}
             rascunhoDesabilitado={salvando || (!!pedidoId && !alterado)}
             outrasAcoes={acoesFechar.filter((a) => a.rotulo !== 'Salvar rascunho')}
           />

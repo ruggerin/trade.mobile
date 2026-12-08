@@ -1,11 +1,13 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
+import axios from 'axios';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { dataLocal } from '../../lib/acompanhamentos';
 import { buscarMinhasMetas } from '../../lib/api/metas';
 import { buscarResumoRelatorios } from '../../lib/api/relatoriosVendedor';
 import { indicadorGeral, periodoDe } from '../../lib/metas';
+import { mensagemErroPedido } from '../../lib/pedidoVenda';
 import { gruposDeRelatorios, type ItemRelatorio } from '../../lib/relatoriosVendedor';
 import { useRecarregarAoFocar } from '../../lib/useRecarregarAoFocar';
 import type { VendasStackParamList } from '../../navigation/VendasStack';
@@ -26,11 +28,17 @@ export function RelatoriosScreen({ navigation }: Props) {
   const metas = metasQuery.data?.metas ?? [];
   const grupos = gruposDeRelatorios(resumoQuery.data, indicadorGeral(metas, 'valor'), metas.length > 0);
   const atualizado = resumoQuery.data ? new Date(resumoQuery.data.atualizado_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : null;
+  // O servidor respondeu (404 da API ainda sem a rota, 403, 500): a mensagem dele, não "sem conexão".
+  const erro = resumoQuery.error;
+  const textoDoErro =
+    axios.isAxiosError(erro) && erro.response
+      ? mensagemErroPedido(erro, 'Não foi possível buscar os números agora. Puxe para baixo para tentar de novo.')
+      : 'Sem conexão: os números aparecem quando a internet voltar.';
 
   return (
     <ScrollView style={s.tela} contentContainerStyle={s.corpo} refreshControl={<RefreshControl refreshing={atualizando} onRefresh={puxarParaAtualizar} />}>
       <Text style={s.topo}>
-        {atualizado ? `Seus números do mês · atualizado às ${atualizado}` : resumoQuery.isLoading ? 'Carregando seus números…' : 'Sem conexão: os números aparecem quando a internet voltar.'}
+        {atualizado ? `Seus números do mês · atualizado às ${atualizado}` : resumoQuery.isLoading ? 'Carregando seus números…' : textoDoErro}
       </Text>
       {grupos.map((g) => (
         <View key={g.titulo} style={{ gap: espaco.sm }}>

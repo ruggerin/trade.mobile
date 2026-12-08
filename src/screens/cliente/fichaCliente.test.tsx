@@ -6,6 +6,8 @@ let mockSemVisita = false;
 let mockPorFoto = false;
 let mockTrade = true;
 let mockSugestao = false;
+let mockPendente: unknown = null;
+let mockOrcamento = false;
 const mockMix = jest.fn();
 const mockOcorrencias = jest.fn();
 
@@ -22,7 +24,9 @@ jest.mock('@react-navigation/native', () => {
 jest.mock('../../lib/api/parametros', () => ({
   buscarPedidoSemVisitaPermitido: jest.fn(async () => mockSemVisita),
   buscarPedidoPorFoto: jest.fn(async () => mockPorFoto),
+  buscarConfigOrcamento: jest.fn(async () => ({ habilitado: mockOrcamento, validadeDias: 7 })),
 }));
+jest.mock('../../lib/api/clientesNovos', () => ({ useCadastroPendenteDaLoja: () => mockPendente }));
 jest.mock('../../lib/auth/AuthContext', () => ({
   useAuth: () => ({
     usuario: {
@@ -97,6 +101,8 @@ let queryClient: QueryClient;
 beforeEach(() => {
   mockNavigate.mockClear();
   mockSugestao = false;
+  mockPendente = null;
+  mockOrcamento = false;
   mockRotas = ['Cliente', 'PedidoVenda', 'PontoVendaCheckin', 'NaoVenda'];
   mockSemVisita = false;
   mockPorFoto = false;
@@ -245,6 +251,24 @@ describe('ficha do cliente', () => {
   async function abrirFicha() {
     await montar(<ClienteScreen navigation={{ navigate: mockNavigate, goBack: jest.fn(), setOptions: jest.fn(), getState: () => ({ routeNames: mockRotas }) } as never} route={{ key: 'k', name: 'Cliente', params: { cliente: CLIENTE } } as never} />);
   }
+
+  it('cliente novo aguardando aprovação: "Salvar orçamento" só com orçamento ligado, e abre só como orçamento', async () => {
+    mockPendente = { id: 'cn-1', loja: { id: 'pdv-1' }, pedido_liberado: false };
+    mockSemVisita = true;
+    mockPorFoto = true;
+    await abrirFicha();
+    // Sem PEDIDO_VENDA_ORCAMENTO: nada de botão que leva a um pedido que o servidor recusa.
+    expect(textos()).not.toContain('Salvar orçamento');
+    expect(textos()).not.toContain('Iniciar pedido');
+    expect(textos()).not.toContain('Pedido por foto');
+    expect(textos().some((x) => x.startsWith('Cliente novo aguardando aprovação: o pedido libera quando aprovar.'))).toBe(true);
+    act(() => tela.unmount());
+
+    mockOrcamento = true;
+    await abrirFicha();
+    await tocar('Salvar orçamento');
+    expect(mockNavigate).toHaveBeenLastCalledWith('PedidoVenda', { pontoVenda: { id: 'pdv-1', fantasia: 'Comercial Aleixo' }, soOrcamento: true });
+  });
 
   it('abas Resumo, Financeiro, Pedidos, Mix e Trade; rodapé com as três ações', async () => {
     await abrirFicha();

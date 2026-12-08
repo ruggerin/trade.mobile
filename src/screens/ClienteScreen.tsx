@@ -11,6 +11,7 @@ import { useAcoesCliente } from '../components/cliente/useAcoesCliente';
 import { usePedidosNaFila } from '../components/PedidosNaFila';
 import { dataLocal } from '../lib/acompanhamentos';
 import { buscarCondicoesPagamento } from '../lib/api/condicoesPagamento';
+import { buscarConfigOrcamento } from '../lib/api/parametros';
 import { buscarCarteiraDiasSemCompra, buscarMixCliente, buscarOcorrenciasTrade, type ErroDaAba, type ProdutoFicha } from '../lib/api/fichaCliente';
 import { buscarPedidosLoja, type PedidoLoja } from '../lib/api/historicoLoja';
 import { buscarPedidosLimite } from '../lib/api/limiteCredito';
@@ -60,6 +61,9 @@ export function ClienteScreen({ navigation, route }: Props) {
   const acoes = useAcoesCliente(cliente, ordemServico);
   // Cliente novo antes da aprovação (docs/147, decisão 1): só orçamento; o pedido libera ao aprovar.
   const cadastroPendente = useCadastroPendenteDaLoja(cliente.id, acoes.emitePedido);
+  // O orçamento depende também de PEDIDO_VENDA_ORCAMENTO (docs/147 §2.5): sem ele, não há o que salvar.
+  const orcamentoQuery = useQuery({ queryKey: ['pedido-venda-orcamento-config'], queryFn: buscarConfigOrcamento, enabled: !!cadastroPendente });
+  const orcamentoPendente = !!cadastroPendente && (orcamentoQuery.data?.habilitado ?? false);
   const comTrade = usuario?.empresa?.trade_habilitado !== false;
 
   useLayoutEffect(() => navigation.setOptions({ headerShown: false }), [navigation]);
@@ -450,20 +454,29 @@ export function ClienteScreen({ navigation, route }: Props) {
       </ScrollView>
 
       <View style={[s.rodape, { paddingBottom: Math.max(insets.bottom, espaco.md) }]}>
-        {acoes.emitePedido && (
-          <Pressable style={({ pressed }) => [s.botaoPri, pressed && { backgroundColor: cores.primariaEscura }]} onPress={acoes.iniciarPedido} accessibilityRole="button" accessibilityHint={acoes.dicaIniciar ?? undefined}>
+        {acoes.emitePedido && (!cadastroPendente || orcamentoPendente) && (
+          <Pressable
+            style={({ pressed }) => [s.botaoPri, pressed && { backgroundColor: cores.primariaEscura }]}
+            onPress={cadastroPendente ? acoes.iniciarOrcamento : acoes.iniciarPedido}
+            accessibilityRole="button"
+            accessibilityHint={acoes.dicaIniciar ?? undefined}
+          >
             <MaterialCommunityIcons name="plus" size={20} color={cores.onPrimaria} />
             <Text style={s.botaoPriTexto}>{cadastroPendente ? 'Salvar orçamento' : 'Iniciar pedido'}</Text>
           </Pressable>
         )}
         {!!cadastroPendente && (
           <Pressable onPress={() => navigation.navigate('ClienteNovoAcompanhar', { id: cadastroPendente.id })} accessibilityRole="button">
-            <Text style={s.dica}>Cliente novo aguardando aprovação: pedido só depois de aprovado. Toque para acompanhar o cadastro.</Text>
+            <Text style={s.dica}>
+              {orcamentoPendente
+                ? 'Cliente novo aguardando aprovação: por enquanto, só orçamento; o pedido libera quando aprovar. Toque para acompanhar o cadastro.'
+                : 'Cliente novo aguardando aprovação: o pedido libera quando aprovar. Toque para acompanhar o cadastro.'}
+            </Text>
           </Pressable>
         )}
         {!!acoes.dicaIniciar && <Text style={s.dica}>{acoes.dicaIniciar}</Text>}
         <View style={s.botoes}>
-          {!!acoes.pedidoPorFoto && (
+          {!!acoes.pedidoPorFoto && (!cadastroPendente || orcamentoPendente) && (
             <Pressable style={({ pressed }) => [s.botaoSec, s.botaoFoto, pressed && { opacity: 0.85 }]} onPress={acoes.pedidoPorFoto} accessibilityRole="button" accessibilityHint={acoes.dicaPorFoto ?? undefined}>
               <MaterialCommunityIcons name="camera-outline" size={18} color={cores.primariaEscura} />
               <Text style={[s.botaoSecTexto, { color: cores.primariaEscura }]}>Pedido por foto</Text>

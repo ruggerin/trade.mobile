@@ -2,7 +2,7 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, AppState, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { aprovarPedidoVenda, buscarAutorizacoes, recusarPedidoVenda, type AutorizacaoPendente } from '../../lib/api/equipeVendas';
 import { haQuanto, motivoDaRecusa, MOTIVOS_RECUSA, SEGUNDOS_PARA_DESFAZER } from '../../lib/modoSupervisor';
@@ -26,7 +26,9 @@ type Estado =
 // Autorizações (docs/149, protótipo V2 "Autorizacoes"): a fila de autorização de sempre — cada
 // pedido com os itens abaixo do preço mínimo, a justificativa do vendedor, Ver pedido, Recusar (motivo
 // obrigatório, o vendedor vê) e Aprovar. O servidor não desfaz uma decisão; por isso ela espera
-// alguns segundos no aparelho antes de ir, com "Desfazer". Sair da tela nesse meio envia na hora.
+// alguns segundos no aparelho antes de ir, com "Desfazer". Sair da tela nesse meio envia na hora
+// (e avisa se não deu certo); mandar o app para o fundo também envia na hora, para a decisão não
+// ficar só na memória do aparelho.
 export function AutorizacoesScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<NavegacaoSupervisor>>();
   const insets = useSafeAreaInsets();
@@ -38,6 +40,8 @@ export function AutorizacoesScreen() {
   const [agora, setAgora] = useState(Date.now());
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const pendentesDeEnvio = useRef<Record<string, Decisao>>({});
+  // Nome do cliente de cada decisão, para o aviso de falha depois de sair da tela.
+  const clientes = useRef<Record<string, string>>({});
 
   useLayoutEffect(() => navigation.setOptions({ headerShown: false }), [navigation]);
 
@@ -48,18 +52,38 @@ export function AutorizacoesScreen() {
     return () => clearInterval(t);
   }, [contando]);
 
-  // Saiu da tela com decisão contando: vai na hora (ele decidiu; só não esperou o desfazer).
+  // Saiu da tela com decisão contando: vai na hora (ele decidiu; só não esperou o desfazer). A tela
+  // não existe mais para mostrar o erro: se falhar, avisa num alerta, e o pedido segue na fila.
   useEffect(
     () => () => {
       for (const [id, decisao] of Object.entries(pendentesDeEnvio.current)) {
         clearTimeout(timers.current[id]);
+        const cliente = clientes.current[id];
         void (decisao.tipo === 'aprovar' ? aprovarPedidoVenda(id) : recusarPedidoVenda(id, decisao.motivo))
-          .catch(() => {})
+          .catch((err) =>
+            Alert.alert(
+              decisao.tipo === 'aprovar' ? 'Aprovação não registrada' : 'Recusa não registrada',
+              `${cliente ? `Pedido de ${cliente}: ` : ''}${mensagemErroPedido(err, 'não foi possível registrar a decisão.')} O pedido continua esperando autorização: abra Autorizações e decida de novo.`,
+            ),
+          )
           .finally(() => void queryClient.invalidateQueries({ queryKey: ['equipe-vendas'] }));
       }
     },
     [queryClient],
   );
+
+  // App para o fundo com decisão contando: envia já (o sistema pode fechar o app e a contagem se perderia).
+  const enviarRef = useRef<(id: string, decisao: Decisao) => Promise<void>>(async () => {});
+  useEffect(() => {
+    const assinatura = AppState.addEventListener('change', (estado) => {
+      if (estado !== 'background') return;
+      for (const [id, decisao] of Object.entries(pendentesDeEnvio.current)) {
+        clearTimeout(timers.current[id]);
+        void enviarRef.current(id, decisao);
+      }
+    });
+    return () => assinatura.remove();
+  }, []);
 
   const mudar = (id: string, e: Estado) => setEstados((atual) => ({ ...atual, [id]: e }));
 
@@ -77,8 +101,12 @@ export function AutorizacoesScreen() {
     }
   }
 
+  enviarRef.current = enviar;
+
   function decidir(id: string, decisao: Decisao) {
     pendentesDeEnvio.current[id] = decisao;
+    const fantasia = query.data?.find((a) => a.id === id)?.cliente.fantasia;
+    if (fantasia) clientes.current[id] = fantasia;
     mudar(id, { fase: 'contando', decisao, ate: Date.now() + SEGUNDOS_PARA_DESFAZER * 1000 });
     timers.current[id] = setTimeout(() => void enviar(id, decisao), SEGUNDOS_PARA_DESFAZER * 1000);
   }
@@ -201,9 +229,8 @@ function CartaoAutorizacao(p: {
         ),
       )}
 
-      <Text style={a.justificativa ? s.justificativa : s.semJustificativa}>
-        {a.justificativa ? `Vendedor: ${a.justificativa}` : 'O vendedor não escreveu justificativa.'}
-      </Text>
+      {/* O app do vendedor ainda não pede justificativa no envio: sem ela, não diz nada (não é omissão dele). */}
+      {!!a.justificativa && <Text style={s.justificativa}>{`Vendedor: ${a.justificativa}`}</Text>}
 
       {estado.fase === 'pendente' && (
         <View style={s.botoes}>
@@ -308,7 +335,6 @@ const s = StyleSheet.create({
   detalheInfo: { fontSize: 12.5, fontWeight: '700', color: cores.erro, fontVariant: ['tabular-nums'] },
   outroMotivo: { fontSize: 13, fontWeight: '600', color: cores.acentoTexto },
   justificativa: { fontSize: 13, color: cores.texto, fontStyle: 'italic' },
-  semJustificativa: { fontSize: 12.5, color: cores.textoTerciario },
   botoes: { flexDirection: 'row', gap: espaco.sm, marginTop: espaco.xs },
   botao: { flex: 1, minHeight: 44, borderRadius: raio.md, alignItems: 'center', justifyContent: 'center', paddingHorizontal: espaco.sm, borderWidth: 1 },
   botaoTexto: { fontSize: 14, fontWeight: '700' },
