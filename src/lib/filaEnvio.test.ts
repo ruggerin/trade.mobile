@@ -30,6 +30,8 @@ import {
   processarFilaEnvio,
 } from './filaEnvio';
 import { estaOnline } from './network';
+import { listarPedidosLocais, type PedidoLocal } from './db/filaPedidosVenda';
+import { enviarPedidosVendaPendentes } from './filaPedidosVenda';
 import type { PontoVenda } from '../types/api';
 
 // Motor da fila offline de envio (docs/04-APP-MOBILE.md) — sem SQLite/rede real, cada dependência
@@ -82,9 +84,11 @@ jest.mock('./db/osConcluidasLocal', () => ({
 }));
 jest.mock('./db/filaPedidosVenda', () => ({
   contarPedidosLocaisPendentes: jest.fn().mockResolvedValue(0),
+  listarPedidosLocais: jest.fn().mockResolvedValue([]),
 }));
 jest.mock('./filaPedidosVenda', () => ({
   enviarPedidosVendaPendentes: jest.fn().mockResolvedValue({ enviados: 0, comErro: 0 }),
+  pedidoEhDaVisita: jest.requireActual('./filaPedidosVenda').pedidoEhDaVisita,
 }));
 jest.mock('./db/filaNaoVendas', () => ({
   contarNaoVendasLocaisPendentes: jest.fn().mockResolvedValue(0),
@@ -133,6 +137,8 @@ const mockEstaOnline = estaOnline as jest.MockedFunction<typeof estaOnline>;
 const mockListarRespostasDaVisita = listarRespostasDaVisita as jest.MockedFunction<typeof listarRespostasDaVisita>;
 const mockResponderAcompanhamento = responderAcompanhamento as jest.MockedFunction<typeof responderAcompanhamento>;
 const mockMarcarRespostaEnviada = marcarRespostaEnviada as jest.MockedFunction<typeof marcarRespostaEnviada>;
+const mockListarPedidosLocais = listarPedidosLocais as jest.MockedFunction<typeof listarPedidosLocais>;
+const mockEnviarPedidosVendaPendentes = enviarPedidosVendaPendentes as jest.MockedFunction<typeof enviarPedidosVendaPendentes>;
 
 const PDV = { id: 'pdv-1' } as unknown as PontoVenda;
 
@@ -195,6 +201,8 @@ beforeEach(() => {
   mockListarRespostasDaVisita.mockResolvedValue([]);
   mockEhErroTransitorio.mockReturnValue(false);
   mockEhErroDeRede.mockReturnValue(false);
+  mockListarPedidosLocais.mockResolvedValue([]);
+  mockEnviarPedidosVendaPendentes.mockResolvedValue({ enviados: 0, comErro: 0 });
 });
 
 describe('processarFilaEnvio', () => {
@@ -655,6 +663,50 @@ describe('processarFilaEnvio', () => {
       expect(mockReabrirVisitaLocal).toHaveBeenCalledWith('visita-1');
       expect(mockAtualizarErroVisita).toHaveBeenCalledWith('visita-1', 'Dê ciente na ocorrência da loja antes de encerrar a visita.');
       expect(mockExcluirVisitaLocalCompleta).not.toHaveBeenCalled();
+    });
+
+    const pedidoNaFila = (overrides: Partial<PedidoLocal> = {}) =>
+      ({ id: 'ped-1', status: 'PENDENTE', visitaLocalId: 'visita-1', visitaServidorId: null, itens: [], total: 0, orcamento: null, ...overrides }) as unknown as PedidoLocal;
+
+    it('pedido da visita na fila (docs/161): sobe ANTES do checkout, para o servidor achar a ruptura no pedido', async () => {
+      mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([finalizada()]);
+      mockLerVisitaLocal.mockResolvedValue(finalizada());
+      mockEnviarPedidosVendaPendentes.mockImplementation(async (_u, daVisita) => {
+        if (daVisita) mockListarPedidosLocais.mockResolvedValue([]); // enviado: saiu da fila
+        return { enviados: daVisita ? 1 : 0, comErro: 0 };
+      });
+      mockListarPedidosLocais.mockResolvedValue([pedidoNaFila()]);
+      mockFinalizarVisita.mockResolvedValue({} as any);
+
+      const resultado = await processarFilaEnvio('usuario-1');
+
+      expect(mockEnviarPedidosVendaPendentes).toHaveBeenNthCalledWith(1, 'usuario-1', { id: 'visita-1', servidorId: 'servidor-1' });
+      expect(mockEnviarPedidosVendaPendentes.mock.invocationCallOrder[0]).toBeLessThan(mockFinalizarVisita.mock.invocationCallOrder[0]);
+      expect(resultado.pedidosEnviados).toBe(1);
+      expect(resultado.checkoutsConfirmados).toBe(1);
+    });
+
+    it('pedido da visita que não subiu (rede caiu): o checkout espera a próxima passada em vez de voltar 422', async () => {
+      mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([finalizada()]);
+      mockLerVisitaLocal.mockResolvedValue(finalizada());
+      mockListarPedidosLocais.mockResolvedValue([pedidoNaFila({ visitaLocalId: null, visitaServidorId: 'servidor-1' } as Partial<PedidoLocal>)]);
+
+      await processarFilaEnvio('usuario-1');
+
+      expect(mockFinalizarVisita).not.toHaveBeenCalled();
+      expect(mockReabrirVisitaLocal).not.toHaveBeenCalled();
+      expect(mockExcluirVisitaLocalCompleta).not.toHaveBeenCalled();
+    });
+
+    it('pedido recusado (ERRO) ou de outra visita não segura o checkout', async () => {
+      mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([finalizada()]);
+      mockLerVisitaLocal.mockResolvedValue(finalizada());
+      mockListarPedidosLocais.mockResolvedValue([pedidoNaFila({ status: 'ERRO' }), pedidoNaFila({ id: 'ped-2', visitaLocalId: 'outra' })]);
+      mockFinalizarVisita.mockResolvedValue({} as any);
+
+      await processarFilaEnvio('usuario-1');
+
+      expect(mockFinalizarVisita).toHaveBeenCalledTimes(1);
     });
   });
 

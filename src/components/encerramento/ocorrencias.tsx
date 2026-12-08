@@ -9,6 +9,7 @@ import {
   type AlertaAberto,
   type CienteLocal,
   type PedidoDaVisita,
+  avisoPedidoRecusado,
   botaoPedidoDaVisita,
   textoItens,
   tituloPedidoDaVisita,
@@ -98,8 +99,15 @@ export function OcorrenciasDaVisita({
 /** O pedido fica sempre dentro da visita: "Continuar pedido · N itens · R$", "Iniciar pedido" ou "Ver pedido". */
 export function CartaoPedidoDaVisita({ pedido, onAbrir }: { pedido: PedidoDaVisita; onAbrir: () => void }) {
   const enviado = pedido.estado === 'ENVIADO';
+  const recusado = avisoPedidoRecusado(pedido);
   return (
     <View style={s.pedido} testID="cartao-pedido-visita">
+      {recusado && (
+        <View style={s.recusado} testID="pedido-visita-recusado">
+          <MaterialCommunityIcons name="alert-circle-outline" size={18} color={cores.erroTexto} />
+          <Text style={s.recusadoTexto}>{recusado}</Text>
+        </View>
+      )}
       {pedido.estado !== 'NENHUM' && (
         <View style={s.pedidoTopo}>
           <MaterialCommunityIcons name={enviado ? 'check-circle' : 'file-document-edit-outline'} size={18} color={enviado ? cores.sucesso : cores.acentoEscuro} />
@@ -151,4 +159,6 @@ export const s = StyleSheet.create({
     borderRadius: raio.md, borderWidth: 1, borderColor: cores.primariaBorda, backgroundColor: cores.primariaClara, paddingHorizontal: espaco.lg,
   },
   botaoContornoTexto: { ...tipografia.botao, color: cores.primaria },
+  recusado: { flexDirection: 'row', alignItems: 'flex-start', gap: espaco.sm, padding: espaco.sm, borderRadius: raio.md, backgroundColor: cores.erroFundo },
+  recusadoTexto: { ...tipografia.corpoSecundario, color: cores.erroTexto, flex: 1 },
 });

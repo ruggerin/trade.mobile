@@ -253,6 +253,11 @@ export interface PedidoDaVisita {
   rascunho: { uuid: string; itens: number; total: number } | null;
   /** Produtos dos pedidos enviados da visita: a ruptura deles conta como atendida. */
   produtosNoPedido: Set<string>;
+  /**
+   * Pedido da visita que o servidor recusou (status ERRO na fila do aparelho): não é pedido emitido,
+   * a ruptura dele não conta como atendida e o vendedor corrige ou descarta em Pedidos.
+   */
+  recusado: { id: string; erro: string | null; itens: number; total: number } | null;
 }
 
 const ENVIADOS = new Set(['PENDENTE_AUTORIZACAO', 'APROVADO', 'CONCLUIDO']);
@@ -265,10 +270,17 @@ export function pedidoDaVisita(servidor: PedidoVenda[], fila: PedidoLocal[], vis
   const daVisita = servidor.filter((p) => !p.orcamento && (!visita.servidorId || !p.visita_id || p.visita_id === visita.servidorId));
   const enviados = daVisita.filter((p) => ENVIADOS.has(p.status));
   const rascunhos = daVisita.filter((p) => p.status === 'RASCUNHO');
-  const naFila = fila.filter(
+  const daVisitaNaFila = fila.filter(
     (p) => !p.orcamento && (p.visitaLocalId === visita.localId || (!!visita.servidorId && p.visitaServidorId === visita.servidorId)),
   );
+  // Só o PENDENTE é pedido a caminho do servidor. ERRO é recusa de regra (4xx): não existe como
+  // pedido enviado lá e o vendedor precisa corrigir ou descartar.
+  const naFila = daVisitaNaFila.filter((p) => p.status === 'PENDENTE');
+  const comErro = daVisitaNaFila.find((p) => p.status === 'ERRO');
+  const recusado = comErro ? { id: comErro.id, erro: comErro.erro, itens: comErro.itens.length, total: comErro.total } : null;
 
+  // Produtos dos pedidos que o servidor já tem ligados à visita ou que estão na fila para subir
+  // ANTES do checkout desta visita (filaEnvio.ts envia os pedidos da visita antes do checkout).
   const produtos = new Set<string>();
   for (const p of enviados) for (const i of p.itens ?? []) if (i.produto) produtos.add(i.produto.id);
   for (const p of naFila) for (const i of p.itens) produtos.add(i.produto_uuid);
@@ -280,20 +292,20 @@ export function pedidoDaVisita(servidor: PedidoVenda[], fila: PedidoLocal[], vis
   if (recente) {
     return {
       estado: 'ENVIADO', uuid: recente.id, numero: recente.numero ?? null, itens: recente.total_itens ?? recente.itens?.length ?? 0,
-      total: recente.total ?? 0, naFila: false, enviadoEm: recente.created_at ?? null, rascunho, produtosNoPedido: produtos,
+      total: recente.total ?? 0, naFila: false, enviadoEm: recente.created_at ?? null, rascunho, produtosNoPedido: produtos, recusado,
     };
   }
   const local = naFila[0];
   if (local) {
     return {
       estado: 'ENVIADO', uuid: local.servidorId, numero: null, itens: local.itens.length, total: local.total, naFila: true,
-      enviadoEm: local.criadoEm, rascunho, produtosNoPedido: produtos,
+      enviadoEm: local.criadoEm, rascunho, produtosNoPedido: produtos, recusado,
     };
   }
   if (rascunho) {
-    return { estado: 'RASCUNHO', uuid: rascunho.uuid, numero: null, itens: rascunho.itens, total: rascunho.total, naFila: false, enviadoEm: null, rascunho, produtosNoPedido: produtos };
+    return { estado: 'RASCUNHO', uuid: rascunho.uuid, numero: null, itens: rascunho.itens, total: rascunho.total, naFila: false, enviadoEm: null, rascunho, produtosNoPedido: produtos, recusado };
   }
-  return { estado: 'NENHUM', uuid: null, numero: null, itens: 0, total: 0, naFila: false, enviadoEm: null, rascunho: null, produtosNoPedido: produtos };
+  return { estado: 'NENHUM', uuid: null, numero: null, itens: 0, total: 0, naFila: false, enviadoEm: null, rascunho: null, produtosNoPedido: produtos, recusado };
 }
 
 export function textoItens(itens: number, total: number): string {
@@ -315,6 +327,13 @@ export function tituloPedidoDaVisita(p: PedidoDaVisita): string {
   }
   if (p.estado === 'RASCUNHO') return 'Pedido desta visita · rascunho';
   return 'Nenhum pedido nesta visita';
+}
+
+/** Aviso do pedido da visita recusado pelo servidor (fila do celular com ERRO). null = nenhum. */
+export function avisoPedidoRecusado(p: PedidoDaVisita): string | null {
+  if (!p.recusado) return null;
+  const motivo = p.recusado.erro ? `: ${p.recusado.erro}` : '.';
+  return `O servidor recusou um pedido desta visita (${textoItens(p.recusado.itens, p.recusado.total)})${motivo} Corrija ou descarte em Pedidos.`;
 }
 
 // ——— Desfecho ———

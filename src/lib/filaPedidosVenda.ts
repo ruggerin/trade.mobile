@@ -34,9 +34,23 @@ function deveTentarDeNovo(err: unknown): boolean {
   return ehErroTransitorio(err) || (axios.isAxiosError(err) && err.response?.status === 401);
 }
 
-export async function enviarPedidosVendaPendentes(usuarioId: string): Promise<ResultadoPedidos> {
+/** Pedido da fila feito dentro desta visita (pelo id local ou pelo id do servidor). */
+export function pedidoEhDaVisita(pedido: PedidoLocal, visita: { id: string; servidorId: string | null }): boolean {
+  return pedido.visitaLocalId === visita.id || (!!visita.servidorId && pedido.visitaServidorId === visita.servidorId);
+}
+
+/**
+ * @param daVisita só os pedidos desta visita: a fila de envio manda o pedido da visita ANTES do
+ *   checkout dela (docs/161), senão o servidor não acha a ruptura no pedido e recusa o ciente.
+ */
+export async function enviarPedidosVendaPendentes(
+  usuarioId: string,
+  daVisita?: { id: string; servidorId: string | null },
+): Promise<ResultadoPedidos> {
   const resultado: ResultadoPedidos = { enviados: 0, comErro: 0 };
-  const pedidos = (await listarPedidosLocais(usuarioId)).filter((p) => p.status === 'PENDENTE');
+  const pedidos = (await listarPedidosLocais(usuarioId)).filter(
+    (p) => p.status === 'PENDENTE' && (!daVisita || pedidoEhDaVisita(p, daVisita)),
+  );
 
   for (const pedido of pedidos) {
     const visita = await visitaDoPedido(pedido);

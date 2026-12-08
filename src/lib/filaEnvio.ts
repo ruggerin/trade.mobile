@@ -29,14 +29,14 @@ import {
 import { contarNaoVendasLocaisPendentes } from './db/filaNaoVendas';
 import { marcarOsConcluidaLocal } from './db/osConcluidasLocal';
 import type { Visita } from '../types/api';
-import { contarPedidosLocaisPendentes } from './db/filaPedidosVenda';
+import { contarPedidosLocaisPendentes, listarPedidosLocais } from './db/filaPedidosVenda';
 import { enviarNaoVendasPendentes } from './filaNaoVendas';
 import { contarAcoesComunicadosPendentes, enviarAcoesComunicadosPendentes } from './filaComunicados';
 import { contarClientesNovosLocaisPendentes } from './db/filaClientesNovos';
 import { enviarClientesNovosPendentes } from './filaClientesNovos';
 import { enviarCorrecoesPendentes } from './filaCorrecoesLocalizacao';
 import { contarCorrecoesLocaisPendentes } from './db/filaCorrecoesLocalizacao';
-import { enviarPedidosVendaPendentes } from './filaPedidosVenda';
+import { enviarPedidosVendaPendentes, pedidoEhDaVisita } from './filaPedidosVenda';
 import { estaOnline } from './network';
 
 // Mesmo padrão de lib/api/client.ts (authEvents) — telas assinam isso pra saber quando reler
@@ -323,6 +323,16 @@ async function processarVisita(
   }
 
   if (visita.status === 'FINALIZADA_LOCAL') {
+    // Pedidos desta visita antes do checkout (docs/161): o check-in já foi aceito, e o servidor só
+    // dá a ruptura por atendida (ciente com BLOQUEIA/AVISA) se o pedido já estiver gravado na
+    // visita. Pedido ainda na fila (rede caiu no meio): o checkout espera a próxima passada.
+    const daVisita = { id: visita.id, servidorId: visita.servidorId };
+    const pedidos = await enviarPedidosVendaPendentes(visita.usuarioId, daVisita);
+    resultado.pedidosEnviados += pedidos.enviados;
+    resultado.pedidosComErro += pedidos.comErro;
+    const aindaNaFila = (await listarPedidosLocais(visita.usuarioId)).some((p) => p.status === 'PENDENTE' && pedidoEhDaVisita(p, daVisita));
+    if (aindaNaFila) return;
+
     if (await enviarCheckout(visita)) resultado.checkoutsConfirmados += 1;
   }
 }

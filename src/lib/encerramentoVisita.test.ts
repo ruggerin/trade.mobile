@@ -5,6 +5,7 @@ jest.mock('./db/database', () => ({}));
 jest.mock('./api/client', () => ({ apiClient: { get: jest.fn() } }));
 
 import {
+  avisoPedidoRecusado,
   avisoRascunho,
   botaoPedidoDaVisita,
   cienciasParaEnvio,
@@ -176,13 +177,37 @@ describe('pedido da visita', () => {
     expect([...r.produtosNoPedido]).toEqual(['oleo']);
     expect(botaoPedidoDaVisita(r)).toBe('Ver pedido');
 
-    const fila = [{ id: 'f', visitaLocalId: 'vl', visitaServidorId: null, itens: [{ produto_uuid: 'molho' }], total: 96, criadoEm: '2026-12-08T12:00:00Z', servidorId: null } as unknown as PedidoLocal];
+    const fila = [{ id: 'f', status: 'PENDENTE', erro: null, visitaLocalId: 'vl', visitaServidorId: null, itens: [{ produto_uuid: 'molho' }], total: 96, criadoEm: '2026-12-08T12:00:00Z', servidorId: null } as unknown as PedidoLocal];
     const naFila = pedidoDaVisita([], fila, visita);
     expect(naFila.estado).toBe('ENVIADO');
     expect(naFila.naFila).toBe(true);
     expect(naFila.produtosNoPedido.has('molho')).toBe(true);
 
     expect(pedidoDaVisita([pedidoServidor({ orcamento: true })], [], visita).estado).toBe('NENHUM');
+  });
+
+  it('pedido recusado pelo servidor (ERRO na fila) não é pedido emitido nem atende a ruptura', () => {
+    const recusado = {
+      id: 'f', status: 'ERRO', erro: 'Cliente bloqueado.', visitaLocalId: 'vl', visitaServidorId: null,
+      itens: [{ produto_uuid: 'molho' }], total: 96, criadoEm: '2026-12-08T12:00:00Z', servidorId: null,
+    } as unknown as PedidoLocal;
+    const r = pedidoDaVisita([], [recusado], visita);
+    expect(r.estado).toBe('NENHUM');
+    expect(r.naFila).toBe(false);
+    expect(r.produtosNoPedido.size).toBe(0);
+    expect(r.recusado).toEqual({ id: 'f', erro: 'Cliente bloqueado.', itens: 1, total: 96 });
+    expect(avisoPedidoRecusado(r)).toMatch(/^O servidor recusou um pedido desta visita \(1 item · R\$\s?96,00\): Cliente bloqueado\. Corrija ou descarte em Pedidos\.$/);
+    // Desfecho livre: "Não vendeu" e "Só coleta" não ficam travadas.
+    expect(opcoesDesfecho(r).filter((o) => o.travada).map((o) => o.tipo)).toEqual(['PEDIDO']);
+    // Ruptura do pedido recusado continua pendente: a etapa de ciente aparece.
+    const ruptura = { id: 'a', tipo: 'RUPTURA', produto: { id: 'molho' } } as unknown as AlertaAberto;
+    expect(precisaEtapaCiente('BLOQUEIA', [ruptura], r.produtosNoPedido)).toBe(precisaEtapaCiente('BLOQUEIA', [ruptura], new Set()));
+
+    // Servidor criou o rascunho mas recusou o envio: aparece como rascunho, com o aviso.
+    const comRascunho = pedidoDaVisita([pedidoServidor({ id: 'p9', status: 'RASCUNHO' })], [{ ...recusado, servidorId: 'p9' } as PedidoLocal], visita);
+    expect(comRascunho.estado).toBe('RASCUNHO');
+    expect(avisoPedidoRecusado(comRascunho)).not.toBeNull();
+    expect(avisoPedidoRecusado(pedidoDaVisita([], [], visita))).toBeNull();
   });
 });
 
