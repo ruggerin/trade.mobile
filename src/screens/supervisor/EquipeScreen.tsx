@@ -13,6 +13,7 @@ import { useRecarregarAoFocar } from '../../lib/useRecarregarAoFocar';
 import type { NavegacaoSupervisor } from '../../navigation/rotasSupervisor';
 import { cores, espaco, raio, tipografia } from '../../theme';
 import { AvisoSemInternet, Chips, EstadoVazio, TopoSupervisor } from './comum';
+import { textoDaFalha } from '../../lib/api/rotaAusente';
 
 const PERIODOS: { id: PeriodoEquipe; nome: string }[] = (['hoje', 'semana', 'mes'] as const).map((id) => ({ id, nome: ROTULO_PERIODO[id] }));
 
@@ -41,7 +42,7 @@ export function EquipeScreen() {
       </TopoSupervisor>
       <ScrollView contentContainerStyle={[s.corpo, { paddingBottom: insets.bottom + espaco.xl }]} refreshControl={<RefreshControl refreshing={atualizando} onRefresh={puxarParaAtualizar} />}>
         {!online && <AvisoSemInternet texto="Sem internet: o ranking é o da última busca deste período." />}
-        {query.isError && !dados && <Text style={s.vazio}>Não foi possível buscar o ranking. Puxe para baixo para tentar de novo.</Text>}
+        {query.isError && !dados && <Text style={s.vazio}>{textoDaFalha(query.error, 'Não foi possível buscar o ranking. Puxe para baixo para tentar de novo.')}</Text>}
         {query.isLoading && <Text style={s.vazio}>Carregando…</Text>}
         {dados && n === 0 && (
           <EstadoVazio icone="account-group-outline" titulo="Nenhum vendedor na sua equipe" texto="Quando houver vendedores com pedido ou meta no período, eles aparecem aqui, do maior para o menor % da meta." />

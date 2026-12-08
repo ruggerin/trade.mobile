@@ -12,6 +12,7 @@ import { useRecarregarAoFocar } from '../../lib/useRecarregarAoFocar';
 import type { NavegacaoSupervisor } from '../../navigation/rotasSupervisor';
 import { cores, espaco, raio, tipografia } from '../../theme';
 import { AvisoSemInternet, Chips, EstadoVazio, TopoSupervisor } from './comum';
+import { textoDaFalha } from '../../lib/api/rotaAusente';
 
 // Cortes e bloqueios da equipe (docs/149, protótipo V2 "CortesEquipe"): pedidos parados em bloqueio
 // no ERP (posição B, com a crítica mais recente como motivo) e itens cortados no faturamento, como o
@@ -49,7 +50,7 @@ export function CortesEquipeScreen() {
       </TopoSupervisor>
       <ScrollView contentContainerStyle={[s.corpo, { paddingBottom: insets.bottom + espaco.xl }]} refreshControl={<RefreshControl refreshing={atualizando} onRefresh={puxarParaAtualizar} />}>
         {!online && <AvisoSemInternet texto="Sem internet: a lista é a da última busca deste período." />}
-        {query.isError && !query.data && <Text style={s.vazio}>Não foi possível buscar os cortes. Puxe para baixo para tentar de novo.</Text>}
+        {query.isError && !query.data && <Text style={s.vazio}>{textoDaFalha(query.error, 'Não foi possível buscar os cortes. Puxe para baixo para tentar de novo.')}</Text>}
         {query.isLoading && <Text style={s.vazio}>Carregando…</Text>}
 
         {query.data && (

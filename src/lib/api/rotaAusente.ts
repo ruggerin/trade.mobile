@@ -20,3 +20,15 @@ export function traduzirRotaAusente(status: number | undefined, dados: unknown):
   const corpo = dados as { message?: unknown };
   if (ehRotaAusente(status, corpo.message)) corpo.message = MENSAGEM_ROTA_AUSENTE;
 }
+
+/** A consulta falhou porque a API ainda não tem a rota (a mensagem já foi trocada pelo interceptor). */
+export function falhouPorRotaAusente(erro: unknown): boolean {
+  const resposta = (erro as { response?: { status?: number; data?: { message?: unknown } } } | null)?.response;
+  const mensagem = resposta?.data?.message;
+  return mensagem === MENSAGEM_ROTA_AUSENTE || ehRotaAusente(resposta?.status, mensagem);
+}
+
+/** Texto da falha de uma consulta: o aviso de rota ausente, ou o texto padrão da tela. */
+export function textoDaFalha(erro: unknown, padrao: string): string {
+  return falhouPorRotaAusente(erro) ? MENSAGEM_ROTA_AUSENTE : padrao;
+}

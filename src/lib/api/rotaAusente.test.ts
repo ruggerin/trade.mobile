@@ -1,4 +1,4 @@
-import { MENSAGEM_ROTA_AUSENTE, ehRotaAusente, traduzirRotaAusente } from './rotaAusente';
+import { MENSAGEM_ROTA_AUSENTE, ehRotaAusente, textoDaFalha, traduzirRotaAusente } from './rotaAusente';
 
 describe('rota ausente na API antiga', () => {
   it('404 de rota do Laravel vira aviso em português', () => {
@@ -21,5 +21,15 @@ describe('rota ausente na API antiga', () => {
   it('corpo sem mensagem não quebra', () => {
     expect(() => traduzirRotaAusente(404, undefined)).not.toThrow();
     expect(() => traduzirRotaAusente(404, 'texto')).not.toThrow();
+  });
+
+  it('textoDaFalha: aviso de rota ausente ou o texto da tela', () => {
+    const traduzido = { response: { status: 404, data: { message: MENSAGEM_ROTA_AUSENTE } } };
+    const cru = { response: { status: 404, data: { message: 'The route api/equipe-vendas/inicio could not be found.' } } };
+    const outro = { response: { status: 500, data: { message: 'Erro' } } };
+    expect(textoDaFalha(traduzido, 'padrão')).toBe(MENSAGEM_ROTA_AUSENTE);
+    expect(textoDaFalha(cru, 'padrão')).toBe(MENSAGEM_ROTA_AUSENTE);
+    expect(textoDaFalha(outro, 'padrão')).toBe('padrão');
+    expect(textoDaFalha(new Error('rede'), 'padrão')).toBe('padrão');
   });
 });

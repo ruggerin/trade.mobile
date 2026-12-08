@@ -17,6 +17,7 @@ import type { MainTabsParamList } from '../../navigation/MainTabs';
 import type { NavegacaoSupervisor } from '../../navigation/rotasSupervisor';
 import { cores, espaco, raio, tipografia } from '../../theme';
 import { AvisoSemInternet } from './comum';
+import { textoDaFalha } from '../../lib/api/rotaAusente';
 
 type Icone = keyof typeof MaterialCommunityIcons.glyphMap;
 
@@ -74,7 +75,7 @@ export function InicioSupervisorScreen() {
 
       <ScrollView contentContainerStyle={[s.corpo, { paddingBottom: insets.bottom + espaco.xl }]} refreshControl={<RefreshControl refreshing={atualizando} onRefresh={puxarParaAtualizar} />}>
         {!online && <AvisoSemInternet texto="Sem internet agora. Os números são os da última vez que o aparelho buscou; aprovar e recusar voltam com a conexão." />}
-        {query.isError && !dados && <Text style={s.vazio}>Não foi possível buscar os números da equipe. Puxe para baixo para tentar de novo.</Text>}
+        {query.isError && !dados && <Text style={s.vazio}>{textoDaFalha(query.error, 'Não foi possível buscar os números da equipe. Puxe para baixo para tentar de novo.')}</Text>}
 
         {dados && !semEquipe && (
           <View style={s.cartao}>

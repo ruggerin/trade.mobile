@@ -12,6 +12,7 @@ import { useRecarregarAoFocar } from '../../lib/useRecarregarAoFocar';
 import type { NavegacaoSupervisor } from '../../navigation/rotasSupervisor';
 import { cores, espaco, raio, tipografia } from '../../theme';
 import { AvisoSemInternet, EstadoVazio, TopoSupervisor } from './comum';
+import { textoDaFalha } from '../../lib/api/rotaAusente';
 
 type Decisao = { tipo: 'aprovar' } | { tipo: 'recusar'; motivo: string };
 
@@ -132,7 +133,7 @@ export function AutorizacoesScreen() {
       />
       <ScrollView contentContainerStyle={[s.corpo, { paddingBottom: insets.bottom + espaco.xl }]} refreshControl={<RefreshControl refreshing={atualizando} onRefresh={puxarParaAtualizar} />}>
         {!online && <AvisoSemInternet texto="Sem internet: a lista é a da última busca. Aprovar e recusar precisam de conexão, porque quem confirma é o servidor." />}
-        {query.isError && !query.data && <Text style={s.vazio}>Não foi possível buscar as autorizações. Puxe para baixo para tentar de novo.</Text>}
+        {query.isError && !query.data && <Text style={s.vazio}>{textoDaFalha(query.error, 'Não foi possível buscar as autorizações. Puxe para baixo para tentar de novo.')}</Text>}
         {query.data && lista.length === 0 && (
           <EstadoVazio icone="shield-check-outline" titulo="Nenhum pedido esperando você" texto="Quando um vendedor da equipe pedir autorização, o pedido aparece aqui." />
         )}
