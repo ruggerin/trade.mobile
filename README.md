@@ -13,7 +13,7 @@ App do promotor (Expo SDK 57 / React Native). Pacote Android e bundle iOS: `com.
 O app lê `EXPO_PUBLIC_API_URL`. A URL entra no código **na hora de compilar**: trocou a URL, precisa compilar de novo.
 
 - Desenvolvimento e build local: vem do `.env`
-- Builds no EAS: vem do `env` do perfil no `eas.json` (hoje `preview` e `production` apontam pra API de teste; `homolog` aponta pra homologação)
+- Builds no EAS: vem do `env` do perfil no `eas.json` (`production` aponta pra `https://api.horuspdv.com.br/api`, `homolog` pra homologação) ou, no `preview`, das variáveis do ambiente `preview` no expo.dev (OTA: `--environment preview`)
 
 O `app.config.js` recusa misturar: o app de produção não compila com a URL de homologação, e o Horus HML não compila com outra URL.
 
