@@ -1,6 +1,8 @@
 // docs/163 — comissão prevista: % do ERP (produto, senão vendedor), previsão do pedido no aparelho
 // (sem internet), textos do Fechar, do Início e da tela. Sem % do ERP, nenhum número inventado.
 import type { ComissaoDoMes } from './api/comissaoPrevista';
+import type { CampanhaVendaApp } from './campanhasVenda';
+import { resumirPedido, type ContextoResumo } from './pedidoCampanhaFlex';
 import {
   cartaoInicio,
   comissaoDaLinha,
@@ -8,6 +10,7 @@ import {
   linhaFechar,
   mesesDaTela,
   percentualDoItem,
+  precoParaComissao,
   previstaDoPedido,
   resumoDoMes,
   SUB_FECHAR,
@@ -145,5 +148,50 @@ describe('textos da tela', () => {
     expect(textoAtualizado(new Date(2026, 11, 8, 10, 42).toISOString(), agora)).toBe('Atualizado às 10:42');
     expect(textoAtualizado(new Date(2026, 11, 7, 10, 42).toISOString(), agora)).toBe('Atualizado em 07/12 às 10:42');
     expect(textoAtualizado(null, agora)).toBeNull();
+  });
+});
+
+describe('comissão com campanha no mesmo pedido', () => {
+  // 10 un. a R$ 10,00, campanha de 10% e comissão de 3%: o servidor grava o item a R$ 9,00
+  // (CampanhasVenda::aplicar) e a comissão sai R$ 2,70, não R$ 3,00 sobre o digitado.
+  const campanha: CampanhaVendaApp = {
+    id: 'c1',
+    nome: 'Leve mais',
+    tipo: 'PROGRESSIVO',
+    ordem: 1,
+    inicio: '2026-12-01',
+    fim: '2026-12-31',
+    faixas: [{ quantidade_minima: 10, desconto_pct: 10 }],
+    compra_quantidade: null,
+    brinde_quantidade: null,
+    brinde_maximo: null,
+    brinde_produto: null,
+    produtos: ['A'],
+    clientes: null,
+  };
+  const ctx: ContextoResumo = {
+    campanhasLigadas: true,
+    campanhas: [campanha],
+    precoBrinde: () => null,
+    politica: { habilitado: false, credito_pct: 0, limite_negativo: 0, sem_saldo: 'AUTORIZA' },
+    participaFlex: false,
+    saldoBase: null,
+    doServidor: null,
+  };
+
+  it('usa o preço com a campanha, o mesmo do total do Fechar', () => {
+    const resumo = resumirPedido([{ produtoId: 'A', descricao: 'Arroz', unidades: 10, precoInformado: 10, precoTabela: 10, piso: 9 }], ctx);
+    const preco = precoParaComissao(10, resumo.porProduto.get('A')?.precoAplicado);
+    expect(preco).toBe(9);
+    const p = previstaDoPedido([{ unidades: 10, preco, percentual: 3 }]);
+    expect(p.valor).toBe(resumo.total);
+    expect(p.comissao).toBe(2.7);
+  });
+
+  it('sem campanha (ou campanhas desligadas) fica o preço digitado', () => {
+    expect(precoParaComissao(10, undefined)).toBe(10);
+    expect(precoParaComissao(10, null)).toBe(10);
+    const resumo = resumirPedido([{ produtoId: 'A', descricao: 'Arroz', unidades: 10, precoInformado: 10, precoTabela: 10, piso: 9 }], { ...ctx, campanhasLigadas: false });
+    expect(previstaDoPedido([{ unidades: 10, preco: precoParaComissao(10, resumo.porProduto.get('A')?.precoAplicado), percentual: 3 }]).comissao).toBe(3);
   });
 });

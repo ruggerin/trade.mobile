@@ -73,8 +73,9 @@ jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate: mockNavegarAbas }) }));
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { Text } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { espaco } from '../theme';
 import { HomeVendedorScreen } from './HomeVendedorScreen';
 
 jest.setTimeout(30_000);
@@ -266,6 +267,48 @@ it('integração V3 (docs/164): saldo flex e comissão dividem a linha abaixo da
   expect(iSaldo).toBeGreaterThan(-1);
   expect(iSaldo).toBeLessThan(iMeta);
   expect(iPontos).toBeGreaterThan(iAtalho);
+});
+
+// Filhos diretos (nós nativos) do corpo do Início: o conteúdo do ScrollView com o `contentContainerStyle`
+// de padding e gap espaco.lg. Os componentes no meio (Blocos, Fragment, cartões) são atravessados.
+type No = ReactTestRenderer['root'];
+function nativos(n: No): No[] {
+  return n.children.flatMap((c) => (typeof c === 'string' ? [] : typeof c.type === 'string' ? [c] : nativos(c)));
+}
+function filhosDoCorpo(arvore: ReactTestRenderer): No[] {
+  const rolagem = arvore.root.findAll((n) => {
+    if (typeof n.type !== 'string') return false;
+    const st = StyleSheet.flatten(n.props.contentContainerStyle) ?? {};
+    return st.padding === espaco.lg && st.gap === espaco.lg;
+  })[0];
+  // O RCTScrollView do jest tem o RefreshControl e a View do conteúdo (a do contentContainerStyle).
+  const conteudo = nativos(rolagem).filter((n) => String(n.type) === 'View');
+  expect(conteudo).toHaveLength(1);
+  return nativos(conteudo[0]);
+}
+// View sem nada nativo dentro (um cartão que devolveu null não conta como conteúdo).
+const vazia = (n: No) => String(n.type) === 'View' && nativos(n).length === 0 && !n.children.some((c) => typeof c === 'string');
+
+it('revisão V3 (docs/164): flex e comissão desligados = nenhuma View vazia no Início; comissão sozinha sem a linha', async () => {
+  const desligado = await montar();
+  expect(filhosDoCorpo(desligado.arvore).filter(vazia)).toHaveLength(0);
+  expect(textos(desligado.arvore)).not.toContain('Saldo flex');
+  expect(textos(desligado.arvore)).not.toContain('Comissão prevista');
+
+  // Comissão ligada e flex desligado: o cartão aparece sozinho, filho direto do corpo.
+  mockComissaoLigada = true;
+  mockComissao = {
+    habilitado: true, mes: '2026-12', fechado: false, atualizado_em: '2026-12-08T14:00:00Z', percentual_vendedor: null, tem_dado: true,
+    transmitido: { valor: 55190, comissao: 1655.7, pedidos: 20, pedidos_sem_percentual: 0, percentual_medio: 3 },
+    faturado: { valor: 41300, comissao: 1239, pedidos: 15, valor_devolvido: 0, percentual_medio: 3 },
+    pedidos: [], aviso: '',
+  };
+  const soComissao = await montar();
+  expect(filhosDoCorpo(soComissao.arvore).filter(vazia)).toHaveLength(0);
+  expect(textos(soComissao.arvore)).toContain('Comissão prevista');
+  expect(textos(soComissao.arvore)).not.toContain('Saldo flex');
+  const cartao = soComissao.arvore.root.findAll((n) => typeof n.type === 'string' && typeof n.props.accessibilityLabel === 'string' && n.props.accessibilityLabel.startsWith('Comissão prevista'))[0];
+  expect(filhosDoCorpo(soComissao.arvore)).toContain(cartao);
 });
 
 it('atalho "Cliente novo" só com o cadastro de cliente ligado, e abre a lista de cadastros (docs/147)', async () => {

@@ -371,7 +371,11 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   }, [linhas, resumoCF, flexDoPedido?.coberto]);
 
   // Comissão prevista no Fechar do vendedor (docs/163); null com o parâmetro desligado.
-  const comissaoPrevista = useComissaoDoPedido(linhas);
+  // Preço com a campanha, como o `calculo`; bonificação e orçamento ficam sem comissão (como no servidor).
+  const comissaoPrevista = useComissaoDoPedido(linhas, {
+    precoAplicado: (id) => resumoCF?.porProduto.get(id)?.precoAplicado,
+    fora: bonificacao || soOrcamento || (!!pedido && ehOrcamento(pedido)),
+  });
 
   const minimos = [plano, cobranca].filter((c): c is PlanoPagamento | Cobranca => !!c?.valor_minimo);
   const maiorMinimo = minimos.sort((a, b) => (b.valor_minimo ?? 0) - (a.valor_minimo ?? 0))[0] ?? null;

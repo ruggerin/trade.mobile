@@ -11,13 +11,15 @@ import { usePedidosNaFila } from './PedidosNaFila';
 // Cartão "Saldo flex" do Início do vendedor (docs/160, protótipo V3 "Inicio"). Só aparece com
 // PEDIDO_VENDA_SALDO_FLEX ligado. O saldo já desconta os pedidos da fila do aparelho; tocar abre o
 // extrato. Sem internet mostra o último saldo guardado. `aoLado` é o ponto de extensão para o cartão
-// "Comissão prevista" (docs/156), que divide a linha com ele no protótipo.
+// "Comissão prevista" (docs/156), que divide a linha com ele no protótipo; com o flex desligado o
+// Início mostra a comissão sozinha, sem esta linha (docs/164).
 export function CartaoSaldoFlex({ onPress, aoLado }: { onPress: () => void; aoLado?: ReactNode }) {
   const politicaQuery = useQuery({ queryKey: ['politica-saldo-flex'], queryFn: buscarPoliticaSaldoFlex });
   const ligado = politicaQuery.data?.habilitado ?? false;
   const saldoQuery = useQuery({ queryKey: ['saldo-flex'], queryFn: buscarMeuSaldoFlex, enabled: ligado, retry: false });
   const { pedidos } = usePedidosNaFila();
-  if (!ligado) return aoLado ? <View style={s.linha}>{aoLado}</View> : null;
+  // Desligado (ou carregando a política): nada. Quem monta o Início decide mostrar a comissão sozinha.
+  if (!ligado) return null;
 
   const saldo = saldoQuery.data ? Math.round((saldoQuery.data.saldo + liquidoDaFila(filaParaFlex(pedidos))) * 100) / 100 : null;
   return (

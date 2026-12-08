@@ -15,7 +15,9 @@ import { CartaoSaldoFlex } from '../components/CartaoSaldoFlex';
 import { usePedidosNaFila } from '../components/PedidosNaFila';
 import { dataLocal } from '../lib/acompanhamentos';
 import { buscarCadastroClienteLigado } from '../lib/api/clientesNovos';
+import { buscarComissaoLigada } from '../lib/api/comissaoPrevista';
 import { buscarMinhasMetas } from '../lib/api/metas';
+import { buscarPoliticaSaldoFlex } from '../lib/api/parametros';
 import { listarMeusPedidosVenda, listarTodosMeusPedidosVenda } from '../lib/api/pedidosVenda';
 import { listarPontosVenda } from '../lib/api/pontosVenda';
 import { buscarPontuacaoVendedor } from '../lib/api/pontosVendedor';
@@ -79,6 +81,12 @@ export function HomeVendedorScreen({ navigation }: Props) {
   const sino = useSino();
   // Cliente novo (docs/147): só com PEDIDO_VENDA_CADASTRO_CLIENTE ligado (do cache sem internet).
   const clienteNovoQuery = useQuery({ queryKey: ['cadastro-cliente-ligado'], queryFn: buscarCadastroClienteLigado, retry: false });
+  // Saldo flex e comissão prevista: as flags decidem aqui se a linha existe (as mesmas chaves que os
+  // cartões usam, cache compartilhado). Os dois desligados = nenhum bloco, o Início fica como antes.
+  const flexQuery = useQuery({ queryKey: ['politica-saldo-flex'], queryFn: buscarPoliticaSaldoFlex });
+  const comissaoLigadaQuery = useQuery({ queryKey: ['comissao-ligada'], queryFn: buscarComissaoLigada, retry: false });
+  const flexLigado = flexQuery.data?.habilitado === true;
+  const comissaoLigada = comissaoLigadaQuery.data === true;
   // Pontos do vendedor (docs/162): só com XP_VENDEDOR = LIGADO (vem com a empresa, sem internet também).
   const pontosVisivel = pontosVendedorVisivel(usuario);
   const pontosQuery = useQuery({ queryKey: ['xp-vendedor', 'eu'], queryFn: buscarPontuacaoVendedor, enabled: pontosVisivel, retry: false });
@@ -160,8 +168,17 @@ export function HomeVendedorScreen({ navigation }: Props) {
     {
       // Saldo flex (docs/160) e Comissão prevista (docs/163) dividem a linha, como no protótipo; cada
       // um só aparece com o próprio parâmetro (PEDIDO_VENDA_SALDO_FLEX, PEDIDO_VENDA_COMISSAO).
+      // Com o flex desligado, a comissão vem sozinha, sem a linha (nada de View vazia no Início).
       chave: 'flex-e-comissao',
-      conteudo: <CartaoSaldoFlex onPress={() => navigation.navigate('ExtratoFlex')} aoLado={<CartaoComissao metade onAbrir={() => navigation.navigate('Comissao')} />} />,
+      visivel: flexLigado || comissaoLigada,
+      conteudo: flexLigado ? (
+        <CartaoSaldoFlex
+          onPress={() => navigation.navigate('ExtratoFlex')}
+          aoLado={comissaoLigada ? <CartaoComissao metade onAbrir={() => navigation.navigate('Comissao')} /> : null}
+        />
+      ) : (
+        <CartaoComissao onAbrir={() => navigation.navigate('Comissao')} />
+      ),
     },
   ];
   const blocosDaCarteira: BlocoDoInicio[] = [

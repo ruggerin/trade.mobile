@@ -39,6 +39,14 @@ export interface PrevisaoPedido {
   percentualMedio: number | null;
 }
 
+/**
+ * Preço do item para a comissão: o que o pedido cobra, com o desconto da campanha (docs/160), igual ao
+ * total do Fechar e ao que o servidor grava no item (CampanhasVenda::aplicar). Sem campanha, o digitado.
+ */
+export function precoParaComissao(digitado: number, aplicadoPelaCampanha: number | null | undefined): number {
+  return aplicadoPelaCampanha ?? digitado;
+}
+
 /** Comissão prevista do pedido aberto: quantidade × preço × % de cada item, como o servidor. */
 export function previstaDoPedido(itens: ItemPrevisao[]): PrevisaoPedido {
   let valor = 0;
