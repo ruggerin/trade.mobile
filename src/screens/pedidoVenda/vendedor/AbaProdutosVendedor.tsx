@@ -66,6 +66,8 @@ export function AbaProdutosVendedor(
       infoCard: (produtoId: string, fator: number, unidade: string) => InfoCampanhaCard | null;
       porProduto: Map<string, SituacaoDaLinha> | null;
     } | null;
+    // Produtos em ruptura na loja (aba Trade, docs/161): só um ícone vermelho na foto.
+    rupturas?: ReadonlySet<string>;
   },
 ) {
   const { condicoes, linhas, exigeCodigoErp, mostrarEstoque, mix, avisos, onRepetir, quantosRepetir, onPedidoPorFoto, onSugestao, onCatalogoDoAparelho, campanhas } = props;
@@ -255,6 +257,7 @@ export function AbaProdutosVendedor(
               exigeCodigoErp={exigeCodigoErp}
               mostrarEstoque={mostrarEstoque}
               doMix={mix.has(p.id)}
+              emRuptura={!!props.rupturas?.has(p.id)}
               aviso={(avisos.get(p.id) ?? []).find((a) => a.nivel !== 'info')?.texto ?? null}
               campanha={campanhas ? campanhaDoCard(p, porId.get(p.id), escolhidas[p.id], campanhas) : null}
               onIncluir={incluir}
@@ -347,6 +350,7 @@ interface PropsCard {
   exigeCodigoErp: boolean;
   mostrarEstoque: boolean;
   doMix: boolean;
+  emRuptura?: boolean;
   aviso: string | null;
   campanha?: { info: InfoCampanhaCard; precoAplicado: number | null } | null;
   onIncluir: (p: ProdutoCatalogo, e: EmbalagemProduto | null) => void;
@@ -364,6 +368,7 @@ export const CardProduto = memo(function CardProduto({
   exigeCodigoErp,
   mostrarEstoque,
   doMix,
+  emRuptura = false,
   aviso,
   campanha,
   onIncluir,
@@ -388,7 +393,14 @@ export const CardProduto = memo(function CardProduto({
     <View style={[s.card, linha && s.cardNoPedido]}>
       <View style={s.cardTopo}>
         <Pressable style={s.cardToque} onPress={() => !travado && onAbrir(p)} disabled={travado} accessibilityRole="button" accessibilityLabel={`Detalhes de ${p.descricao}`}>
-          <FotoProduto uri={fotoDoProduto(p)} descricao={p.descricao} />
+          <View>
+            <FotoProduto uri={fotoDoProduto(p)} descricao={p.descricao} />
+            {emRuptura && (
+              <View style={s.ruptura} accessibilityLabel="Em ruptura na loja">
+                <MaterialCommunityIcons name="alert-circle" size={18} color={cores.erro} />
+              </View>
+            )}
+          </View>
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
             <Text style={[s.nome, travado && { color: cores.textoTerciario }]} numberOfLines={2}>
               {p.descricao}
@@ -585,6 +597,7 @@ const s = StyleSheet.create({
   cardNoPedido: { borderColor: cores.primariaBorda },
   cardTopo: { flexDirection: 'row', alignItems: 'flex-start', gap: espaco.sm },
   cardToque: { flex: 1, flexDirection: 'row', gap: espaco.md, minWidth: 0 },
+  ruptura: { position: 'absolute', top: -6, right: -6, backgroundColor: cores.fundoCard, borderRadius: raio.pill },
   foto: { backgroundColor: cores.fundo, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: cores.divisor },
   nome: { ...tipografia.destaque, fontSize: 15, color: cores.texto },
   codigo: { ...tipografia.corpoSecundario, fontSize: 12, color: cores.textoSecundario, fontVariant: ['tabular-nums'] },

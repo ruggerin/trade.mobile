@@ -47,7 +47,19 @@ import { resumoRascunho } from '../lib/rascunhoRegistro';
 import { linhasDoFormulario, linhasFeitas, nivelDoCardPorLinha, nomeDoCardDaLinha, registrosDaLinha, type LinhaGuiada } from '../lib/linhasGuiadas';
 import { listarDepartamentos, listarMarcas, listarSecoes } from '../lib/api/catalogo';
 import { chaveRascunho } from '../lib/rascunhoRegistro';
-import { podeTirarPedido } from '../lib/pedidoVenda';
+import { modoVendas, podeTirarPedido } from '../lib/pedidoVenda';
+import { CartaoPedidoDaVisita, OcorrenciasDaVisita } from '../components/encerramento/ocorrencias';
+import { EncerrarVisitaVendedor } from '../components/encerramento/EncerrarVisitaVendedor';
+import { useVisitaVendedor } from '../lib/useVisitaVendedor';
+import {
+  etapasEncerramento,
+  precisaEtapaCiente,
+  progressoCiente,
+  seloDesfecho,
+  type CienteLocal,
+  type DesfechoLocal,
+  type EncerramentoVisita,
+} from '../lib/encerramentoVisita';
 import { obterLocalizacaoAtual } from '../lib/location/useLocalizacaoAtual';
 import { useEstaOnline } from '../lib/network';
 import type { PontosVendaStackParamList } from '../navigation/PontosVendaStack';
@@ -88,7 +100,7 @@ type Props = NativeStackScreenProps<PontosVendaStackParamList, 'VisitaAndamento'
 // mesma tela, que tinha Dados e Histórico como abas separadas; o check-in (`PontoVendaCheckinScreen`)
 // continua com as duas separadas, porque lá elas cabem cada uma na própria tela sem concorrer com
 // Ações/Mix/Registros.
-type Aba = 'LOJA' | 'ACOES' | 'PRODUTOS' | 'REGISTROS';
+type Aba = 'LOJA' | 'ACOES' | 'TRADE' | 'PRODUTOS' | 'REGISTROS';
 
 interface GrupoCampanha {
   campanhaUuid: string;
@@ -319,6 +331,27 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
 
   const pontoVenda = visita?.pontoVenda;
   const pontoVendaUuid = pontoVenda?.id;
+
+  // Visita do vendedor (docs/161): aba Trade, pedido dentro da visita, ciente e desfecho ao
+  // encerrar. Só no modo vendas; o fluxo do promotor não muda.
+  const vendedor = modoVendas(usuario);
+  const vv = useVisitaVendedor({
+    ativo: vendedor,
+    usuarioId: usuario?.id,
+    pontoVendaUuid,
+    visitaLocalId,
+    visitaServidorId: visita?.servidorId,
+  });
+  // Cientes dados nesta visita (etapa 1): começam com os que já estavam guardados na visita.
+  const [ciencias, setCiencias] = useState<CienteLocal[]>([]);
+  const cienciasCarregadas = useRef(false);
+  useEffect(() => {
+    if (cienciasCarregadas.current || !visita) return;
+    cienciasCarregadas.current = true;
+    if (visita.encerramento?.ciencias?.length) setCiencias(visita.encerramento.ciencias);
+  }, [visita]);
+  const [encerrando, setEncerrando] = useState<{ usarSaida: boolean } | null>(null);
+  const [desfechoFinal, setDesfechoFinal] = useState<DesfechoLocal | null>(null);
 
   // Formulários exigidos pela Ordem de Serviço desta visita (de um Direcionamento, ou
   // vinculados direto numa OS manual avulsa) — ver docs/25-DIRECIONAMENTO-ORDEM-SERVICO.md §6.
@@ -607,6 +640,10 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
 
   const abasDaVisita: AbaLoja<Aba>[] = [
     { chave: 'ACOES', rotulo: 'Ações', icone: 'clipboard-check-outline', selo: acoesPendentes.length + formulariosPendentesOS.length + acompanhamentosPendentes.length },
+    // Aba Trade do vendedor (PEDIDO_VENDA_ALERTAS_TRADE, docs/161): ocorrências que faltam resolver.
+    ...(vendedor && vv.parametros.alertasTrade
+      ? [{ chave: 'TRADE' as const, rotulo: 'Trade', icone: 'alert-decagram-outline' as const, selo: progressoCiente(vv.alertas, vv.pedido.produtosNoPedido, ciencias).faltam }]
+      : []),
     { chave: 'PRODUTOS', rotulo: 'Mix', icone: 'package-variant-closed' },
     { chave: 'REGISTROS', rotulo: 'Registros', icone: 'format-list-checks' },
     { chave: 'LOJA', rotulo: 'Loja', icone: 'store-outline' },
@@ -790,7 +827,7 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
   }, [finalizarAberto, configCheckout, pontoVenda]);
 
   const checkoutMutation = useMutation({
-    mutationFn: async (usarSaidaDetectada: boolean) => {
+    mutationFn: async ({ usarSaidaDetectada, encerramento }: { usarSaidaDetectada: boolean; encerramento?: EncerramentoVisita | null }) => {
       const coords = await obterLocalizacaoAtual();
       await finalizarVisitaLocal({
         usuarioId: usuario!.id,
@@ -799,12 +836,17 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
         longitude: coords.longitude,
         obrigatorias: { feitas: feitasObrigatorias, total: totalObrigatorias },
         usarSaidaDetectada,
+        ...(encerramento ? { encerramento } : {}),
       });
     },
-    onSuccess: () => setFinalizarAberto(false),
+    onSuccess: () => {
+      setFinalizarAberto(false);
+      setEncerrando(null);
+    },
     onError: (err) => {
       if (err instanceof RascunhosPendentesError) {
         setFinalizarAberto(false);
+        setEncerrando(null);
         pedirFinalizar();
         return;
       }
@@ -888,6 +930,30 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
         { text: 'Cancelar visita', style: 'destructive', onPress: () => cancelarVisitaMutation.mutate() },
       ],
     );
+  }
+
+  // Etapas do "Encerrar visita" do vendedor (docs/161). Ciente: VISITA_CIENTE_OBRIGATORIO ligado e
+  // ocorrência ainda sem ciente; desfecho: VISITA_DESFECHO_OBRIGATORIO.
+  const etapasDoEncerramento = etapasEncerramento({
+    vendedor,
+    desfechoObrigatorio: vv.parametros.desfechoObrigatorio,
+    etapaCiente: precisaEtapaCiente(vv.parametros.modo, vv.alertas, vv.pedido.produtosNoPedido),
+  });
+
+  function abrirPedidoDaVisita(abaPedido: 'trade' | null) {
+    if (!visita || !pontoVenda) return;
+    const p = vv.pedido;
+    if (p.estado === 'ENVIADO' && !p.uuid) {
+      Alert.alert('Pedido na fila', 'O pedido desta visita está guardado no celular e é enviado sozinho quando a internet voltar.');
+      return;
+    }
+    navigation.navigate('PedidoVenda', {
+      ...(p.uuid && (p.estado === 'RASCUNHO' || p.estado === 'ENVIADO') ? { pedidoId: p.uuid } : {}),
+      pontoVenda: { id: pontoVenda.id, fantasia: pontoVenda.fantasia },
+      visitaServidorId: visita.servidorId ?? null,
+      visitaLocalId: visita.id,
+      ...(abaPedido ? { abrirAba: abaPedido } : {}),
+    });
   }
 
   function abrirModalGeral() {
@@ -1139,6 +1205,7 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
         navigation.navigate('PontoVendaCheckin', { pontoVenda, ordemServico, ordemServicoEscolhida: true });
       }}
       onVerPontuacao={(visitaId) => navigation.navigate('PontuacaoVisita', { visitaId })}
+      vendedor={vendedor ? { desfecho: desfechoFinal ? seloDesfecho(desfechoFinal, vv.pedido) : null, desfechoTipo: desfechoFinal?.tipo ?? null } : null}
     />
   );
 
@@ -1337,7 +1404,7 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
             </Text>
             <Pressable
               style={styles.avisoSaidaBotao}
-              onPress={() => checkoutMutation.mutate(false)}
+              onPress={() => checkoutMutation.mutate({ usarSaidaDetectada: false })}
               disabled={checkoutMutation.isPending}
               accessibilityRole="button"
             >
@@ -1396,7 +1463,12 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
 
         {/* "Modo Vendedor" (docs/38-PEDIDO-VENDEDOR.md §8) — o pedido nasce no contexto da
             visita. Se o check-in ainda não sincronizou, o pedido sai sem visita_id (mesma loja). */}
-        {podeTirarPedido(usuario) && !!pontoVenda && visita.status !== 'REJEITADA' && (
+        {/* Vendedor (docs/161): o pedido fica sempre dentro da visita — "Continuar pedido · N itens · R$",
+            "Iniciar pedido" ou "Ver pedido". Nunca no Início. */}
+        {vendedor && !!pontoVenda && visita.status !== 'REJEITADA' && visita.status !== 'FINALIZADA_LOCAL' && (
+          <CartaoPedidoDaVisita pedido={vv.pedido} onAbrir={() => abrirPedidoDaVisita(null)} />
+        )}
+        {!vendedor && podeTirarPedido(usuario) && !!pontoVenda && visita.status !== 'REJEITADA' && (
           <Pressable
             style={styles.botaoEmitirPedido}
             onPress={() =>
@@ -1434,6 +1506,17 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
               <HistoricoLojaPanel pontoVendaUuid={pontoVendaUuid} />
             </View>
           )}
+        </ScrollView>
+      ) : aba === 'TRADE' ? (
+        <ScrollView contentContainerStyle={styles.lista}>
+          <OcorrenciasDaVisita
+            alertas={vv.alertas}
+            carregando={vv.alertasCarregando}
+            erro={vv.alertasErro}
+            noPedido={vv.pedido.produtosNoPedido}
+            ciencias={ciencias}
+            onVerNoPedido={visita.status !== 'FINALIZADA_LOCAL' ? () => abrirPedidoDaVisita('trade') : null}
+          />
         </ScrollView>
       ) : aba === 'ACOES' ? (
         <ScrollView contentContainerStyle={styles.lista}>
@@ -1703,7 +1786,7 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
           onPress={pedirFinalizar}
         >
           <MaterialCommunityIcons name="flag-checkered" size={18} color={cores.onPrimaria} />
-          <Text style={styles.botaoPrimarioTexto}>Finalizar visita</Text>
+          <Text style={styles.botaoPrimarioTexto}>{vendedor ? 'Encerrar visita' : 'Finalizar visita'}</Text>
         </Pressable>
         )}
       </View>
@@ -1740,7 +1823,37 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
             nFaltando: faltandoFinalizar.length,
             xpPossivel: ordemServicoQuery.data?.xp_previsto ?? null,
           });
-          checkoutMutation.mutate(usarSaida);
+          // Vendedor com ciente e/ou desfecho (docs/161): as etapas vêm antes do check-out.
+          if (etapasDoEncerramento.length > 0) {
+            setFinalizarAberto(false);
+            setEncerrando({ usarSaida });
+            return;
+          }
+          checkoutMutation.mutate({ usarSaidaDetectada: usarSaida });
+        }}
+      />
+
+      <EncerrarVisitaVendedor
+        visible={encerrando !== null}
+        etapas={etapasDoEncerramento.length ? etapasDoEncerramento : ['DESFECHO']}
+        lojaNome={visita.pontoVenda.fantasia}
+        alertas={vv.alertas}
+        modo={vv.parametros.modo}
+        pedido={vv.pedido}
+        motivos={vv.motivos}
+        ciencias={ciencias}
+        onCiencias={setCiencias}
+        minutos={Math.max(1, Math.round((Date.now() - new Date(visita.inicioEm).getTime()) / 60_000))}
+        textoAcoes={totalObrigatorias > 0 ? `${feitasObrigatorias} de ${totalObrigatorias} · ${registrosLocais.length} registros` : `${registrosLocais.length} registros`}
+        enviando={checkoutMutation.isPending}
+        onCancelar={() => setEncerrando(null)}
+        onAbrirPedido={(abaPedido) => {
+          setEncerrando(null);
+          abrirPedidoDaVisita(abaPedido);
+        }}
+        onConcluir={(encerramento) => {
+          setDesfechoFinal(encerramento.desfecho);
+          checkoutMutation.mutate({ usarSaidaDetectada: encerrando?.usarSaida ?? false, encerramento });
         }}
       />
 

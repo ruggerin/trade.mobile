@@ -502,6 +502,13 @@ async function abrirEMigrar(): Promise<SQLite.SQLiteDatabase> {
     // Coluna já existe — nada a fazer.
   }
 
+  // Ciente nas ocorrências e desfecho da visita do vendedor (docs/161) — vão no check-out.
+  try {
+    await db.execAsync('ALTER TABLE fila_visitas ADD COLUMN encerramento_json TEXT');
+  } catch {
+    // Coluna já existe — nada a fazer.
+  }
+
   return db;
 }
 

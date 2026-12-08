@@ -1,3 +1,4 @@
+import { cienciasParaEnvio, desfechoParaEnvio } from './encerramentoVisita';
 import { chaveDaFoto } from './fotosNomeadas';
 import axios from 'axios';
 import { type CheckinPayload, criarRegistro, enviarImagemRegistro, finalizarVisita, iniciarVisita, responderAcompanhamento } from './api/visitas';
@@ -507,7 +508,14 @@ async function enviarCheckout(visita: VisitaLocal): Promise<boolean> {
       visita.obrigatoriasTotal !== null && visita.obrigatoriasTotal !== undefined
         ? { feitas: visita.obrigatoriasFeitas ?? 0, total: visita.obrigatoriasTotal }
         : null;
-    const noServidor = await finalizarVisita(visita.servidorId!, visita.latitudeFim!, visita.longitudeFim!, visita.fimEm, obrigatorias, visita.usarSaidaDetectada);
+    // Ciente e desfecho da visita do vendedor (docs/161): só vão quando existem — o check-out do
+    // promotor sai igual a antes.
+    const encerramento = visita.encerramento
+      ? { ciencias: cienciasParaEnvio(visita.encerramento.ciencias), desfecho: visita.encerramento.desfecho ? desfechoParaEnvio(visita.encerramento.desfecho) : null }
+      : null;
+    const noServidor = encerramento
+      ? await finalizarVisita(visita.servidorId!, visita.latitudeFim!, visita.longitudeFim!, visita.fimEm, obrigatorias, visita.usarSaidaDetectada, encerramento)
+      : await finalizarVisita(visita.servidorId!, visita.latitudeFim!, visita.longitudeFim!, visita.fimEm, obrigatorias, visita.usarSaidaDetectada);
     // docs/128 P1: a OS desta visita acabou. Fica guardada no aparelho (sobrevive a reiniciar o app)
     // pra o card da Agenda não oferecer outro check-in nela enquanto a lista do servidor não for
     // relida. Falhar aqui não pode desfazer um checkout que já foi aceito.
@@ -528,6 +536,14 @@ async function enviarCheckout(visita: VisitaLocal): Promise<boolean> {
       await atualizarErroVisita(visita.id, mensagemDeErroServidor(err) ?? 'Você está longe da loja. Volte à loja para finalizar ou peça ao seu gestor.');
       return false;
     }
+    // VISITA_CIENTE_OBRIGATORIO = BLOQUEIA (docs/154 §5): chegou ocorrência que o aparelho não tinha.
+    // Reenviar igual não adianta — a visita volta a ficar aberta para o vendedor dar ciente e encerrar.
+    if (checkoutComCienciasPendentes(err)) {
+      reportarRecusaFila('checkout', err);
+      await reabrirVisitaLocal(visita.id);
+      await atualizarErroVisita(visita.id, mensagemDeErroServidor(err) ?? 'Há ocorrências da loja sem ciente. Encerre a visita de novo para dar ciente.');
+      return false;
+    }
     // Checkout não vira terminal (continua tentando), mas uma recusa 4xx merece rastro.
     if (!ehErroTransitorio(err)) reportarRecusaFila('checkout', err);
     const mensagem = ehErroDeRede(err)
@@ -536,6 +552,10 @@ async function enviarCheckout(visita: VisitaLocal): Promise<boolean> {
     await atualizarErroVisita(visita.id, mensagem);
     return false;
   }
+}
+
+function checkoutComCienciasPendentes(err: unknown): boolean {
+  return axios.isAxiosError<{ ciencias_pendentes?: unknown }>(err) && err.response?.status === 422 && !!err.response.data?.ciencias_pendentes;
 }
 
 function checkoutForaDoRaio(err: unknown): boolean {

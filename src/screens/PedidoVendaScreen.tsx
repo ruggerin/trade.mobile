@@ -21,6 +21,9 @@ import { alertasDaConferencia, alertasDoServidor, contarAlertas, type AcaoRapida
 import { numeroParaMoeda } from '../lib/mascaraMoeda';
 import { ehOrcamento, textoValidade, type PedidoComOrcamento } from '../lib/orcamentoPedido';
 import { listarPontosVenda } from '../lib/api/pontosVenda';
+import { AbaTradePedido } from './pedidoVenda/vendedor/AbaTradePedido';
+import { useAlertasDaLoja, useParametrosVisitaVendedor } from '../lib/useVisitaVendedor';
+import { produtosEmRuptura, rupturaVendavel, type AlertaAberto } from '../lib/encerramentoVisita';
 import { produtosDaLeitura } from '../lib/api/leiturasPedido';
 import { buscarSugestaoPedidoLigada } from '../lib/api/sugestaoPedido';
 import type { IncluirNoPedido } from '../lib/sugestaoPedido';
@@ -110,6 +113,8 @@ export type PedidoVendaParams = {
   incluirNoPedido?: IncluirNoPedido;
   // Cliente novo aguardando aprovação (docs/147, decisão 1): o pedido novo só salva como orçamento.
   soOrcamento?: boolean;
+  // Vem da visita do vendedor (docs/161): abre direto na aba Trade ("Incluir no pedido").
+  abrirAba?: 'trade';
 };
 type Props = NativeStackScreenProps<{ PedidoVenda: PedidoVendaParams | undefined }, 'PedidoVenda'>;
 
@@ -129,7 +134,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   const [alterado, setAlterado] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
-  const [aba, setAba] = useState<AbaPedido>(params.pedidoId ? 'itens' : 'produtos');
+  const [aba, setAba] = useState<AbaPedido>(params.abrirAba ?? (params.pedidoId ? 'itens' : 'produtos'));
   const [detalhe, setDetalhe] = useState<{ linha: LinhaItem; existe: boolean } | null>(null);
   const [escolha, setEscolha] = useState<ChaveCondicao | null>(null);
   const [resultado, setResultado] = useState<ResultadoEnvio | null>(null);
@@ -202,6 +207,12 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
     enabled: vendedor && editavel && !!pontoVenda,
     retry: false,
   });
+  // Aba Trade (PEDIDO_VENDA_ALERTAS_TRADE, docs/161): ocorrências do trade na loja, com cache.
+  const parametrosVisitaQuery = useParametrosVisitaVendedor(vendedor);
+  const mostrarTrade = vendedor && editavel && !!pontoVenda && (parametrosVisitaQuery.data?.alertasTrade ?? false);
+  const tradeQuery = useAlertasDaLoja(pontoVenda?.id, mostrarTrade);
+  const alertasTrade = tradeQuery.data?.alertas ?? [];
+  const [incluindoTrade, setIncluindoTrade] = useState<string | null>(null);
   const alertasQuery = useQuery({
     queryKey: ['pedido-venda-alertas', pedidoId, query.dataUpdatedAt],
     queryFn: () => buscarAlertasPedido(pedidoId!),
@@ -462,6 +473,24 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
     if (!nova) return;
     const linha = embalagem && embalagem.codigo_barras !== nova.embalagem ? comEmbalagem(nova, embalagem, regras) : nova;
     mudar((atual) => [...atual, linha]);
+  }
+
+  // "Incluir no pedido" da aba Trade (docs/161): o produto da ocorrência entra com a embalagem padrão
+  // (catálogo do aparelho sem internet); quantidade e embalagem se ajustam como em qualquer item.
+  async function incluirOcorrencia(a: AlertaAberto) {
+    if (!a.produto) return;
+    setIncluindoTrade(a.id);
+    try {
+      const produtos = await produtosDaLeitura([{ uuid: a.produto.id, codigo: a.produto.codigo_externo, descricao: a.produto.descricao }]);
+      const produto = produtos.get(a.produto.id);
+      if (!produto) {
+        Alert.alert('Produto não encontrado', `${a.produto.descricao} não está no catálogo de venda do aparelho. Procure pela aba Produtos.`);
+        return;
+      }
+      incluirNaEmbalagem(produto, null);
+    } finally {
+      setIncluindoTrade(null);
+    }
   }
 
   function trocarEmbalagemDaLinha(produtoId: string, embalagem: EmbalagemProduto) {
@@ -853,7 +882,9 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   const noErp = pedido?.erp?.situacao === 'RECEBIDO' || pedido?.erp?.situacao === 'IMPORTADO';
   const pedidoErp = pedido?.erp?.pedido;
   const mostrarEnviar = !soOrcamento && (!pedidoId || !!permissoes?.enviar || (pedido?.status === 'APROVADO' && alterado));
-  const abas: AbaPedido[] = editavel ? ['cabecalho', 'produtos', 'itens', 'fechar'] : ['cabecalho', 'itens', 'fechar'];
+  const abas: AbaPedido[] = editavel ? ['cabecalho', ...(mostrarTrade ? (['trade'] as const) : []), 'produtos', 'itens', 'fechar'] : ['cabecalho', 'itens', 'fechar'];
+  const noPedidoTrade = new Set(linhas.map((l) => l.produtoId));
+  const rupturasForaDoPedido = alertasTrade.filter((a) => rupturaVendavel(a) && !noPedidoTrade.has(a.produto!.id)).length;
   const abaAtual = abas.includes(aba) ? aba : 'itens';
   const quandoUltima = ultimaCompra ? ultimaCompra.data.split('-').reverse().join('/') : null;
 
@@ -995,7 +1026,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
     ? permissoes?.concluir && !alterado
       ? { rotulo: 'Concluir pedido', onPress: concluirPedido, desabilitado: salvando }
       : null
-    : abaAtual === 'cabecalho'
+    : abaAtual === 'cabecalho' || abaAtual === 'trade'
       ? { rotulo: 'Escolher produtos', onPress: () => setAba('produtos') }
       : abaAtual === 'produtos'
         ? vendedor
@@ -1025,7 +1056,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
         topo={insets.top}
         onVoltar={() => navigation.goBack()}
       />
-      <AbasPedido abas={abas} atual={abaAtual} itens={linhas.length} itensComAviso={itensComAviso} onTrocar={(a) => setAba(a)} />
+      <AbasPedido abas={abas} atual={abaAtual} itens={linhas.length} itensComAviso={itensComAviso} trade={rupturasForaDoPedido} onTrocar={(a) => setAba(a)} />
       <FaixaLeitura porFoto={porFoto} />
 
       {/* Bloqueio do cliente não vira tarja: aparece na conferência (aba Fechar) e na situação do
@@ -1058,8 +1089,19 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
             />
           </ScrollView>
         )}
+        {abaAtual === 'trade' && (
+          <AbaTradePedido
+            alertas={alertasTrade}
+            carregando={tradeQuery.isLoading}
+            erro={tradeQuery.isError}
+            noPedido={noPedidoTrade}
+            incluindo={incluindoTrade}
+            onIncluir={(a) => void incluirOcorrencia(a)}
+          />
+        )}
         {abaAtual === 'produtos' && vendedor && (
           <AbaProdutosVendedor
+            rupturas={mostrarTrade ? produtosEmRuptura(alertasTrade) : undefined}
             condicoes={condicoesAtuais}
             linhas={linhas}
             exigeCodigoErp={exigeCodigoErp}

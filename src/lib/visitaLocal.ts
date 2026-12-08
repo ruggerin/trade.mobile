@@ -1,3 +1,4 @@
+import type { EncerramentoVisita } from './encerramentoVisita';
 import type { RegistroFormResultado } from '../components/RegistroFormModal';
 import { listarRascunhosRegistro } from './db/rascunhosRegistro';
 import { registrarEvento } from './diario';
@@ -161,6 +162,8 @@ export interface FinalizarVisitaLocalParams {
   obrigatorias?: { feitas: number; total: number };
   /** Finalizar no horário em que saiu da loja (docs/92). */
   usarSaidaDetectada?: boolean;
+  /** Ciente nas ocorrências e desfecho da visita do vendedor (docs/161) — vão no check-out. */
+  encerramento?: EncerramentoVisita | null;
 }
 
 /**
@@ -185,7 +188,11 @@ export async function finalizarVisitaLocal(params: FinalizarVisitaLocalParams): 
   }
   console.log(`[fila] promotor tocou em Finalizar (visita ${params.visitaLocalId})`);
   registrarEvento('visita_finalizada', { saidaDetectada: params.usarSaidaDetectada ?? false }, params.visitaLocalId);
-  await finalizarVisitaLocalDb(params.visitaLocalId, params.latitude, params.longitude, params.obrigatorias, params.usarSaidaDetectada ?? false);
+  if (params.encerramento) {
+    await finalizarVisitaLocalDb(params.visitaLocalId, params.latitude, params.longitude, params.obrigatorias, params.usarSaidaDetectada ?? false, params.encerramento);
+  } else {
+    await finalizarVisitaLocalDb(params.visitaLocalId, params.latitude, params.longitude, params.obrigatorias, params.usarSaidaDetectada ?? false);
+  }
   sincronizarEmSegundoPlano(params.usuarioId);
 }
 

@@ -618,6 +618,44 @@ describe('processarFilaEnvio', () => {
       expect(mockAtualizarErroVisita).toHaveBeenCalledWith('visita-1', 'Você está a 7,2 km da loja.');
       expect(mockExcluirVisitaLocalCompleta).not.toHaveBeenCalled();
     });
+
+    it('visita do vendedor (docs/161): o check-out leva os cientes e o desfecho guardados na visita', async () => {
+      const comEncerramento = finalizada({
+        encerramento: {
+          ciencias: [{ uuid: 'c-1', registroId: 'r-1', motivo: 'Cliente não quis', cienteEm: '2026-12-08T12:00:00.000Z' }],
+          desfecho: { tipo: 'NAO_VENDA', motivoNaoCompraId: 'm-1', detalhe: 'Comprador ausente', coleta: null, observacao: null, em: '2026-12-08T12:01:00.000Z' },
+        },
+      });
+      mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([comEncerramento]);
+      mockLerVisitaLocal.mockResolvedValue(comEncerramento);
+      mockListarRegistrosLocais.mockResolvedValue([]);
+      mockFinalizarVisita.mockResolvedValue({} as any);
+
+      await processarFilaEnvio('usuario-1');
+
+      const args = mockFinalizarVisita.mock.calls[0];
+      expect(args[6]).toEqual({
+        ciencias: [{ uuid: 'c-1', registro_id: 'r-1', motivo: 'Cliente não quis', ciente_em: '2026-12-08T12:00:00.000Z', criado_offline: true }],
+        desfecho: { tipo: 'NAO_VENDA', motivo_nao_compra_id: 'm-1', em: '2026-12-08T12:01:00.000Z' },
+      });
+      expect(mockExcluirVisitaLocalCompleta).toHaveBeenCalledWith('visita-1', 'checkout-confirmado');
+    });
+
+    it('BLOQUEIA com ocorrência nova no servidor (docs/154 §5): reabre a visita para dar ciente', async () => {
+      mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([finalizada()]);
+      mockLerVisitaLocal.mockResolvedValue(finalizada());
+      mockListarRegistrosLocais.mockResolvedValue([]);
+      mockFinalizarVisita.mockRejectedValue({
+        isAxiosError: true,
+        response: { status: 422, data: { message: 'Dê ciente na ocorrência da loja antes de encerrar a visita.', ciencias_pendentes: { total: 1 } } },
+      });
+
+      await processarFilaEnvio('usuario-1');
+
+      expect(mockReabrirVisitaLocal).toHaveBeenCalledWith('visita-1');
+      expect(mockAtualizarErroVisita).toHaveBeenCalledWith('visita-1', 'Dê ciente na ocorrência da loja antes de encerrar a visita.');
+      expect(mockExcluirVisitaLocalCompleta).not.toHaveBeenCalled();
+    });
   });
 
   describe('o que ainda falta enviar', () => {

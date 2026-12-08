@@ -89,6 +89,8 @@ export async function finalizarVisita(
   fimEm?: string | null,
   obrigatorias?: { feitas: number; total: number } | null,
   usarSaidaDetectada = false,
+  // Ciente nas ocorrências e desfecho da visita do vendedor (docs/154 §4, docs/161).
+  encerramento?: { ciencias?: unknown[]; desfecho?: Record<string, string> | null } | null,
 ): Promise<Visita> {
   const { data } = await apiClient.patch<{ visita: Visita }>(`/visitas/${visitaId}/checkout`, {
     latitude,
@@ -97,6 +99,8 @@ export async function finalizarVisita(
     // Régua de XP (docs/88 §5.1): o servidor calcula a completude com o que o promotor viu.
     ...(obrigatorias ? { obrigatorias_feitas: Math.min(obrigatorias.feitas, obrigatorias.total), obrigatorias_total: obrigatorias.total } : {}),
     ...(usarSaidaDetectada ? { usar_saida_detectada: true } : {}),
+    ...(encerramento?.ciencias?.length ? { ciencias: encerramento.ciencias } : {}),
+    ...(encerramento?.desfecho ? { desfecho: encerramento.desfecho } : {}),
   });
   return data.visita;
 }

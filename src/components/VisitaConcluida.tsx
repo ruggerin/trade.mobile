@@ -1,7 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Alert, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { listarOrdensServicoAgenda } from '../lib/api/ordensServico';
@@ -39,13 +39,23 @@ interface Props {
   onIrParaLoja: (pontoVenda: PontoVenda, ordemServico: OrdemServico) => void;
   /** Abre "Pontuação da visita" (docs/88 §12.1). */
   onVerPontuacao?: (visitaServidorId: string) => void;
+  /**
+   * Visita do vendedor (docs/161, protótipo V3 "Visita encerrada"): selo do desfecho e "Ir para o
+   * Início". null = promotor, como antes.
+   */
+  vendedor?: { desfecho: string | null; desfechoTipo: 'PEDIDO' | 'NAO_VENDA' | 'COLETA' | null } | null;
+  /**
+   * Ponto de extensão abaixo do resumo — reservado para o bloco de pontos e desafio da visita do
+   * vendedor (outra frente do protótipo V3). Nada aqui por enquanto.
+   */
+  extensao?: ReactNode;
 }
 
 // Tela depois do check-out (protótipo "Finalizar Visita Horus" aprovado em 14/10/2026). Substitui
 // o "Visita finalizada / Voltar" de antes e a tela de sucesso dentro do FinalizarVisitaModal — as
 // duas existiam porque online a visita sai do aparelho na hora e offline continua. A comemoração é
 // completa só quando nada ficou pendente: o promotor sente a diferença.
-export function VisitaConcluida({ resumo, enviado, online, onVoltarAgenda, onIrParaLoja, onVerPontuacao }: Props) {
+export function VisitaConcluida({ resumo, enviado, online, onVoltarAgenda, onIrParaLoja, onVerPontuacao, vendedor, extensao }: Props) {
   const { usuario } = useAuth();
   const insets = useSafeAreaInsets();
   const completa = resumo ? resumo.nFaltando === 0 : true;
@@ -124,7 +134,7 @@ export function VisitaConcluida({ resumo, enviado, online, onVoltarAgenda, onIrP
   });
 
   const primeiroNome = usuario?.nome.split(' ')[0];
-  const titulo = completa ? 'Visita concluída!' : 'Visita finalizada';
+  const titulo = vendedor ? 'Visita encerrada' : completa ? 'Visita concluída!' : 'Visita finalizada';
   const mensagem = !resumo
     ? 'O check-out desta visita já foi feito.'
     : completa
@@ -164,7 +174,18 @@ export function VisitaConcluida({ resumo, enviado, online, onVoltarAgenda, onIrP
           <Text style={styles.titulo} accessibilityRole="header">
             {titulo}
           </Text>
-          <Text style={styles.mensagem}>{mensagem}</Text>
+          {vendedor?.desfecho ? (
+            <View style={styles.seloDesfecho} testID="selo-desfecho">
+              <MaterialCommunityIcons
+                name={vendedor.desfechoTipo === 'PEDIDO' ? 'cart-check' : vendedor.desfechoTipo === 'NAO_VENDA' ? 'close-circle-outline' : 'clipboard-text-outline'}
+                size={16}
+                color={cores.branco}
+              />
+              <Text style={styles.seloDesfechoTexto}>{vendedor.desfecho}</Text>
+            </View>
+          ) : (
+            <Text style={styles.mensagem}>{mensagem}</Text>
+          )}
           <View style={styles.envioPill}>
             <MaterialCommunityIcons name={envio.icone} size={14} color={cores.branco} />
             <Text style={styles.envioTexto}>{envio.texto}</Text>
@@ -183,7 +204,9 @@ export function VisitaConcluida({ resumo, enviado, online, onVoltarAgenda, onIrP
           </Animated.View>
         )}
 
-        {resumo && <BlocoXp resumo={resumo} enviado={enviado} onVerPontuacao={onVerPontuacao} estilo={sobe(1)} />}
+        {resumo && !vendedor && <BlocoXp resumo={resumo} enviado={enviado} onVerPontuacao={onVerPontuacao} estilo={sobe(1)} />}
+
+        {extensao}
 
         {dia && (
           <Animated.View style={[styles.dia, sobe(2)]}>
@@ -213,7 +236,7 @@ export function VisitaConcluida({ resumo, enviado, online, onVoltarAgenda, onIrP
                 </View>
                 <View style={styles.proxTextos}>
                   <Text style={styles.proxRotulo}>
-                    Próxima visita{dia.proxima.horario_previsto ? ` · ${dia.proxima.horario_previsto.slice(0, 5)}` : ''}
+                    {vendedor ? 'Próximo cliente da rota' : 'Próxima visita'}{dia.proxima.horario_previsto ? ` · ${dia.proxima.horario_previsto.slice(0, 5)}` : ''}
                   </Text>
                   <Text style={styles.proxNome} numberOfLines={1}>
                     {dia.proxima.ponto_venda.fantasia}
@@ -228,7 +251,7 @@ export function VisitaConcluida({ resumo, enviado, online, onVoltarAgenda, onIrP
                 {abrindoProxima ? (
                   <ActivityIndicator color={neutro[900]} />
                 ) : (
-                  <Text style={styles.botaoProximaTexto}>Ir para a próxima loja</Text>
+                  <Text style={styles.botaoProximaTexto}>{vendedor ? 'Ir para o próximo cliente' : 'Ir para a próxima loja'}</Text>
                 )}
               </Pressable>
             </>
@@ -237,7 +260,7 @@ export function VisitaConcluida({ resumo, enviado, online, onVoltarAgenda, onIrP
             style={({ pressed }) => [dia?.proxima ? styles.botaoAgenda : styles.botaoAgendaCheio, pressed && styles.pressionado]}
             onPress={onVoltarAgenda}
           >
-            <Text style={dia?.proxima ? styles.botaoAgendaTexto : styles.botaoAgendaCheioTexto}>Voltar para a agenda</Text>
+            <Text style={dia?.proxima ? styles.botaoAgendaTexto : styles.botaoAgendaCheioTexto}>{vendedor ? 'Ir para o Início' : 'Voltar para a agenda'}</Text>
           </Pressable>
         </Animated.View>
       </ScrollView>
@@ -400,6 +423,12 @@ const BRANCO_10 = 'rgba(255,255,255,0.10)';
 const BRANCO_15 = 'rgba(255,255,255,0.15)';
 
 const styles = StyleSheet.create({
+  // Selo do desfecho da visita do vendedor (docs/161).
+  seloDesfecho: {
+    flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'center', marginTop: espaco.sm,
+    paddingHorizontal: espaco.md, paddingVertical: 6, borderRadius: raio.pill, backgroundColor: BRANCO_15,
+  },
+  seloDesfechoTexto: { color: cores.branco, fontSize: 14, fontWeight: '700' },
   tela: { flex: 1, backgroundColor: indigo[900], overflow: 'hidden' },
   telaParcial: { backgroundColor: neutro[800] },
   brilho: {

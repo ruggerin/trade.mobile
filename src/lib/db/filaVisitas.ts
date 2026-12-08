@@ -1,3 +1,4 @@
+import type { EncerramentoVisita } from '../encerramentoVisita';
 import * as FileSystem from 'expo-file-system/legacy';
 import type { PontoVenda } from '../../types/api';
 import { gerarUuidLocal } from '../uuid';
@@ -61,6 +62,8 @@ export interface VisitaLocal {
   obrigatoriasTotal: number | null;
   /** Finalizar no horário em que saiu da loja (docs/92) — o servidor calcula a hora. */
   usarSaidaDetectada: boolean;
+  /** Ciente nas ocorrências e desfecho da visita do vendedor (docs/161) — vão no check-out. */
+  encerramento?: EncerramentoVisita | null;
   erro: string | null;
   criadoEm: string;
   atualizadoEm: string;
@@ -88,9 +91,21 @@ interface LinhaFilaVisita {
   obrigatorias_feitas?: number | null;
   obrigatorias_total?: number | null;
   usar_saida_detectada?: number | null;
+  encerramento_json?: string | null;
   erro: string | null;
   criado_em: string;
   atualizado_em: string;
+}
+
+// JSON ruim (aparelho com versão antiga mexida à mão) não derruba a fila: o check-out vai sem ele.
+function lerEncerramento(json: string | null | undefined): EncerramentoVisita | null {
+  if (!json) return null;
+  try {
+    const e = JSON.parse(json) as EncerramentoVisita;
+    return { ciencias: Array.isArray(e.ciencias) ? e.ciencias : [], desfecho: e.desfecho ?? null };
+  } catch {
+    return null;
+  }
 }
 
 function paraVisitaLocal(linha: LinhaFilaVisita): VisitaLocal {
@@ -115,6 +130,7 @@ function paraVisitaLocal(linha: LinhaFilaVisita): VisitaLocal {
     obrigatoriasFeitas: linha.obrigatorias_feitas ?? null,
     obrigatoriasTotal: linha.obrigatorias_total ?? null,
     usarSaidaDetectada: Boolean(linha.usar_saida_detectada),
+    encerramento: lerEncerramento(linha.encerramento_json),
     erro: linha.erro,
     criadoEm: linha.criado_em,
     atualizadoEm: linha.atualizado_em,
@@ -184,6 +200,7 @@ export async function criarVisitaLocal(dados: NovaVisitaLocal): Promise<VisitaLo
     obrigatoriasFeitas: null,
     obrigatoriasTotal: null,
     usarSaidaDetectada: false,
+    encerramento: null,
     erro: null,
     criadoEm: agora,
     atualizadoEm: agora,
@@ -322,13 +339,14 @@ export async function finalizarVisitaLocal(
   longitude: number,
   obrigatorias?: { feitas: number; total: number },
   usarSaidaDetectada = false,
+  encerramento: EncerramentoVisita | null = null,
 ): Promise<void> {
   const db = await getDatabase();
   const agora = new Date().toISOString();
   await escrever(
     `UPDATE fila_visitas SET status = 'FINALIZADA_LOCAL', latitude_fim = ?, longitude_fim = ?, fim_em = ?,
-       obrigatorias_feitas = ?, obrigatorias_total = ?, usar_saida_detectada = ?, atualizado_em = ? WHERE id = ?`,
-    [latitude, longitude, agora, obrigatorias?.feitas ?? null, obrigatorias?.total ?? null, usarSaidaDetectada ? 1 : 0, agora, id],
+       obrigatorias_feitas = ?, obrigatorias_total = ?, usar_saida_detectada = ?, encerramento_json = ?, atualizado_em = ? WHERE id = ?`,
+    [latitude, longitude, agora, obrigatorias?.feitas ?? null, obrigatorias?.total ?? null, usarSaidaDetectada ? 1 : 0, encerramento ? JSON.stringify(encerramento) : null, agora, id],
   );
 }
 
