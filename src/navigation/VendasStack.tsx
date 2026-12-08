@@ -16,6 +16,7 @@ import { PedidoDetalheScreen } from '../screens/PedidoDetalheScreen';
 import { PedidoVendaScreen } from '../screens/PedidoVendaScreen';
 import { SugestaoPedidoScreen, type SugestaoPedidoParams } from '../screens/sugestaoPedido/SugestaoPedidoScreen';
 import { PontoVendaCheckinScreen } from '../screens/PontoVendaCheckinScreen';
+import { PontosVendedorScreen } from '../screens/PontosVendedorScreen';
 import { PontuacaoVisitaScreen } from '../screens/PontuacaoVisitaScreen';
 import { ProdutosConsultaScreen } from '../screens/ProdutosConsultaScreen';
 import { ReagendarCompromissoScreen } from '../screens/ReagendarCompromissoScreen';
@@ -69,6 +70,8 @@ export type VendasStackParamList = Omit<PontosVendaStackParamList, 'PontosVendaL
   CorrigirLocalizacao: CorrigirLocalizacaoParams;
   // docs/159: "Ver todas" do bloco "Do trade na sua carteira" do Início.
   DoTrade: undefined;
+  // docs/162: pontos do vendedor (só com XP_VENDEDOR = LIGADO).
+  MinhaPontuacao: undefined;
 };
 
 const Stack = createNativeStackNavigator<VendasStackParamList>();
@@ -84,6 +87,7 @@ export function VendasStack() {
       <Stack.Screen name="Desempenho" component={DesempenhoScreen} options={{ title: 'Desempenho no mês' }} />
       <Stack.Screen name="Metas" component={MetasScreen} options={{ title: 'Metas' }} />
       <Stack.Screen name="ExtratoFlex" component={ExtratoFlexScreen} options={{ title: 'Saldo flex' }} />
+      <Stack.Screen name="MinhaPontuacao" component={PontosVendedorScreen} options={{ title: 'Minha pontuação' }} />
       <Stack.Screen name="Relatorios" component={RelatoriosScreen} options={{ title: 'Relatórios' }} />
       <Stack.Screen name="RelatorioVendas" component={VendaPeriodoScreen} options={{ title: 'Venda por período' }} />
       <Stack.Screen name="RelatorioPositivacao" component={PositivacaoScreen} options={{ title: 'Positivação' }} />

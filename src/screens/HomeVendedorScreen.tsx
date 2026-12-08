@@ -17,6 +17,7 @@ import { buscarCadastroClienteLigado } from '../lib/api/clientesNovos';
 import { buscarMinhasMetas } from '../lib/api/metas';
 import { listarMeusPedidosVenda, listarTodosMeusPedidosVenda } from '../lib/api/pedidosVenda';
 import { listarPontosVenda } from '../lib/api/pontosVenda';
+import { buscarPontuacaoVendedor } from '../lib/api/pontosVendedor';
 import { useAuth } from '../lib/auth/AuthContext';
 import { COR_DO_TOM } from '../lib/esteiraPedido';
 import { processarFilaEnvio } from '../lib/filaEnvio';
@@ -24,6 +25,7 @@ import { useEstaOnline } from '../lib/network';
 import { diasUteis, faltaPorDia, indicadorGeral, percentualBarra, periodoDe, situacaoMeta } from '../lib/metas';
 import { inicioDaBusca, metaSemanal, pendenciasDoVendedor, transmitido, valorCurto, vendaPorSemana, type Pendencia } from '../lib/painelVendedor';
 import { formatarMoeda } from '../lib/pedidoVenda';
+import { cartaoInicio, pontosVendedorVisivel } from '../lib/pontosVendedor';
 import { modoSupervisor } from '../lib/modoSupervisor';
 import { usePendenciasEnvio } from '../lib/useFilaEnvioAtualizada';
 import { useRecarregarAoFocar } from '../lib/useRecarregarAoFocar';
@@ -76,13 +78,24 @@ export function HomeVendedorScreen({ navigation }: Props) {
   const sino = useSino();
   // Cliente novo (docs/147): só com PEDIDO_VENDA_CADASTRO_CLIENTE ligado (do cache sem internet).
   const clienteNovoQuery = useQuery({ queryKey: ['cadastro-cliente-ligado'], queryFn: buscarCadastroClienteLigado, retry: false });
+  // Pontos do vendedor (docs/162): só com XP_VENDEDOR = LIGADO (vem com a empresa, sem internet também).
+  const pontosVisivel = pontosVendedorVisivel(usuario);
+  const pontosQuery = useQuery({ queryKey: ['xp-vendedor', 'eu'], queryFn: buscarPontuacaoVendedor, enabled: pontosVisivel, retry: false });
   // Sino (comunicados, comentários, avisos) e "Do trade na sua carteira" também relêem ao puxar e ao
   // voltar para o Início (revisão docs/159). Query desligada pelo parâmetro não é chamada.
   const recarregarSinoEDoTrade = () =>
     Promise.allSettled(
       [CHAVE_CAIXA, ['alertas-carteira'], ['comentarios-nao-lidos'], ['avisos-pedido']].map((queryKey) => queryClient.refetchQueries({ queryKey: [...queryKey] })),
     );
-  const { atualizando, puxarParaAtualizar } = useRecarregarAoFocar(clientesQuery.refetch, pedidosQuery.refetch, abertosQuery.refetch, metasQuery.refetch, recarregarSinoEDoTrade);
+  const { atualizando, puxarParaAtualizar } = useRecarregarAoFocar(
+    clientesQuery.refetch,
+    pedidosQuery.refetch,
+    abertosQuery.refetch,
+    metasQuery.refetch,
+    recarregarSinoEDoTrade,
+    ...(pontosVisivel ? [pontosQuery.refetch] : []),
+  );
+  const cartaoPontos = pontosVisivel && pontosQuery.data ? cartaoInicio(pontosQuery.data) : null;
 
   const pedidos = pedidosQuery.data ?? [];
   const metaValor = indicadorGeral(metasQuery.data?.metas ?? [], 'valor');
@@ -124,7 +137,8 @@ export function HomeVendedorScreen({ navigation }: Props) {
     produtos: () => navigation.navigate('Produtos'),
     relatorios: () => navigation.navigate('Relatorios'),
     metas: () => navigation.navigate('Metas'),
-    pontos: () => abas.navigate('Pontos'),
+    // Com os pontos do vendedor ligados o atalho abre "Minha pontuação"; senão, a régua do promotor.
+    pontos: () => (pontosVisivel ? navigation.navigate('MinhaPontuacao') : abas.navigate('Pontos')),
     notificacoes: sino.abrir,
     perfil: () => abas.navigate('Perfil'),
   };
@@ -267,6 +281,29 @@ export function HomeVendedorScreen({ navigation }: Props) {
           </View>
         )}
 
+        {cartaoPontos && (
+          <Pressable
+            style={({ pressed }) => [s.cartao, s.cartaoPontos, pressed && s.cartaoPressionado]}
+            onPress={ir.pontos}
+            accessibilityRole="button"
+            accessibilityLabel={`Minha pontuação: ${cartaoPontos.titulo}${cartaoPontos.desafio ? `. ${cartaoPontos.desafio}` : ''}. Abrir`}
+          >
+            <MaterialCommunityIcons name="trophy-outline" size={26} color={cores.acentoEscuro} />
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <Text style={s.rotulo}>Minha pontuação</Text>
+              <Text style={s.pontosTitulo} numberOfLines={1} adjustsFontSizeToFit>
+                {cartaoPontos.titulo}
+              </Text>
+              {cartaoPontos.desafio && (
+                <Text style={s.miniRotulo} numberOfLines={2}>
+                  {cartaoPontos.desafio}
+                </Text>
+              )}
+            </View>
+            <MaterialCommunityIcons name="chevron-right" size={22} color={cores.textoSecundario} />
+          </Pressable>
+        )}
+
         <View style={s.atalhos} accessibilityLabel="Atalhos">
           <Atalho icone="account-group-outline" titulo="Carteira" onPress={ir.carteira} />
           <Atalho icone="map-outline" titulo="Mapa" onPress={ir.mapa} />
@@ -274,7 +311,7 @@ export function HomeVendedorScreen({ navigation }: Props) {
           <Atalho icone="chart-bar" titulo="Relatórios" onPress={ir.relatorios} />
           <Atalho icone="package-variant-closed" titulo="Produtos" onPress={ir.produtos} />
           {clienteNovoQuery.data && <Atalho icone="account-plus-outline" titulo="Cliente novo" onPress={() => navigation.navigate('ClientesNovos')} />}
-          {xpVisivel(usuario) && <Atalho icone="trophy-outline" titulo="Pontos" onPress={ir.pontos} />}
+          {(pontosVisivel || xpVisivel(usuario)) && <Atalho icone="trophy-outline" titulo="Pontos" onPress={ir.pontos} />}
         </View>
 
         <Blocos lista={blocosDaCarteira} />
@@ -385,6 +422,8 @@ const s = StyleSheet.create({
   corpo: { padding: espaco.lg, gap: espaco.lg },
   cartao: { backgroundColor: cores.fundoCard, borderWidth: 1, borderColor: cores.borda, borderRadius: raio.lg, padding: espaco.lg, gap: espaco.sm },
   cartaoPressionado: { backgroundColor: cores.primariaClara, borderColor: cores.primariaMedia },
+  cartaoPontos: { flexDirection: 'row', alignItems: 'center', gap: espaco.md, borderColor: cores.acentoBorda },
+  pontosTitulo: { fontSize: 17, fontWeight: '800', color: cores.texto },
   linhaEntre: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: espaco.sm },
   linhaBase: { flexDirection: 'row', alignItems: 'baseline', gap: espaco.sm, flexWrap: 'wrap' },
   rotulo: { ...tipografia.rotulo, color: cores.textoSecundario },

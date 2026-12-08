@@ -4,6 +4,8 @@
 
 export type UserType = 'SUPERADMIN' | 'ADMIN' | 'GESTOR' | 'PROMOTOR';
 
+export type EstadoPontosVendedor = 'DESLIGADO' | 'PREVIA' | 'LIGADO';
+
 export interface Empresa {
   id: string;
   razao_social: string;
@@ -15,7 +17,8 @@ export interface Empresa {
   trade_habilitado?: boolean;
   // Régua de XP (docs/88): recurso de plano + o que o promotor pode ver (modo prévia, pendente, liga).
   controle_xp_habilitado?: boolean;
-  xp?: { visivel_promotor: boolean; pendente_visivel_promotor: boolean; ranking_habilitado: boolean };
+  // vendedor: pontos do vendedor (docs/162) — DESLIGADO, PREVIA (só o gestor vê) ou LIGADO.
+  xp?: { visivel_promotor: boolean; pendente_visivel_promotor: boolean; ranking_habilitado: boolean; vendedor?: EstadoPontosVendedor };
   // Comunicados do gestor (docs/155, COMUNICADOS): caixa, sino e confirmação antes do Início (docs/159).
   comunicados_habilitado?: boolean;
   // "Do trade na sua carteira" no Início do vendedor (docs/159, ALERTAS_TRADE_VENDEDOR).
@@ -932,4 +935,62 @@ export interface NaoVenda {
   motivo?: { id: string; descricao: string };
   observacao: string | null;
   registrado_em: string | null;
+}
+
+// Pontos do vendedor (docs/162) — App\Support\Xp\Vendedor\PainelVendedorXp.
+export interface DesafioVendedor {
+  id: string;
+  titulo: string;
+  tipo: 'POSITIVAR_PRODUTO' | 'POSITIVAR_CLIENTES' | 'REATIVAR_CLIENTES';
+  produto: string | null;
+  meta: number;
+  feito: number;
+  concluido: boolean;
+  pontos: number;
+  premio: string | null;
+  inicio: string;
+  fim: string;
+  prazo: string;
+  /** Só no bloco da visita: os pedidos desta visita aumentaram o progresso. */
+  contou?: boolean;
+}
+
+export interface PosicaoLigaVendedor {
+  posicao: number;
+  participantes: number;
+  faltam_para_subir: number | null;
+  nome_acima: string | null;
+}
+
+export interface PontuacaoVendedor {
+  estado: EstadoPontosVendedor;
+  hoje: string;
+  totais: { hoje: number; semana: number; mes: number };
+  liga: { semana: PosicaoLigaVendedor | null; mes: PosicaoLigaVendedor | null } | null;
+  desafios: DesafioVendedor[];
+  regras: { chave: string; nome: string; sub: string; pontos: number; por_produto: boolean }[];
+  pedidos_hoje: { pedido_id: string; loja: string | null; hora: string; pontos: number; aguarda_faturar: boolean }[];
+  dica: string | null;
+}
+
+export interface RankingVendedor {
+  periodo: 'semana' | 'mes';
+  inicio: string;
+  fecha_em: string;
+  grupo: string;
+  participantes: number;
+  linhas: { posicao: number; nome: string; pontos: number; eu: boolean; foto_url: string | null }[];
+  escondidos: number;
+  eu: { posicao: number; pontos: number } | null;
+  alvo: { nome: string; faltam: number } | null;
+}
+
+export type SituacaoPontoVisita = 'ok' | 'aguarda' | 'cortado' | 'nao_se_aplica' | 'desligado' | 'sem_pedido';
+
+export interface PontosDaVisitaVendedor {
+  estado: EstadoPontosVendedor;
+  com_pedido: boolean;
+  total: number;
+  linhas: { chave: string; rotulo: string; pontos: number; situacao: SituacaoPontoVisita }[];
+  desafio: DesafioVendedor | null;
 }

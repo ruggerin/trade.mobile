@@ -31,7 +31,7 @@ jest.mock('../lib/useRecarregarAoFocar', () => ({
     return { atualizando: false, puxarParaAtualizar: jest.fn() };
   },
 }));
-jest.mock('../lib/xp', () => ({ xpVisivel: () => false }));
+jest.mock('../lib/xp', () => ({ ...jest.requireActual('../lib/xp'), xpVisivel: () => false }));
 // docs/147: atalho "Cliente novo" só com PEDIDO_VENDA_CADASTRO_CLIENTE ligado.
 let mockCadastroLigado = false;
 jest.mock('../lib/api/clientesNovos', () => ({ buscarCadastroClienteLigado: jest.fn(async () => mockCadastroLigado) }));
@@ -52,6 +52,14 @@ jest.mock('../lib/api/parametros', () => ({
   buscarPoliticaSaldoFlex: jest.fn(async () => ({ habilitado: mockFlexLigado, credito_pct: 100, limite_negativo: 0, sem_saldo: 'AUTORIZA' })),
 }));
 jest.mock('../lib/api/saldoFlex', () => ({ buscarMeuSaldoFlex: jest.fn(async () => ({ saldo: 312.5, movimentos: [] })) }));
+// docs/162: cartão de pontos só com XP_VENDEDOR = LIGADO.
+const mockBuscarPontuacao = jest.fn(async () => ({
+  estado: 'LIGADO', hoje: '2026-12-08', totais: { hoje: 80, semana: 1240, mes: 3100 },
+  liga: { semana: { posicao: 3, participantes: 9, faltam_para_subir: 40, nome_acima: 'Ana' }, mes: null },
+  desafios: [{ id: 'd1', titulo: 'Positivar Café Pilão', tipo: 'POSITIVAR_PRODUTO', produto: 'Café', meta: 20, feito: 13, concluido: false, pontos: 200, premio: null, inicio: '2026-12-07', fim: '2026-12-13', prazo: 'termina domingo' }],
+  regras: [], pedidos_hoje: [], dica: null,
+}));
+jest.mock('../lib/api/pontosVendedor', () => ({ buscarPontuacaoVendedor: () => mockBuscarPontuacao() }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
@@ -180,6 +188,23 @@ it('cartão "Saldo flex" só com o parâmetro ligado, e abre o extrato (docs/160
   const cartao = arvore.root.findAll((n) => typeof n.props.accessibilityLabel === 'string' && n.props.accessibilityLabel.startsWith('Saldo flex:') && typeof n.props.onPress === 'function')[0];
   await act(async () => cartao.props.onPress());
   expect(navigation.navigate).toHaveBeenCalledWith('ExtratoFlex');
+});
+
+it('cartão "Minha pontuação" só com os pontos do vendedor ligados, e abre a tela (docs/162)', async () => {
+  const desligado = await montar();
+  expect(textos(desligado.arvore)).not.toContain('Minha pontuação');
+  expect(mockBuscarPontuacao).not.toHaveBeenCalled();
+
+  mockEmpresa = { nome_fantasia: 'Boa Mesa', controle_xp_habilitado: true, xp: { vendedor: 'LIGADO', ranking_habilitado: true } };
+  const { arvore, navigation } = await montar();
+  const t = textos(arvore);
+  expect(t).toContain('Minha pontuação');
+  expect(t).toContain('1.240 pts na semana · 3º de 9');
+  expect(t).toContain('Desafio: positivar Café Pilão · 13 de 20');
+  await act(async () => {
+    arvore.root.findByProps({ accessibilityLabel: 'Pontos' }).props.onPress();
+  });
+  expect(navigation.navigate).toHaveBeenCalledWith('MinhaPontuacao');
 });
 
 it('atalho "Cliente novo" só com o cadastro de cliente ligado, e abre a lista de cadastros (docs/147)', async () => {
