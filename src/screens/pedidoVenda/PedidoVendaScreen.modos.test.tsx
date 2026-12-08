@@ -37,6 +37,9 @@ jest.mock('../../lib/api/parametros', () => ({
   buscarPedidoPorFoto: jest.fn(async () => mockPorFoto),
   buscarPedidoSemVisitaPermitido: jest.fn(async () => true),
   buscarPedidoVendaOffline: jest.fn(async () => true),
+  // docs/160: saldo flex e campanhas desligados (a tela fica como antes).
+  buscarPoliticaSaldoFlex: jest.fn(async () => ({ habilitado: false, credito_pct: 100, limite_negativo: 0, sem_saldo: 'AUTORIZA' })),
+  buscarCampanhasVendaLigadas: jest.fn(async () => false),
 }));
 jest.mock('../../lib/api/clientesNovos', () => ({ useCadastroPendenteDaLoja: () => mockPendente }));
 jest.mock('../../lib/api/pedidoVendedor', () => ({ buscarAlertasPedido: jest.fn(), buscarMixCliente: jest.fn(async () => ({ dias: 180, produtos: [] })) }));
@@ -47,6 +50,7 @@ jest.mock('../../lib/api/condicoesPagamento', () => ({ buscarCondicoesPagamento:
 jest.mock('../../lib/db/database', () => ({ ehErroDeRede: () => false }));
 jest.mock('../../lib/db/filaPedidosVenda', () => ({ criarPedidoLocal: jest.fn() }));
 jest.mock('../../lib/filaEnvio', () => ({ processarFilaEnvio: jest.fn() }));
+jest.mock('../../components/PedidosNaFila', () => ({ usePedidosNaFila: () => ({ pedidos: [], recarregar: jest.fn() }) }));
 jest.mock('../../lib/network', () => ({ estaOnline: jest.fn(async () => true) }));
 jest.mock('../../lib/uuid', () => ({ gerarUuidLocal: () => 'uuid-local' }));
 jest.mock('./CompartilharPedido', () => ({ CompartilharPedido: () => null }));

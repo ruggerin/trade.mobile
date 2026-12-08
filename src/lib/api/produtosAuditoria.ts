@@ -1,7 +1,9 @@
 import type { ProdutoCatalogo } from '../../types/api';
 import { buscarProdutosVendaCache, produtosVendaAtualizadoEm, salvarProdutosVendaCache } from '../db/produtosVendaCache';
 import { redeComPrazo } from '../redeComPrazo';
+import { buscarCampanhasVenda } from './campanhasVenda';
 import { buscarCondicoesPagamento } from './condicoesPagamento';
+import { buscarCampanhasVendaLigadas } from './parametros';
 import { apiClient } from './client';
 
 // Busca no catálogo pra escolher o que vincular ao sortimento ("+ adicionar produto loja") —
@@ -92,6 +94,8 @@ export async function atualizarCatalogoVendaSeNecessario(): Promise<void> {
     await baixarCatalogoVenda();
     // Os planos e cobranças mudam junto com o catálogo; mesma validade.
     await buscarCondicoesPagamento();
+    // Campanhas de venda (docs/160): guardadas junto do catálogo para o pedido calcular sem internet.
+    if (await buscarCampanhasVendaLigadas()) await buscarCampanhasVenda();
   } catch {
     // Sem rede: fica o que já havia; a busca cai no cache.
   }

@@ -1,5 +1,6 @@
 import type { AcompanhamentoErpPedido, PaginatedMeta, PedidoVenda, StatusPedidoVenda } from '../../types/api';
 import { consultaComCache } from '../db/consultasCache';
+import type { PoliticaFlex } from '../saldoFlex';
 import { apiClient } from './client';
 
 // Pedido de Venda ("modo Vendedor") — ação online na v1, sem fila offline: preço mínimo e
@@ -60,6 +61,24 @@ export interface PermissoesPedidoVenda {
 export interface PedidoVendaDetailResponse {
   pedido_venda: PedidoVenda;
   permissoes: PermissoesPedidoVenda;
+  // Prévia do saldo flex (docs/153 §2.6): null com o flex desligado, em orçamento e bonificação.
+  saldo_flex?: SaldoFlexDoPedido | null;
+}
+
+export interface SaldoFlexDoPedido extends PoliticaFlex {
+  saldo: number;
+  disponivel: number;
+  pedido: {
+    creditos: number;
+    debitos: number;
+    liquido: number;
+    saldo_apos: number;
+    coberto: boolean;
+    lancado: number | null;
+    requer_autorizacao: boolean;
+    impede_envio: boolean;
+    itens: Record<string, number>;
+  };
 }
 
 export async function buscarPedidoVenda(uuid: string): Promise<PedidoVendaDetailResponse> {

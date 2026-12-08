@@ -86,6 +86,9 @@ const ROTULO_TIPO: Record<string, string> = {
   tipo_venda_autorizacao: 'Tipo de venda',
   orcamento: 'Orçamento',
   orcamento_vencido: 'Orçamento vencido',
+  coberto_flex: 'Coberto pelo saldo flex',
+  saldo_flex_insuficiente: 'Saldo flex',
+  campanha_encerrada: 'Campanha encerrada',
 };
 
 // Onde se corrige cada tipo que não é de um item.
@@ -122,7 +125,7 @@ export function montarAlerta(
 
   let rotuloIr: string | null = null;
   if (destino && typeof destino === 'object') rotuloIr = 'Ir ao item';
-  else if (destino === 'produtos') rotuloIr = 'Adicionar produtos';
+  else if (destino === 'produtos') rotuloIr = tipo === 'saldo_flex_insuficiente' ? 'Ajustar preços' : 'Adicionar produtos';
   else if (destino === 'cabecalho') rotuloIr = tipo && TROCA_CONDICAO.has(tipo) ? 'Trocar condição' : 'Ver cabeçalho';
 
   let rapida: AcaoRapida | null = null;

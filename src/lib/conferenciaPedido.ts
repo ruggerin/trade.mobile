@@ -28,7 +28,10 @@ export type TipoConferencia =
   | 'multiplo'
   | 'estoque'
   | 'preco_abaixo_minimo'
-  | 'tipo_venda_autorizacao';
+  | 'tipo_venda_autorizacao'
+  // Saldo flex (docs/153 §2.6, docs/160): os mesmos tipos do GET /pedidos-venda/{uuid}/alertas.
+  | 'coberto_flex'
+  | 'saldo_flex_insuficiente';
 
 export interface LinhaParaConferir {
   produtoId: string;
@@ -60,6 +63,10 @@ export interface ContextoConferencia {
   faltaPlano: boolean;
   tipoVenda: { descricao: string; exige_autorizacao: boolean } | null;
   agora?: Date;
+  // Saldo flex ligado e o pedido participa (docs/160): com o saldo cobrindo, item abaixo do mínimo
+  // não pede autorização (espelho de SaldoFlex no envio); sem cobrir, AUTORIZA pede e IMPEDE barra.
+  // Ausente = como antes.
+  flex?: { coberto: boolean; semSaldo: 'AUTORIZA' | 'IMPEDE'; liquido: number; disponivel: number } | null;
 }
 
 const ESTOQUE_VELHO_MS = 24 * 60 * 60 * 1000;
@@ -99,7 +106,7 @@ export function arredondarAoPasso(quantidade: number, passo: number): number {
 }
 
 /** O que há com um item, do mais grave para o menos. */
-export function avisosDaLinha(l: LinhaParaConferir, ctx: Pick<ContextoConferencia, 'regras' | 'filialNome' | 'filialVendeSemEstoque' | 'agora'>): PontoConferencia[] {
+export function avisosDaLinha(l: LinhaParaConferir, ctx: Pick<ContextoConferencia, 'regras' | 'filialNome' | 'filialVendeSemEstoque' | 'agora' | 'flex'>): PontoConferencia[] {
   const alvo = { produtoId: l.produtoId };
   const na = ctx.filialNome ? ` na ${ctx.filialNome}` : '';
   if (l.bloqueado) return [{ nivel: 'impede', texto: `Venda bloqueada${na}. Tire do pedido ou troque a filial.`, alvo, tipo: 'venda_bloqueada_filial' }];
@@ -124,7 +131,10 @@ export function avisosDaLinha(l: LinhaParaConferir, ctx: Pick<ContextoConferenci
       });
     }
   }
-  if (l.preco > 0 && l.preco < l.piso - 1e-9) out.push({ nivel: 'info', texto: 'Abaixo do preço mínimo: vai para autorização.', alvo, tipo: 'preco_abaixo_minimo' });
+  if (l.preco > 0 && l.preco < l.piso - 1e-9) {
+    if (ctx.flex?.coberto) out.push({ nivel: 'avisa', texto: 'Abaixo do preço mínimo, coberto pelo saldo flex: não precisa de autorização.', alvo, tipo: 'coberto_flex' });
+    else out.push({ nivel: 'info', texto: 'Abaixo do preço mínimo: vai para autorização.', alvo, tipo: 'preco_abaixo_minimo' });
+  }
   return out;
 }
 
@@ -153,6 +163,14 @@ export function conferirPedido(linhas: LinhaParaConferir[], ctx: ContextoConfere
   }
   for (const l of linhas) {
     for (const a of avisosDaLinha(l, ctx)) out.push({ ...a, texto: `${l.descricao}: ${a.texto}` });
+  }
+  if (ctx.flex && !ctx.flex.coberto) {
+    const texto = `Saldo flex insuficiente: o pedido usa ${moeda(-ctx.flex.liquido)} e o disponível é ${moeda(ctx.flex.disponivel)}.`;
+    out.push(
+      ctx.flex.semSaldo === 'IMPEDE'
+        ? { nivel: 'impede', texto: `${texto} Reduza o desconto.`, alvo: 'produtos', tipo: 'saldo_flex_insuficiente' }
+        : { nivel: 'info', texto: `${texto} Vai para autorização do gestor.`, alvo: 'produtos', tipo: 'saldo_flex_insuficiente' },
+    );
   }
   if (ctx.tipoVenda?.exige_autorizacao) out.push({ nivel: 'info', texto: `${ctx.tipoVenda.descricao} vai para autorização do gestor.`, alvo: 'cabecalho', tipo: 'tipo_venda_autorizacao' });
   return out.sort((a, b) => ORDEM[a.nivel] - ORDEM[b.nivel]);

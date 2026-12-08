@@ -5,6 +5,8 @@ import { formatarMoeda, numeroDigitado, paraCampo } from '../../lib/pedidoVenda'
 import { cores, espaco, raio, tipografia } from '../../theme';
 import { unidadesDaLinha, type LinhaItem } from './linhas';
 import { Aviso, NIVEL } from './ui';
+import type { BrindeDaCampanha } from '../../lib/campanhasVenda';
+import { numeroCampanha } from '../../lib/campanhasVenda';
 
 // O que já está no pedido (docs/121). Tocar abre o detalhe para ajustar quantidade, embalagem e preço.
 // Com o pedido por foto ligado (docs/134), o vazio oferece "Pedido por foto" e os itens que vieram da
@@ -25,6 +27,8 @@ export function AbaItens({
   avisoFoto,
   onSugestao,
   avisoSugestao,
+  brindes = [],
+  precoAplicado,
 }: {
   linhas: LinhaItem[];
   avisos: Map<string, PontoConferencia[]>;
@@ -40,6 +44,9 @@ export function AbaItens({
   // null = sem a sugestão (parâmetro desligado, fora do modo vendedor): o vazio fica como antes.
   onSugestao?: (() => void) | null;
   avisoSugestao?: string | null;
+  // Campanhas de venda (docs/160): brindes que entram como bonificação e o preço com a campanha.
+  brindes?: BrindeDaCampanha[];
+  precoAplicado?: (produtoId: string) => number | null;
 }) {
   if (linhas.length === 0 && editavel && onSugestao) {
     return (
@@ -147,8 +154,10 @@ export function AbaItens({
         {linhas.map((l, i) => {
           const emb = l.embalagens.find((e) => e.codigo_barras === l.embalagem);
           const un = unidadesDaLinha(l);
-          const preco = numeroDigitado(l.preco);
-          const digitado = Math.abs(preco - l.precoTabela) > 0.000001;
+          const informado = numeroDigitado(l.preco);
+          const preco = precoAplicado?.(l.produtoId) ?? informado;
+          const daCampanha = preco < informado - 1e-9;
+          const digitado = !daCampanha && Math.abs(preco - l.precoTabela) > 0.000001;
           const lista = avisos.get(l.produtoId) ?? [];
           return (
             <Pressable
@@ -175,6 +184,7 @@ export function AbaItens({
                   {l.fator > 1 ? `${paraCampo(un)} un × ` : ''}
                   {formatarMoeda(preco)}
                   {digitado ? ' · preço digitado' : ''}
+                  {daCampanha ? ' · preço da campanha' : ''}
                 </Text>
                 {lista.map((a, j) => (
                   <View key={j} style={s.aviso}>
@@ -188,6 +198,25 @@ export function AbaItens({
           );
         })}
       </View>
+      {brindes.length > 0 && (
+        <View style={s.lista} accessibilityLabel="Brindes da campanha">
+          {brindes.map((b, i) => (
+            <View key={`${b.campanhaId}:${b.produtoId}`} style={[s.linha, i > 0 && s.divisor]}>
+              <View style={[s.qtd, { backgroundColor: cores.sucessoFundo }]}>
+                <Text style={[s.qtdNumero, { color: cores.sucessoTexto }]}>{numeroCampanha(b.quantidade)}</Text>
+                <Text style={[s.qtdEmb, { color: cores.sucessoTexto }]}>UN</Text>
+              </View>
+              <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                <Text style={s.nome} numberOfLines={2}>
+                  {b.descricao}
+                </Text>
+                <Text style={s.detalhe}>Brinde, como bonificação. Motivo: {b.motivo}</Text>
+              </View>
+              <Text style={[s.subtotal, { color: cores.sucessoTexto }]}>R$ 0,00</Text>
+            </View>
+          ))}
+        </View>
+      )}
       {editavel && (
         <Pressable style={s.adicionar} onPress={onIrProdutos} accessibilityRole="button">
           <MaterialCommunityIcons name="plus" size={20} color={cores.primaria} />

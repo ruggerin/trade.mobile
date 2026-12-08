@@ -5,6 +5,7 @@ import { numeroDigitado, paraCampo, precoMinimo } from '../../lib/pedidoVenda';
 import type { EmbalagemProduto, PedidoVenda, ProdutoCatalogo, RegrasComerciais } from '../../types/api';
 import type { UltimaCompra } from '../../lib/api/pedidosVenda';
 import type { ItemFinalLeitura } from '../../lib/pedidoPorFoto';
+import { precoInformadoDoItem, type LinhaResumo } from '../../lib/pedidoCampanhaFlex';
 
 // Linha do pedido na tela (docs/121). Quantidade e preço ficam como o vendedor digitou (texto);
 // a API recebe a quantidade em unidade e o preço por unidade.
@@ -147,9 +148,14 @@ export function comEmbalagem(l: LinhaItem, e: EmbalagemProduto, regras: RegrasCo
   return { ...nova, quantidade: paraCampo(Math.round(qtd * 1000) / 1000) };
 }
 
-/** Pedido do servidor: snapshot do que foi gravado (o servidor revalida no envio). */
+/**
+ * Pedido do servidor: snapshot do que foi gravado (o servidor revalida no envio). A linha de brinde
+ * de campanha (docs/153 §3.6) não vira linha: o servidor gera de novo a cada gravação. O preço da
+ * linha é o que o vendedor digitou (`campanha.preco_informado`), não o reduzido pela campanha; a
+ * tela aplica a campanha por cima (lib/pedidoCampanhaFlex.ts).
+ */
 export function linhasDoPedido(pedido: PedidoVenda): LinhaItem[] {
-  return (pedido.itens ?? []).map((i) => {
+  return (pedido.itens ?? []).filter((i) => !i.brinde).map((i) => {
     const fator = i.fator_embalagem && i.fator_embalagem > 0 ? i.fator_embalagem : 1;
     return {
       produtoId: i.produto?.id ?? '',
@@ -163,7 +169,7 @@ export function linhasDoPedido(pedido: PedidoVenda): LinhaItem[] {
       embalagem: i.codigo_barras_embalagem ?? null,
       fator,
       quantidade: paraCampo(i.quantidade / fator),
-      preco: numeroParaMoeda(i.preco),
+      preco: numeroParaMoeda(precoInformadoDoItem(i)),
     };
   });
 }
@@ -184,13 +190,17 @@ export function linhasDaUltimaCompra(itens: UltimaCompra['itens']): LinhaItem[] 
   }));
 }
 
-export function paraConferir(l: LinhaItem): LinhaParaConferir {
+/**
+ * Linha para a conferência. Com campanha (docs/160), `ajuste` traz o preço aplicado e o piso efetivo
+ * (o preço da campanha não pede autorização); sem ele, o digitado e o piso de sempre.
+ */
+export function paraConferir(l: LinhaItem, ajuste?: { precoAplicado: number; pisoEfetivo: number } | null): LinhaParaConferir {
   return {
     produtoId: l.produtoId,
     descricao: l.descricao,
     unidades: unidadesDaLinha(l),
-    preco: numeroDigitado(l.preco),
-    piso: l.piso,
+    preco: ajuste ? ajuste.precoAplicado : numeroDigitado(l.preco),
+    piso: ajuste ? ajuste.pisoEfetivo : l.piso,
     fator: l.fator,
     multiplo: l.multiplo,
     aceitaFracao: l.aceitaFracao,
@@ -276,4 +286,16 @@ export function juntarLinhas(atual: LinhaItem[], novas: LinhaItem[]): LinhaItem[
     resultado[k] = { ...l, ...naEmbalagemExata(soma, [l, n], embalagens) };
   }
   return resultado;
+}
+
+/** Linha da tela no formato do cálculo de campanhas e flex (lib/pedidoCampanhaFlex.ts). */
+export function paraResumo(l: LinhaItem): LinhaResumo {
+  return {
+    produtoId: l.produtoId,
+    descricao: l.descricao,
+    unidades: unidadesDaLinha(l),
+    precoInformado: numeroDigitado(l.preco),
+    precoTabela: l.precoTabela,
+    piso: l.piso,
+  };
 }

@@ -24,6 +24,7 @@ import {
   type FaixaEstoque,
   type FiltroProdutos,
 } from './produtoVendedor';
+import type { InfoCampanhaCard, SituacaoDaLinha } from '../../../lib/pedidoCampanhaFlex';
 
 // Aba Produtos do pedido no modo vendedor (docs/140, #439; protótipo "11 · Produtos no pedido"):
 // cards com foto, código, EAN, embalagem por extenso, preço da embalagem e da unidade, selo do mix
@@ -60,9 +61,14 @@ export function AbaProdutosVendedor(
     // Sugestão de pedido (docs/139): só com PEDIDO_VENDA_SUGESTAO ligado e a rota registrada.
     onSugestao?: (() => void) | null;
     onCatalogoDoAparelho: (atualizadoEm: string | null) => void;
+    // Campanhas de venda (docs/160): selo, faixas e brinde no card; null = parâmetro desligado.
+    campanhas?: {
+      infoCard: (produtoId: string, fator: number, unidade: string) => InfoCampanhaCard | null;
+      porProduto: Map<string, SituacaoDaLinha> | null;
+    } | null;
   },
 ) {
-  const { condicoes, linhas, exigeCodigoErp, mostrarEstoque, mix, avisos, onRepetir, quantosRepetir, onPedidoPorFoto, onSugestao, onCatalogoDoAparelho } = props;
+  const { condicoes, linhas, exigeCodigoErp, mostrarEstoque, mix, avisos, onRepetir, quantosRepetir, onPedidoPorFoto, onSugestao, onCatalogoDoAparelho, campanhas } = props;
   const [busca, setBusca] = useState('');
   const [filtro, setFiltro] = useState<FiltroProdutos>('todos');
   const [menu, setMenu] = useState<ProdutoCatalogo | null>(null);
@@ -166,8 +172,20 @@ export function AbaProdutosVendedor(
             ))}
           </View>
         )}
-        {(mostrarEstoque || mix.size > 0) && (
+        {(mostrarEstoque || mix.size > 0 || !!campanhas) && (
           <View style={s.legenda} accessibilityLabel="Legenda">
+            {!!campanhas && (
+              <>
+                <View style={s.legendaItem}>
+                  <MaterialCommunityIcons name="triangle" size={10} color={cores.primaria} />
+                  <Text style={s.legendaTexto}>Desconto por quantidade</Text>
+                </View>
+                <View style={s.legendaItem}>
+                  <MaterialCommunityIcons name="gift-outline" size={12} color={cores.sucesso} />
+                  <Text style={s.legendaTexto}>Brinde</Text>
+                </View>
+              </>
+            )}
             {mostrarEstoque &&
               (['ok', 'baixo', 'sem'] as FaixaEstoque[]).map((f) => (
                 <View key={f} style={s.legendaItem}>
@@ -238,6 +256,7 @@ export function AbaProdutosVendedor(
               mostrarEstoque={mostrarEstoque}
               doMix={mix.has(p.id)}
               aviso={(avisos.get(p.id) ?? []).find((a) => a.nivel !== 'info')?.texto ?? null}
+              campanha={campanhas ? campanhaDoCard(p, porId.get(p.id), escolhidas[p.id], campanhas) : null}
               onIncluir={incluir}
               onSomar={somar}
               onAbrir={abrir}
@@ -305,6 +324,21 @@ export function FotoProduto({ uri, descricao, tamanho = 64 }: { uri: string | nu
   return <Image source={{ uri, cache: 'force-cache' }} style={[s.foto, estilo]} resizeMode="contain" onError={() => setFalhou(true)} accessibilityLabel={`Foto de ${descricao}`} />;
 }
 
+/** Campanha do card na embalagem que ele mostra (a da linha ou a escolhida). */
+function campanhaDoCard(
+  p: ProdutoCatalogo,
+  linha: LinhaItem | undefined,
+  escolhida: string | undefined,
+  campanhas: NonNullable<Parameters<typeof AbaProdutosVendedor>[0]['campanhas']>,
+): { info: InfoCampanhaCard; precoAplicado: number | null } | null {
+  const emb = embalagemDoCard(p, linha, escolhida);
+  const fator = linha ? linha.fator : emb && emb.fator > 0 ? emb.fator : 1;
+  const unidade = fator > 1 ? (emb?.unidade ?? 'emb.').toLowerCase() : 'un.';
+  const info = campanhas.infoCard(p.id, fator, unidade);
+  if (!info) return null;
+  return { info, precoAplicado: linha ? (campanhas.porProduto?.get(p.id)?.precoAplicado ?? null) : null };
+}
+
 interface PropsCard {
   produto: ProdutoCatalogo;
   linha: LinhaItem | undefined;
@@ -314,6 +348,7 @@ interface PropsCard {
   mostrarEstoque: boolean;
   doMix: boolean;
   aviso: string | null;
+  campanha?: { info: InfoCampanhaCard; precoAplicado: number | null } | null;
   onIncluir: (p: ProdutoCatalogo, e: EmbalagemProduto | null) => void;
   onSomar: (id: string, sinal: 1 | -1) => void;
   onAbrir: (p: ProdutoCatalogo) => void;
@@ -330,6 +365,7 @@ export const CardProduto = memo(function CardProduto({
   mostrarEstoque,
   doMix,
   aviso,
+  campanha,
   onIncluir,
   onSomar,
   onAbrir,
@@ -343,7 +379,8 @@ export const CardProduto = memo(function CardProduto({
   const semPreco = preco.precoTabela === null;
   const semCodigo = exigeCodigoErp && !p.codigo_externo;
   const travado = naFilial.bloqueado || semPreco || semCodigo;
-  const unitario = linha ? numeroDigitado(linha.preco) : (preco.precoTabela ?? 0);
+  const unitario = linha ? (campanha?.precoAplicado ?? numeroDigitado(linha.preco)) : (preco.precoTabela ?? 0);
+  const info = campanha?.info ?? null;
   const faixa = mostrarEstoque ? faixaEstoque(naFilial.estoque) : null;
   const ean = emb?.codigo_barras ?? p.codigo_barras;
 
@@ -376,9 +413,19 @@ export const CardProduto = memo(function CardProduto({
           <Selo icone={ESTOQUE_VISUAL[faixa].icone} cor={ESTOQUE_VISUAL[faixa].cor} fundo={ESTOQUE_VISUAL[faixa].fundo} texto={textoEstoque(naFilial.estoque, fator)} />
         ) : null}
         {doMix && <Selo icone="repeat" cor={cores.primaria} fundo={cores.primariaClara} texto="Mix" />}
+        {info?.selos.map((x) =>
+          x.tipo === 'PROGRESSIVO' ? (
+            <Selo key={x.tipo} icone="triangle" cor={cores.primaria} fundo={cores.primariaClara} texto={x.texto} />
+          ) : (
+            <Selo key={x.tipo} icone="gift-outline" cor={cores.sucesso} fundo={cores.sucessoFundo} texto={x.texto} />
+          ),
+        )}
         <View style={{ flex: 1 }} />
         {!semPreco && (
           <View style={{ alignItems: 'flex-end' }}>
+            {info?.precoDe !== null && info?.precoDe !== undefined && info.precoDe > unitario + 1e-9 && (
+              <Text style={s.precoDe}>{formatarMoeda(info.precoDe * fator)}</Text>
+            )}
             <Text style={s.preco}>{formatarMoeda(unitario * fator)}</Text>
             {fator > 1 && <Text style={s.precoUn}>{formatarMoeda(unitario)} a unidade</Text>}
           </View>
@@ -432,6 +479,30 @@ export const CardProduto = memo(function CardProduto({
           </>
         )}
       </View>
+
+      {info?.faixas && (
+        <View style={s.faixas} accessibilityRole="list" accessibilityLabel="Faixas de desconto por quantidade">
+          {info.faixas.map((f) => (
+            <View key={f.rotulo} style={[s.faixa, f.atual && s.faixaAtual]} accessibilityRole="text" accessibilityState={{ selected: f.atual }}>
+              <Text style={[s.faixaQtd, f.atual && { color: cores.onPrimaria }]} numberOfLines={1}>
+                {f.rotulo}
+              </Text>
+              <Text style={[s.faixaDesc, f.atual && { color: cores.primariaMedia }]}>{f.desconto}</Text>
+            </View>
+          ))}
+        </View>
+      )}
+      {info?.dica && <Text style={s.dicaCampanha}>{info.dica}</Text>}
+      {info?.brinde && (
+        <View style={s.brinde}>
+          <MaterialCommunityIcons name="gift-outline" size={16} color={cores.sucesso} />
+          <Text style={s.brindeTexto}>
+            <Text style={{ fontWeight: '700' }}>Brinde entrou no pedido: </Text>
+            {info.brinde}
+          </Text>
+        </View>
+      )}
+      {info?.rodape && <Text style={s.rodapeCampanha}>{info.rodape}</Text>}
 
       {linha && aviso && (
         <View style={s.aviso}>
@@ -536,6 +607,16 @@ const s = StyleSheet.create({
   travado: { height: 32, paddingHorizontal: espaco.md, justifyContent: 'center', borderRadius: raio.pill, backgroundColor: cores.erroFundo },
   travadoTexto: { ...tipografia.legenda, color: cores.erroTexto },
   aviso: { flexDirection: 'row', gap: espaco.xs, alignItems: 'flex-start', padding: espaco.sm, borderRadius: raio.md, backgroundColor: cores.acentoClaro },
+  precoDe: { ...tipografia.corpoSecundario, fontSize: 12, color: cores.textoSecundario, textDecorationLine: 'line-through', fontVariant: ['tabular-nums'] },
+  faixas: { flexDirection: 'row', gap: espaco.xs },
+  faixa: { flex: 1, paddingVertical: espaco.xs, paddingHorizontal: espaco.xs, borderRadius: raio.md, borderWidth: 1, borderColor: cores.borda, backgroundColor: cores.fundoCard, alignItems: 'center' },
+  faixaAtual: { backgroundColor: cores.primaria, borderColor: cores.primaria },
+  faixaQtd: { ...tipografia.legenda, fontSize: 12, color: cores.texto },
+  faixaDesc: { ...tipografia.corpoSecundario, fontSize: 11, color: cores.textoSecundario },
+  dicaCampanha: { ...tipografia.legenda, fontSize: 13, color: cores.primariaEscura },
+  brinde: { flexDirection: 'row', gap: espaco.xs, alignItems: 'flex-start', padding: espaco.sm, borderRadius: raio.md, backgroundColor: cores.sucessoFundo },
+  brindeTexto: { ...tipografia.corpoSecundario, fontSize: 12, flex: 1, color: cores.sucessoTexto },
+  rodapeCampanha: { ...tipografia.corpoSecundario, fontSize: 11, color: cores.textoSecundario },
   avisoTexto: { ...tipografia.corpoSecundario, fontSize: 12, flex: 1, color: cores.acentoTexto },
   repetir: { flexDirection: 'row', alignItems: 'center', gap: espaco.md, padding: espaco.md, borderRadius: raio.md, borderWidth: 1, borderColor: cores.primariaBorda, backgroundColor: cores.primariaClara },
   repetirTitulo: { ...tipografia.destaque, color: cores.primaria },

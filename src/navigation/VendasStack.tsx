@@ -6,6 +6,7 @@ import { DesempenhoScreen } from '../screens/DesempenhoScreen';
 import { DoTradeScreen } from '../screens/DoTradeScreen';
 import { HomeVendedorScreen } from '../screens/HomeVendedorScreen';
 import { MetasScreen } from '../screens/MetasScreen';
+import { ExtratoFlexScreen } from '../screens/ExtratoFlexScreen';
 import { CorrigirLocalizacaoScreen, type CorrigirLocalizacaoParams } from '../screens/mapa/CorrigirLocalizacaoScreen';
 import { MapaClientesScreen } from '../screens/mapa/MapaClientesScreen';
 import { ClienteScreen, type ClienteParams } from '../screens/ClienteScreen';
@@ -51,6 +52,8 @@ export type VendasStackParamList = Omit<PontosVendaStackParamList, 'PontosVendaL
   Produtos: undefined;
   Desempenho: undefined;
   Metas: undefined;
+  // Extrato do saldo flex (docs/160).
+  ExtratoFlex: undefined;
   // Relatórios do vendedor (docs/148).
   Relatorios: undefined;
   RelatorioVendas: undefined;
@@ -80,6 +83,7 @@ export function VendasStack() {
       <Stack.Screen name="Produtos" component={ProdutosConsultaScreen} options={{ title: 'Produtos' }} />
       <Stack.Screen name="Desempenho" component={DesempenhoScreen} options={{ title: 'Desempenho no mês' }} />
       <Stack.Screen name="Metas" component={MetasScreen} options={{ title: 'Metas' }} />
+      <Stack.Screen name="ExtratoFlex" component={ExtratoFlexScreen} options={{ title: 'Saldo flex' }} />
       <Stack.Screen name="Relatorios" component={RelatoriosScreen} options={{ title: 'Relatórios' }} />
       <Stack.Screen name="RelatorioVendas" component={VendaPeriodoScreen} options={{ title: 'Venda por período' }} />
       <Stack.Screen name="RelatorioPositivacao" component={PositivacaoScreen} options={{ title: 'Positivação' }} />

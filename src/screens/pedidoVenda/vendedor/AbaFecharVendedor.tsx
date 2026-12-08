@@ -7,6 +7,7 @@ import { cores, espaco, raio, tipografia } from '../../../theme';
 import type { PedidoVendaHistorico } from '../../../types/api';
 import { Celula, Grupo } from '../ui';
 import { COR_GRUPO } from './PainelAlertas';
+import { CampanhasEFlexFechar, ValoresCampanhasFlex, type PropsCampanhasFlex } from '../flex/ResumoCampanhasFlex';
 
 const numero = (v: number) => v.toLocaleString('pt-BR', { maximumFractionDigits: 3 });
 const pct = (v: number) => v.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
@@ -32,6 +33,7 @@ export function AbaFecharVendedor({
   itens,
   volumes,
   valores,
+  campanhasFlex,
   observacao,
   observacaoEntrega,
   onTexto,
@@ -51,6 +53,8 @@ export function AbaFecharVendedor({
   itens: number;
   volumes: number;
   valores: { tabela: number; total: number; desconto: number; descontoPct: number };
+  // Campanhas de venda e saldo flex (docs/160); null com os dois parâmetros desligados = como antes.
+  campanhasFlex?: PropsCampanhasFlex | null;
   observacao: string;
   observacaoEntrega: string;
   onTexto: (campo: 'obs' | 'entrega', valor: string) => void;
@@ -115,15 +119,23 @@ export function AbaFecharVendedor({
       <Grupo titulo="Resumo">
         <Celula primeira rotulo="Itens e volumes" valor={`${itens} ${itens === 1 ? 'item' : 'itens'} · ${numero(volumes)} ${volumes === 1 ? 'volume' : 'volumes'}`} />
         <Celula rotulo="Condição" sub={condicoes.sub || null} valor={condicoes.valor} onPress={editavel ? onCondicoes : undefined} />
-        <Celula rotulo="Valor de tabela" valor={formatarMoeda(valores.tabela)} />
-        {valores.desconto !== 0 && (
-          <Celula
-            rotulo={valores.desconto > 0 ? `Desconto (−${pct(valores.descontoPct)}%)` : `Acréscimo (+${pct(-valores.descontoPct)}%)`}
-            valor={`${valores.desconto > 0 ? '−' : '+'}${formatarMoeda(Math.abs(valores.desconto))}`}
-          />
+        {campanhasFlex ? (
+          <ValoresCampanhasFlex resumo={campanhasFlex.resumo} />
+        ) : (
+          <>
+            <Celula rotulo="Valor de tabela" valor={formatarMoeda(valores.tabela)} />
+            {valores.desconto !== 0 && (
+              <Celula
+                rotulo={valores.desconto > 0 ? `Desconto (−${pct(valores.descontoPct)}%)` : `Acréscimo (+${pct(-valores.descontoPct)}%)`}
+                valor={`${valores.desconto > 0 ? '−' : '+'}${formatarMoeda(Math.abs(valores.desconto))}`}
+              />
+            )}
+            <Celula rotulo="Total" valor={formatarMoeda(valores.total)} />
+          </>
         )}
-        <Celula rotulo="Total" valor={formatarMoeda(valores.total)} />
       </Grupo>
+
+      {campanhasFlex && <CampanhasEFlexFechar {...campanhasFlex} onCompletar={editavel ? campanhasFlex.onCompletar : null} />}
 
       <Grupo titulo="Observação do pedido">
         {editavel ? (

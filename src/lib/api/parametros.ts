@@ -1,4 +1,5 @@
 import type { AutonomiaPromotor, Usuario } from '../../types/api';
+import type { PoliticaFlex } from '../saldoFlex';
 import { HORAS_OFFLINE_PADRAO } from '../auth/acessoOffline';
 import { lerParametrosCache, salvarParametrosCache } from '../db/parametrosCache';
 import { apiClient } from './client';
@@ -180,6 +181,32 @@ export async function buscarPedidoIntegracaoErp(): Promise<boolean> {
 export async function buscarDirecionamentoBloqueiaCheckout(): Promise<boolean> {
   const parametros = await buscarParametros();
   const parametro = parametros.find((p) => p.chave === 'DIRECIONAMENTO_BLOQUEIA_CHECKOUT');
+  if (!parametro || !parametro.ativo) return false;
+  return VALORES_VERDADEIROS.includes(parametro.valor.toLowerCase());
+}
+
+// Saldo flex (docs/153 §1, docs/160): PEDIDO_VENDA_SALDO_FLEX liga; os outros três ajustam. Mesmo
+// padrão de App\Support\SaldoFlex (ausente/inativo = desligado; % 100, limite 0, AUTORIZA). Vem do
+// cache sem internet: o pedido calcula o saldo no aparelho e o servidor confere no envio.
+export async function buscarPoliticaSaldoFlex(): Promise<PoliticaFlex> {
+  const parametros = await buscarParametros();
+  const valor = (chave: string) => parametros.find((p) => p.chave === chave && p.ativo)?.valor?.trim();
+  const ligado = valor('PEDIDO_VENDA_SALDO_FLEX');
+  const pct = Number(valor('PEDIDO_VENDA_SALDO_FLEX_CREDITO_PCT'));
+  const limite = Number(valor('PEDIDO_VENDA_SALDO_FLEX_LIMITE_NEGATIVO'));
+  return {
+    habilitado: !!ligado && VALORES_VERDADEIROS.includes(ligado.toLowerCase()),
+    credito_pct: valor('PEDIDO_VENDA_SALDO_FLEX_CREDITO_PCT') !== undefined && Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)) : 100,
+    limite_negativo: valor('PEDIDO_VENDA_SALDO_FLEX_LIMITE_NEGATIVO') !== undefined && Number.isFinite(limite) ? Math.max(0, limite) : 0,
+    sem_saldo: valor('PEDIDO_VENDA_SALDO_FLEX_SEM_SALDO')?.toUpperCase() === 'IMPEDE' ? 'IMPEDE' : 'AUTORIZA',
+  };
+}
+
+// Campanhas de venda no pedido (PEDIDO_VENDA_CAMPANHAS, docs/153 §3). Ausente/inativo = desligado:
+// o pedido fica como hoje (sem selo, faixa nem brinde).
+export async function buscarCampanhasVendaLigadas(): Promise<boolean> {
+  const parametros = await buscarParametros();
+  const parametro = parametros.find((p) => p.chave === 'PEDIDO_VENDA_CAMPANHAS');
   if (!parametro || !parametro.ativo) return false;
   return VALORES_VERDADEIROS.includes(parametro.valor.toLowerCase());
 }

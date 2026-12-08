@@ -84,6 +84,9 @@ import { FolhaOrcamento } from './pedidoVenda/vendedor/FolhaOrcamento';
 import { HistoricoCompraFolha } from './pedidoVenda/vendedor/HistoricoCompraFolha';
 import { PainelAlertas } from './pedidoVenda/vendedor/PainelAlertas';
 import { resumoDeValores } from './pedidoVenda/vendedor/produtoVendedor';
+import { usePedidoCampanhasFlex, unidadeDaLinha } from './pedidoVenda/flex/usePedidoCampanhasFlex';
+import { usePedidosNaFila } from '../components/PedidosNaFila';
+import { arredondar } from '../lib/campanhasVenda';
 
 // Digitação do pedido de venda (docs/121, protótipo em docs/121-DIGITACAO-DO-PEDIDO-PROTOTIPO.html):
 // topo com cliente, condições e total; quatro abas (Cabeçalho, Produtos, Itens, Fechar); detalhe do
@@ -309,6 +312,29 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
     void abrirPedidoPorFoto();
   }, [params.abrirPorFoto, pedidoPorFotoLigado]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Campanhas de venda e saldo flex (docs/160): calculados no aparelho, o servidor confere ao
+  // receber. Desligados (PEDIDO_VENDA_CAMPANHAS / PEDIDO_VENDA_SALDO_FLEX), `resumo` é null e o
+  // pedido fica como antes.
+  const { pedidos: filaDoAparelho } = usePedidosNaFila();
+  const flexCampanhas = usePedidoCampanhasFlex({
+    linhas,
+    pontoVendaId: pontoVenda?.id ?? null,
+    pedido,
+    alterado,
+    condicoes: condicoesAtuais,
+    bonificacao,
+    orcamento: soOrcamento || (!!pedido && ehOrcamento(pedido)),
+    fila: filaDoAparelho,
+    uuidAparelho,
+  });
+  const resumoCF = flexCampanhas.resumo;
+  const flexDoPedido = resumoCF?.flex ?? null;
+  // Preço que o item cobra (com a campanha) e o piso efetivo (o preço da campanha não pede autorização).
+  const ajusteDe = (l: LinhaItem) => {
+    const sit = resumoCF?.porProduto.get(l.produtoId);
+    return sit ? { precoAplicado: sit.precoAplicado, pisoEfetivo: sit.pisoEfetivo } : null;
+  };
+
   const calculo = useMemo(() => {
     let total = 0;
     let volumes = 0;
@@ -316,17 +342,21 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
     let invalidos = 0;
     for (const l of linhas) {
       const q = unidadesDaLinha(l);
-      const p = numeroDigitado(l.preco);
+      const digitado = numeroDigitado(l.preco);
+      const sit = resumoCF?.porProduto.get(l.produtoId);
+      const p = sit ? sit.precoAplicado : digitado;
+      const piso = sit ? sit.pisoEfetivo : l.piso;
       volumes += numeroDigitado(l.quantidade) || 0;
-      if (!(q > 0) || !(p > 0)) {
+      if (!(q > 0) || !(digitado > 0)) {
         invalidos++;
         continue;
       }
       total += q * p;
-      if (p < l.piso - 1e-9) abaixo++;
+      // Com o saldo flex cobrindo, item abaixo do mínimo não vai para autorização (docs/153 §2.3).
+      if (p < piso - 1e-9 && !flexDoPedido?.coberto) abaixo++;
     }
     return { total: Math.round(total * 100) / 100, volumes, abaixo, invalidos };
-  }, [linhas]);
+  }, [linhas, resumoCF, flexDoPedido?.coberto]);
 
   const minimos = [plano, cobranca].filter((c): c is PlanoPagamento | Cobranca => !!c?.valor_minimo);
   const maiorMinimo = minimos.sort((a, b) => (b.valor_minimo ?? 0) - (a.valor_minimo ?? 0))[0] ?? null;
@@ -343,9 +373,10 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
     filialVendeSemEstoque: filial?.aceita_venda_sem_estoque ?? false,
     faltaPlano: !!regras?.exige_plano && !plano && (condicoes?.planos_pagamento.length ?? 0) > 0,
     tipoVenda,
+    flex: flexDoPedido ? { coberto: flexDoPedido.coberto, semSaldo: flexCampanhas.politica.sem_saldo, liquido: flexDoPedido.liquido, disponivel: flexDoPedido.disponivel } : null,
   };
-  const conferencia: PontoConferencia[] = conferirPedido(linhas.map(paraConferir), contexto);
-  const avisosPorItem = new Map(linhas.map((l) => [l.produtoId, avisosDaLinha(paraConferir(l), contexto)]));
+  const conferencia: PontoConferencia[] = conferirPedido(linhas.map((l) => paraConferir(l, ajusteDe(l))), contexto);
+  const avisosPorItem = new Map(linhas.map((l) => [l.produtoId, avisosDaLinha(paraConferir(l, ajusteDe(l)), contexto)]));
   const itensComAviso = [...avisosPorItem.values()].filter((a) => a.some((x) => x.nivel !== 'info')).length;
   const impede = conferencia.some((c) => c.nivel === 'impede');
   const ultimaCompra = ultimaCompraQuery.data ?? null;
@@ -357,7 +388,10 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
     [mixQuery.data, mapaUltima],
   );
   // Alertas do vendedor: do servidor com o pedido salvo e sem mudança na tela; senão, do aparelho.
-  const linhasDoAlerta = linhas.map((l) => ({ produtoId: l.produtoId, descricao: l.descricao, piso: l.piso, preco: numeroDigitado(l.preco) }));
+  const linhasDoAlerta = linhas.map((l) => {
+    const a = ajusteDe(l);
+    return { produtoId: l.produtoId, descricao: l.descricao, piso: a ? a.pisoEfetivo : l.piso, preco: a ? a.precoAplicado : numeroDigitado(l.preco) };
+  });
   const alertasDoPedidoSalvo = vendedor && pedidoId && !alterado && alertasQuery.data ? alertasDoServidor(alertasQuery.data, linhasDoAlerta) : null;
   const alertas = alertasDoPedidoSalvo ?? alertasDaConferencia(conferencia, linhasDoAlerta);
   const contagemAlertas = contarAlertas(alertas);
@@ -404,6 +438,18 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   function abrirItem(produtoId: string) {
     const l = linhas.find((x) => x.produtoId === produtoId);
     if (l) setDetalhe({ linha: l, existe: true });
+  }
+
+  // "Completar a faixa" da campanha (docs/160): leva a linha até a quantidade que fecha a próxima
+  // faixa, em embalagens inteiras.
+  function completarCampanha(produtoId: string, falta: number) {
+    mudar((atual) =>
+      atual.map((l) => {
+        if (l.produtoId !== produtoId) return l;
+        const { fator } = unidadeDaLinha(l);
+        return { ...l, quantidade: paraCampo(Math.ceil(arredondar((unidadesDaLinha(l) + falta) / fator, 6))) };
+      }),
+    );
   }
 
   // ——— Modo vendedor (docs/140) ———
@@ -673,6 +719,8 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
       cobrancaId,
       cabecalho: cabecalho(),
       ...(orcamento ? { orcamento } : {}),
+      // O saldo mostrado desconta a fila até o servidor lançar no envio (docs/160).
+      ...(!orcamento && flexDoPedido ? { flex: { liquido: flexDoPedido.liquido } } : {}),
     });
     void queryClient.invalidateQueries({ queryKey: ['pedidos-venda-fila'] });
     void processarFilaEnvio(usuario!.id).catch(() => {});
@@ -1027,6 +1075,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
             onPedidoPorFoto={pedidoPorFotoLigado ? () => void abrirPedidoPorFoto() : null}
             onSugestao={sugestaoLigada ? abrirSugestao : null}
             onCatalogoDoAparelho={(em) => setCatalogoDoAparelho(em !== null)}
+            campanhas={flexCampanhas.campanhasLigadas ? { infoCard: flexCampanhas.infoCard, porProduto: resumoCF?.porProduto ?? null } : null}
           />
         )}
         {abaAtual === 'produtos' && !vendedor && (
@@ -1057,6 +1106,8 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
             avisoFoto={avisoFoto}
             onSugestao={sugestaoLigada ? abrirSugestao : null}
             avisoSugestao={avisoSugestao}
+            brindes={resumoCF?.brindes ?? []}
+            precoAplicado={resumoCF ? (id) => resumoCF.porProduto.get(id)?.precoAplicado ?? null : undefined}
           />
         )}
         {abaAtual === 'fechar' && vendedor && (
@@ -1073,6 +1124,17 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
             itens={linhas.length}
             volumes={calculo.volumes}
             valores={resumoDeValores(linhas)}
+            campanhasFlex={
+              resumoCF
+                ? {
+                    resumo: resumoCF,
+                    onCompletar: editavel ? completarCampanha : null,
+                    onExtrato: navigation.getState().routeNames.includes('ExtratoFlex' as never)
+                      ? () => (navigation as unknown as { navigate: (rota: string) => void }).navigate('ExtratoFlex')
+                      : null,
+                  }
+                : null
+            }
             observacao={observacao}
             observacaoEntrega={observacaoEntrega}
             onTexto={(campo, valor) => {
@@ -1170,6 +1232,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
           planoNome={plano?.descricao ?? null}
           coluna={plano?.coluna_preco ?? null}
           ultimaCompra={mapaUltima.get(detalhe.linha.produtoId)}
+          simular={resumoCF ? flexCampanhas.simular : undefined}
           onFechar={() => setDetalhe(null)}
           onConfirmar={(l) => {
             mudar((atual) => (atual.some((x) => x.produtoId === l.produtoId) ? atual.map((x) => (x.produtoId === l.produtoId ? l : x)) : [...atual, l]));

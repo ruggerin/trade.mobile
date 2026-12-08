@@ -45,6 +45,13 @@ const mockDoTrade = jest.fn();
 jest.mock('../lib/api/alertasCarteira', () => ({ buscarDoTrade: (...a: unknown[]) => mockDoTrade(...a) }));
 const mockLojaGuardada = { id: 'pv-1', fantasia: 'Mercantil Compensa', razao_social: 'Mercantil Compensa LTDA' };
 jest.mock('../lib/db/pontosVendaCache', () => ({ lerPontosVendaCache: jest.fn(async () => [mockLojaGuardada]) }));
+
+// docs/160: cartão "Saldo flex" só com PEDIDO_VENDA_SALDO_FLEX ligado.
+let mockFlexLigado = false;
+jest.mock('../lib/api/parametros', () => ({
+  buscarPoliticaSaldoFlex: jest.fn(async () => ({ habilitado: mockFlexLigado, credito_pct: 100, limite_negativo: 0, sem_saldo: 'AUTORIZA' })),
+}));
+jest.mock('../lib/api/saldoFlex', () => ({ buscarMeuSaldoFlex: jest.fn(async () => ({ saldo: 312.5, movimentos: [] })) }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
@@ -99,6 +106,7 @@ beforeEach(() => {
       { id: 'a2', tipo: 'RUPTURA', tipo_registro: null, produto: { id: 'p2', descricao: 'Óleo de Soja 900 ml' }, vinculo: null, observacao: null, promotor: 'Ana Souza', visita_em: '2026-12-05T13:00:00Z', aberto_em: null, validade: null, dias_para_vencer: null, quantidade_gondola: null, quantidade_risco: null, cliente: { id: 'pv-2', fantasia: 'Comercial Aleixo', codigo_externo: '78' } },
     ],
   });
+  mockFlexLigado = false;
 });
 
 it('docs/159: tudo desligado = Início igual a hoje (sino abre as notificações, sem bloco do trade)', async () => {
@@ -158,6 +166,20 @@ it('docs/159 (revisão): puxar para atualizar relê a caixa do sino e o bloco "D
   });
   expect(mockCaixa).not.toHaveBeenCalled();
   expect(mockDoTrade).not.toHaveBeenCalled();
+});
+
+it('cartão "Saldo flex" só com o parâmetro ligado, e abre o extrato (docs/160)', async () => {
+  const desligado = await montar();
+  expect(textos(desligado.arvore)).not.toContain('Saldo flex');
+
+  mockFlexLigado = true;
+  const { arvore, navigation } = await montar();
+  const t = textos(arvore);
+  expect(t).toContain('Saldo flex');
+  expect(t.some((x) => x.replace(/\s/g, ' ').includes('312,50'))).toBe(true);
+  const cartao = arvore.root.findAll((n) => typeof n.props.accessibilityLabel === 'string' && n.props.accessibilityLabel.startsWith('Saldo flex:') && typeof n.props.onPress === 'function')[0];
+  await act(async () => cartao.props.onPress());
+  expect(navigation.navigate).toHaveBeenCalledWith('ExtratoFlex');
 });
 
 it('atalho "Cliente novo" só com o cadastro de cliente ligado, e abre a lista de cadastros (docs/147)', async () => {

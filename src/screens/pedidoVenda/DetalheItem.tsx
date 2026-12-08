@@ -9,6 +9,8 @@ import { cores, espaco, raio, tipografia } from '../../theme';
 import type { RegrasComerciais } from '../../types/api';
 import { comEmbalagem, paraConferir, passoDaLinha, somarPasso, unidadesDaLinha, type LinhaItem } from './linhas';
 import { Aviso, Miniatura } from './ui';
+import type { SimulacaoItem } from '../../lib/pedidoCampanhaFlex';
+import { avisosFlexDoItem, CampanhaDoItem, SaldoFlexDoItem } from './flex/ItemCampanhaFlex';
 
 const ORIGEM = { REGIAO: 'Tabela da região do cliente', GERAL: 'Tabela geral', PRODUTO: 'Cadastro do produto' } as const;
 
@@ -25,6 +27,7 @@ export function DetalheItem({
   planoNome,
   coluna,
   ultimaCompra,
+  simular,
   onConfirmar,
   onTirar,
   onFechar,
@@ -39,6 +42,9 @@ export function DetalheItem({
   planoNome: string | null;
   coluna: number | null;
   ultimaCompra: number | undefined;
+  // Campanhas de venda e saldo flex (docs/160): simula o pedido com a linha como está na tela.
+  // Ausente (parâmetros desligados) = como antes.
+  simular?: (linha: LinhaItem) => SimulacaoItem | null;
   onConfirmar: (linha: LinhaItem) => void;
   onTirar: () => void;
   onFechar: () => void;
@@ -55,9 +61,23 @@ export function DetalheItem({
   const passo = passoDaLinha(l, regras);
   const un = unidadesDaLinha(l);
   const preco = numeroDigitado(l.preco);
-  const subtotal = un * preco;
+  const sim = simular ? simular(l) : null;
+  const precoAplicado = sim ? sim.situacao.precoAplicado : preco;
+  const pisoEfetivo = sim ? sim.situacao.pisoEfetivo : l.piso;
+  const subtotal = un * precoAplicado;
   const descontoAtual = l.precoTabela > 0 ? (1 - preco / l.precoTabela) * 100 : 0;
-  const avisos = avisosDaLinha(paraConferir(l), { regras, filialNome, filialVendeSemEstoque });
+  const avisos = [
+    ...avisosDaLinha(paraConferir(l, sim ? { precoAplicado, pisoEfetivo } : null), {
+      regras,
+      filialNome,
+      filialVendeSemEstoque,
+      flex: sim?.flex ? { coberto: sim.flex.coberto, semSaldo: sim.flex.impedeEnvio ? 'IMPEDE' : 'AUTORIZA', liquido: 0, disponivel: 0 } : null,
+    }),
+    ...avisosFlexDoItem(sim),
+  ];
+  // Estouro do limite com IMPEDE: o item não entra assim (protótipo V3); AUTORIZA vai para o gestor.
+  const flexImpede = !!sim?.flex?.impedeEnvio;
+  const vaiParaAutorizacao = !!sim && ((precoAplicado < pisoEfetivo - 1e-9 && !sim.flex?.coberto) || !!sim.flex?.requerAutorizacao);
   const emb = l.embalagens.find((e) => e.codigo_barras === l.embalagem);
   const rotuloEmb = emb ? `${emb.unidade ?? 'UN'}${l.fator > 1 ? ` ${paraCampo(l.fator)}` : ''}` : l.fator > 1 ? `× ${paraCampo(l.fator)}` : 'UN';
   const pisoDesconto = precoMinimo(l.precoTabela, l.descontoMaximoPct);
@@ -159,7 +179,7 @@ export function DetalheItem({
             {passo > 1 && <Text style={s.dica}>Anda de {paraCampo(passo)} em {paraCampo(passo)} para fechar no múltiplo da filial.</Text>}
 
             <View style={s.precos}>
-              <View style={[s.campo, preco > 0 && preco < l.piso - 1e-9 && s.campoAbaixo]}>
+              <View style={[s.campo, precoAplicado > 0 && precoAplicado < pisoEfetivo - 1e-9 && s.campoAbaixo]}>
                 <Text style={s.campoRotulo}>Preço por {l.fator > 1 ? 'unidade' : (emb?.unidade ?? 'UN').toLowerCase()}</Text>
                 <TextInput
                   style={s.campoValor}
@@ -186,6 +206,15 @@ export function DetalheItem({
               </View>
             </View>
 
+            {sim && <CampanhaDoItem sim={sim} fator={l.fator} />}
+            {sim?.flex && (
+              <SaldoFlexDoItem
+                sim={sim}
+                quantidadeTexto={`${paraCampo(un)} un`}
+                diferencaTexto={formatarMoeda(Math.max(0, (sim.situacao.precoCampanha ?? l.precoTabela) - precoAplicado))}
+              />
+            )}
+
             {avisos.length > 0 && (
               <View style={{ gap: espaco.sm }}>
                 {avisos.map((a, i) => (
@@ -195,11 +224,17 @@ export function DetalheItem({
                 ))}
               </View>
             )}
+
+            {editavel && sim?.flex && Math.abs(preco - l.precoTabela) > 0.004 && (
+              <Pressable style={s.tabela} onPress={() => setL({ ...l, preco: numeroParaMoeda(l.precoTabela) })} accessibilityRole="button">
+                <Text style={s.tabelaTexto}>Usar preço de tabela {formatarMoeda(l.precoTabela * (l.fator > 1 ? l.fator : 1))}{l.fator > 1 ? ` (${rotuloEmb})` : ''}</Text>
+              </Pressable>
+            )}
           </View>
 
           <Secao titulo={`Preço${planoNome ? ` · ${planoNome}` : ''}`}>
             <Linha rotulo={`Tabela${coluna ? ` (coluna ${coluna})` : ''}`} valor={formatarMoeda(l.precoTabela)} />
-            <Linha rotulo="Mínimo sem autorização" valor={formatarMoeda(l.piso)} />
+            <Linha rotulo="Mínimo sem autorização" valor={formatarMoeda(pisoEfetivo)} />
             {l.precoMinimoErp !== null && l.precoMinimoErp > pisoDesconto + 1e-9 && (
               <Linha rotulo="De onde vem o mínimo" valor={`Piso do ERP (o desconto daria ${formatarMoeda(pisoDesconto)})`} />
             )}
@@ -246,8 +281,8 @@ export function DetalheItem({
               </Pressable>
             )}
             <Pressable
-              style={[s.confirmar, (!quantidadeOk || l.bloqueado) && { opacity: 0.45 }]}
-              disabled={!quantidadeOk || l.bloqueado}
+              style={[s.confirmar, (!quantidadeOk || l.bloqueado || flexImpede) && { opacity: 0.45 }]}
+              disabled={!quantidadeOk || l.bloqueado || flexImpede}
               onPress={() => {
                 const q = arredondarAoPasso(Math.max(0, numeroDigitado(l.quantidade)), passo);
                 onConfirmar({ ...l, quantidade: paraCampo(Math.round(q * 1000) / 1000) });
@@ -255,7 +290,9 @@ export function DetalheItem({
               accessibilityRole="button"
             >
               <Text style={s.confirmarTexto}>
-                {existe ? 'Atualizar' : 'Incluir'} · {formatarMoeda(subtotal)}
+                {flexImpede
+                  ? 'Preço passa do limite do flex'
+                  : `${existe ? 'Atualizar' : 'Incluir'} · ${formatarMoeda(subtotal)}${vaiParaAutorizacao ? ' (vai para autorização)' : ''}`}
               </Text>
             </Pressable>
           </View>
@@ -314,4 +351,6 @@ const s = StyleSheet.create({
   tirarTexto: { ...tipografia.botao, color: cores.erroTexto },
   confirmar: { flex: 1, height: 52, borderRadius: raio.md, backgroundColor: cores.primaria, alignItems: 'center', justifyContent: 'center' },
   confirmarTexto: { ...tipografia.botao, color: cores.onPrimaria, fontVariant: ['tabular-nums'] },
+  tabela: { height: 46, borderRadius: raio.md, borderWidth: 1, borderColor: cores.bordaForte, backgroundColor: cores.fundoCard, alignItems: 'center', justifyContent: 'center' },
+  tabelaTexto: { ...tipografia.botao, fontSize: 14, color: cores.texto },
 });

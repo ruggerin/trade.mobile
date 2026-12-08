@@ -616,6 +616,23 @@ export interface PedidoVendaItem {
   fator_embalagem?: number | null;
   // Quanto o ERP cortou (docs/141, docs/152). null/ausente = o ERP não informou (não é "sem corte").
   quantidade_cortada?: number | null;
+  // Campanhas de venda e saldo flex (docs/153 §3.6, docs/160). Ausentes na API anterior.
+  // Linha de brinde: o servidor gera (preço 0, bonificação); o app não manda nem edita.
+  brinde?: boolean;
+  // `preco` já vem reduzido pela campanha; o que o vendedor digitou fica em `preco_informado`.
+  campanha?: CampanhaDoItem | null;
+  // Abaixo do mínimo, mas o saldo flex cobriu no envio (não pediu autorização).
+  coberto_flex?: boolean;
+}
+
+export interface CampanhaDoItem {
+  id: string | null;
+  nome: string | null;
+  tipo: 'PROGRESSIVO' | 'BRINDE' | null;
+  desconto_pct: number | null;
+  preco_campanha: number | null;
+  preco_informado: number | null;
+  motivo: string | null;
 }
 
 // GET /pedidos-venda/{uuid}/acompanhamento (docs/141 §5): faltas/cortes por item e críticas do ERP.
@@ -724,6 +741,8 @@ export interface PedidoVenda {
   total_itens: number | null;
   requer_autorizacao: boolean | null;
   itens: PedidoVendaItem[] | null;
+  // O que o pedido lançou no saldo flex e não foi estornado (docs/153 §2.4); null = nada.
+  flex_valor?: number | null;
   historico?: PedidoVendaHistorico[];
   concluido_em: string | null;
   created_at: string;

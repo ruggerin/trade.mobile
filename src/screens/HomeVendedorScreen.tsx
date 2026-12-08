@@ -10,6 +10,7 @@ import { formatarIndicador, SeloSituacao, Trilho } from '../components/BarraMeta
 import { NaoVendasRecusadas } from '../components/NaoVendasRecusadas';
 import { BlocoDoTrade } from '../components/inicio/BlocoDoTrade';
 import { Blocos, type BlocoDoInicio } from '../components/inicio/Blocos';
+import { CartaoSaldoFlex } from '../components/CartaoSaldoFlex';
 import { usePedidosNaFila } from '../components/PedidosNaFila';
 import { dataLocal } from '../lib/acompanhamentos';
 import { buscarCadastroClienteLigado } from '../lib/api/clientesNovos';
@@ -224,6 +225,9 @@ export function HomeVendedorScreen({ navigation }: Props) {
             extra={!semDados && noMes.pedidos ? `ticket médio ${formatarMoeda(noMes.valor / noMes.pedidos)}` : null}
           />
         </View>
+
+        {/* Saldo flex (docs/160): só com PEDIDO_VENDA_SALDO_FLEX ligado; abre o extrato. */}
+        <CartaoSaldoFlex onPress={() => navigation.navigate('ExtratoFlex')} />
 
         {!semDados && (
           <View style={s.cartao}>
