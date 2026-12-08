@@ -4,6 +4,7 @@ import type { ComissaoDoMes } from './api/comissaoPrevista';
 import {
   cartaoInicio,
   comissaoDaLinha,
+  faturadoDaLinha,
   linhaFechar,
   mesesDaTela,
   percentualDoItem,
@@ -119,11 +120,21 @@ describe('textos da tela', () => {
     expect(cartaoInicio(mes({ tem_dado: false }))).toEqual({ valor: 'Sem dado', sub: 'o ERP ainda não manda o %' });
   });
 
-  it('valor da linha: faturado quando faturou, zero no cancelado, traço sem %', () => {
-    expect(moeda(comissaoDaLinha({ comissao: 64.11, comissao_faturada: null, situacao: 'BLOQUEADO' }))).toBe('R$ 64,11');
-    expect(moeda(comissaoDaLinha({ comissao: 30, comissao_faturada: 26.72, situacao: 'FATURADO_CORTE' }))).toBe('R$ 26,72');
-    expect(moeda(comissaoDaLinha({ comissao: 22.8, comissao_faturada: null, situacao: 'CANCELADO' }))).toBe('R$ 0,00');
-    expect(comissaoDaLinha({ comissao: null, comissao_faturada: null, situacao: 'AGUARDANDO_FATURAR' })).toBe('—');
+  it('valor da linha: comissão do transmitido (fecha com valor × %), zero no cancelado, traço sem %', () => {
+    expect(moeda(comissaoDaLinha({ comissao: 64.11, situacao: 'BLOQUEADO' }))).toBe('R$ 64,11');
+    // Pedido 1001 do teste da API: R$ 240,00 · 4,0% → R$ 9,60, mesmo com o faturado em R$ 9,00.
+    expect(moeda(comissaoDaLinha({ comissao: 9.6, situacao: 'FATURADO_CORTE' }))).toBe('R$ 9,60');
+    expect(moeda(comissaoDaLinha({ comissao: 22.8, situacao: 'CANCELADO' }))).toBe('R$ 0,00');
+    expect(comissaoDaLinha({ comissao: null, situacao: 'AGUARDANDO_FATURAR' })).toBe('—');
+  });
+
+  it('linha do faturado só aparece quando difere do transmitido', () => {
+    const base = { valor: 240, comissao: 9.6, valor_faturado: null as number | null, comissao_faturada: null as number | null };
+    expect(faturadoDaLinha({ ...base, situacao: 'AGUARDANDO_FATURAR' })).toBeNull();
+    expect(faturadoDaLinha({ ...base, valor_faturado: 240, comissao_faturada: 9.6, situacao: 'FATURADO' })).toBeNull();
+    expect(moeda(faturadoDaLinha({ ...base, valor_faturado: 220, comissao_faturada: 9, situacao: 'FATURADO_CORTE' }) ?? '')).toBe('Faturado R$ 220,00 · comissão R$ 9,00');
+    expect(moeda(faturadoDaLinha({ ...base, comissao: null, valor_faturado: 200, comissao_faturada: null, situacao: 'FATURADO_DEVOLUCAO' }) ?? '')).toBe('Faturado R$ 200,00');
+    expect(faturadoDaLinha({ ...base, valor_faturado: 220, comissao_faturada: 9, situacao: 'CANCELADO' })).toBeNull();
   });
 
   it('percentual e "Atualizado às"', () => {

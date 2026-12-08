@@ -121,11 +121,33 @@ export function cartaoInicio(r: RespostaComissao | null | undefined): { valor: s
   return { valor: formatarMoeda(r.transmitido.comissao ?? 0), sub: 'no mês, sobre o transmitido' };
 }
 
-/** Texto do valor de cada pedido da lista: comissão do faturado quando faturou, senão a prevista. */
-export function comissaoDaLinha(p: { comissao: number | null; comissao_faturada: number | null; situacao: SituacaoComissao }): string {
+/**
+ * Valor à direita de cada pedido da lista: a comissão sobre o transmitido, para fechar com o valor e
+ * o % mostrados ao lado (valor × % = comissão, como no protótipo). O faturado vai na linha de baixo.
+ */
+export function comissaoDaLinha(p: { comissao: number | null; situacao: SituacaoComissao }): string {
   if (p.situacao === 'CANCELADO') return formatarMoeda(0);
-  const v = p.comissao_faturada ?? p.comissao;
-  return v === null ? '—' : formatarMoeda(v);
+  return p.comissao === null ? '—' : formatarMoeda(p.comissao);
+}
+
+/**
+ * Linha do faturado do pedido, só quando o faturado difere do transmitido (corte ou devolução):
+ * "Faturado R$ 220,00 · comissão R$ 9,00". null = não faturou ou faturou igual ao transmitido.
+ */
+export function faturadoDaLinha(p: {
+  valor: number;
+  comissao: number | null;
+  valor_faturado: number | null;
+  comissao_faturada: number | null;
+  situacao: SituacaoComissao;
+}): string | null {
+  if (p.situacao === 'CANCELADO' || p.valor_faturado === null) return null;
+  const mesmoValor = Math.abs(p.valor_faturado - p.valor) < 0.005;
+  const cf = p.comissao_faturada;
+  const mesmaComissao = cf === null || p.comissao === null ? cf === p.comissao : Math.abs(cf - p.comissao) < 0.005;
+  if (mesmoValor && mesmaComissao) return null;
+  const com = p.comissao_faturada === null ? '' : ` · comissão ${formatarMoeda(p.comissao_faturada)}`;
+  return `Faturado ${formatarMoeda(p.valor_faturado)}${com}`;
 }
 
 export const COR_SITUACAO: Record<SituacaoComissao, { fundo: string; cor: string }> = {

@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { buscarComissaoPrevista } from '../lib/api/comissaoPrevista';
-import { COR_SITUACAO, comissaoDaLinha, mesesDaTela, resumoDoMes, textoAtualizado, textoPct } from '../lib/comissaoPrevista';
+import { COR_SITUACAO, comissaoDaLinha, faturadoDaLinha, mesesDaTela, resumoDoMes, textoAtualizado, textoPct } from '../lib/comissaoPrevista';
 import { useEstaOnline } from '../lib/network';
 import { formatarMoeda } from '../lib/pedidoVenda';
 import { useRecarregarAoFocar } from '../lib/useRecarregarAoFocar';
@@ -104,13 +104,14 @@ export function ComissaoScreen({ navigation }: Props) {
                 d.pedidos.map((p) => {
                   const cor = COR_SITUACAO[p.situacao];
                   const numero = p.numero_pedido_erp ?? (p.numero !== null ? String(p.numero) : null);
+                  const faturado = faturadoDaLinha(p);
                   return (
                     <Pressable
                       key={p.id}
                       style={({ pressed }) => [s.linha, pressed && { backgroundColor: cores.primariaClara }]}
                       onPress={() => navigation.navigate('AcompanhamentoPedido', { pedidoId: p.id })}
                       accessibilityRole="button"
-                      accessibilityLabel={`${p.cliente ?? 'Cliente'}, pedido ${numero ?? ''}, ${p.situacao_rotulo}, comissão ${comissaoDaLinha(p)}. Abrir acompanhamento`}
+                      accessibilityLabel={`${p.cliente ?? 'Cliente'}, pedido ${numero ?? ''}, ${p.situacao_rotulo}, comissão ${comissaoDaLinha(p)}${faturado ? `, ${faturado}` : ''}. Abrir acompanhamento`}
                     >
                       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                         <Text style={s.linhaTitulo} numberOfLines={1}>
@@ -119,6 +120,11 @@ export function ComissaoScreen({ navigation }: Props) {
                         <Text style={s.sub} numberOfLines={1}>
                           {[numero ? `Pedido ${numero}` : null, formatarMoeda(p.valor), textoPct(p.percentual)].filter(Boolean).join(' · ')}
                         </Text>
+                        {faturado && (
+                          <Text style={s.sub} numberOfLines={1}>
+                            {faturado}
+                          </Text>
+                        )}
                       </View>
                       <View style={{ alignItems: 'flex-end', gap: 3 }}>
                         <Text style={s.linhaValor}>{comissaoDaLinha(p)}</Text>

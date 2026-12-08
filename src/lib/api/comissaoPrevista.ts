@@ -41,8 +41,8 @@ export interface ComissaoDoMes {
   atualizado_em: string;
   percentual_vendedor: number | null;
   tem_dado: boolean;
-  transmitido: { valor: number; comissao: number | null; pedidos: number; pedidos_sem_percentual: number; percentual_medio: number | null };
-  faturado: { valor: number; comissao: number | null; pedidos: number; valor_devolvido: number; percentual_medio: number | null };
+  transmitido: { valor: number; comissao: number | null; pedidos: number; pedidos_sem_percentual: number; valor_com_percentual?: number; percentual_medio: number | null };
+  faturado: { valor: number; comissao: number | null; pedidos: number; valor_devolvido: number; valor_com_percentual?: number; percentual_medio: number | null };
   pedidos: PedidoComissao[];
   aviso: string;
 }
