@@ -29,7 +29,16 @@ jest.mock('../lib/xp', () => ({ xpVisivel: () => false }));
 // docs/147: atalho "Cliente novo" só com PEDIDO_VENDA_CADASTRO_CLIENTE ligado.
 let mockCadastroLigado = false;
 jest.mock('../lib/api/clientesNovos', () => ({ buscarCadastroClienteLigado: jest.fn(async () => mockCadastroLigado) }));
-jest.mock('../lib/auth/AuthContext', () => ({ useAuth: () => ({ usuario: { id: 'u1', nome: 'Carlos Menezes', empresa: { nome_fantasia: 'Boa Mesa' } } }) }));
+// docs/159: sino com comunicados e bloco "Do trade" só com os parâmetros da empresa ligados.
+let mockEmpresa: Record<string, unknown> = { nome_fantasia: 'Boa Mesa' };
+jest.mock('../lib/auth/AuthContext', () => ({ useAuth: () => ({ usuario: { id: 'u1', nome: 'Carlos Menezes', empresa: mockEmpresa } }) }));
+const mockCaixa = jest.fn();
+jest.mock('../lib/filaComunicados', () => ({ caixaComAcoesLocais: (...a: unknown[]) => mockCaixa(...a), registrarAcaoComunicado: jest.fn() }));
+jest.mock('../lib/anexoComunicado', () => ({ baixarAnexo: jest.fn(async () => 'file://x') }));
+const mockDoTrade = jest.fn();
+jest.mock('../lib/api/alertasCarteira', () => ({ buscarDoTrade: (...a: unknown[]) => mockDoTrade(...a) }));
+const mockLojaGuardada = { id: 'pv-1', fantasia: 'Mercantil Compensa', razao_social: 'Mercantil Compensa LTDA' };
+jest.mock('../lib/db/pontosVendaCache', () => ({ lerPontosVendaCache: jest.fn(async () => [mockLojaGuardada]) }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
@@ -70,6 +79,57 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockMetas = { metas: [] };
   mockCadastroLigado = false;
+  mockEmpresa = { nome_fantasia: 'Boa Mesa' };
+  const comunicado = (id: string, lido: string | null) => ({
+    id, titulo: `Aviso ${id}`, texto: 'Texto', prioridade: 'NORMAL', exige_confirmacao: false, vigente: true,
+    vigencia_inicio: null, vigencia_fim: null, publicado_em: new Date().toISOString(), autor: null, anexo: null,
+    lido_em: lido, confirmado_em: null, pendente: lido === null,
+  });
+  mockCaixa.mockResolvedValue({ habilitado: true, comunicados: [comunicado('c1', null), comunicado('c2', null), comunicado('c3', '2026-12-01T10:00:00Z')] });
+  mockDoTrade.mockResolvedValue({
+    habilitado: true, total: 2, versao: 'v', gerado_em: null,
+    alertas: [
+      { id: 'a1', tipo: 'VALIDADE', tipo_registro: null, produto: { id: 'p1', descricao: 'Iogurte Natural 170 g' }, vinculo: null, observacao: null, promotor: 'Ana Souza', visita_em: null, aberto_em: null, validade: '2026-12-12', dias_para_vencer: 4, quantidade_gondola: null, quantidade_risco: 18, cliente: { id: 'pv-1', fantasia: 'Mercantil Compensa', codigo_externo: '77' } },
+      { id: 'a2', tipo: 'RUPTURA', tipo_registro: null, produto: { id: 'p2', descricao: 'Óleo de Soja 900 ml' }, vinculo: null, observacao: null, promotor: 'Ana Souza', visita_em: '2026-12-05T13:00:00Z', aberto_em: null, validade: null, dias_para_vencer: null, quantidade_gondola: null, quantidade_risco: null, cliente: { id: 'pv-2', fantasia: 'Comercial Aleixo', codigo_externo: '78' } },
+    ],
+  });
+});
+
+it('docs/159: tudo desligado = Início igual a hoje (sino abre as notificações, sem bloco do trade)', async () => {
+  const { arvore } = await montar();
+  const t = textos(arvore);
+  expect(t).not.toContain('Do trade na sua carteira');
+  expect(mockCaixa).not.toHaveBeenCalled();
+  expect(mockDoTrade).not.toHaveBeenCalled();
+  const sino = arvore.root.findAll((n) => n.props.accessibilityLabel === 'Notificações: 2 novas' && typeof n.props.onPress === 'function')[0];
+  await act(async () => sino.props.onPress());
+  expect(mockNavegarAbas).toHaveBeenCalledWith('Historico', { screen: 'Notificacoes' });
+});
+
+it('docs/159: com comunicados o sino soma os não lidos e abre a caixa; com o trade, o bloco abre a ficha', async () => {
+  mockEmpresa = { nome_fantasia: 'Boa Mesa', comunicados_habilitado: true, alertas_trade_vendedor: true };
+  const { arvore, navigation } = await montar();
+  const t = textos(arvore);
+  expect(t).toContain('Do trade na sua carteira');
+  expect(t).toContain('2 abertas ›');
+  expect(t).toContain('Iogurte Natural 170 g vence em 4 dias · 18 un.');
+  expect(t).toContain('Óleo de Soja 900 ml · por Ana, 05/12');
+
+  // 1 comentário + 1 aviso de pedido + 2 comunicados não lidos.
+  const sino = arvore.root.findAll((n) => n.props.accessibilityLabel === 'Notificações: 4 novas' && typeof n.props.onPress === 'function')[0];
+  await act(async () => sino.props.onPress());
+  expect(mockNavegarAbas).toHaveBeenCalledWith('Historico', { screen: 'Comunicados' });
+
+  const linha = arvore.root.findAll((n) => typeof n.props.accessibilityLabel === 'string' && n.props.accessibilityLabel.startsWith('Validade em Mercantil Compensa') && typeof n.props.onPress === 'function')[0];
+  await act(async () => {
+    linha.props.onPress();
+    await new Promise((r) => setTimeout(r, 10));
+  });
+  expect(navigation.navigate).toHaveBeenCalledWith('Cliente', { cliente: mockLojaGuardada });
+
+  const verTodas = arvore.root.findAll((n) => n.props.accessibilityLabel === '2 abertas. Ver todas' && typeof n.props.onPress === 'function')[0];
+  await act(async () => verTodas.props.onPress());
+  expect(navigation.navigate).toHaveBeenCalledWith('DoTrade');
 });
 
 it('atalho "Cliente novo" só com o cadastro de cliente ligado, e abre a lista de cadastros (docs/147)', async () => {

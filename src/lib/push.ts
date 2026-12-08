@@ -26,7 +26,17 @@ const CANAIS: { id: string; nome: string; descricao: string }[] = [
   { id: 'comentarios', nome: 'Comentários do gestor', descricao: 'Quando o gestor comenta num registro seu.' },
   { id: 'pedidos', nome: 'Pedidos', descricao: 'Pedido a caminho ou entregue numa loja sua.' },
   { id: 'agenda', nome: 'Agenda', descricao: 'Visita nova na sua agenda.' },
+  // docs/159: o servidor só manda channelId 'comunicados' a quem avisou ter o canal (canaisCriados).
+  { id: 'comunicados', nome: 'Comunicados', descricao: 'Comunicado novo do seu gestor.' },
 ];
+
+/** Ids dos canais que este app cria — vão com o token, para o servidor saber o que pode usar. */
+export const CANAIS_CRIADOS = CANAIS.map((c) => c.id);
+
+/** O que já foi confirmado no servidor: o token e os canais (canal novo = manda de novo). */
+export function assinaturaDoRegistro(token: string, canais: readonly string[] = CANAIS_CRIADOS): string {
+  return `${token}|${[...canais].sort().join(',')}`;
+}
 
 /**
  * Botões da notificação "visita ainda aberta" (docs/92 §6, protótipo tela 4) — o servidor manda
@@ -116,10 +126,13 @@ export async function registrarPush(): Promise<void> {
     const projectId = Constants.expoConfig?.extra?.eas?.projectId as string | undefined;
     const { data: token } = await Notifications().getExpoPushTokenAsync({ projectId });
     if (__DEV__) console.log('[push] token', token);
-    if ((await SecureStore.getItemAsync(CHAVE_TOKEN_ENVIADO)) === token) return;
+    // Só no Android os canais existem; no iOS a lista vai vazia (o servidor manda sem canal novo).
+    const canais = Platform.OS === 'android' ? CANAIS_CRIADOS : [];
+    const assinatura = assinaturaDoRegistro(token, canais);
+    if ((await SecureStore.getItemAsync(CHAVE_TOKEN_ENVIADO)) === assinatura) return;
 
-    await apiClient.put('/dispositivos/atual/push-token', { token });
-    await SecureStore.setItemAsync(CHAVE_TOKEN_ENVIADO, token);
+    await apiClient.put('/dispositivos/atual/push-token', { token, canais });
+    await SecureStore.setItemAsync(CHAVE_TOKEN_ENVIADO, assinatura);
   } catch (err) {
     if (__DEV__) console.log('[push] não registrou', err);
   }
@@ -143,7 +156,7 @@ export async function esquecerPushLocal(): Promise<void> {
   await SecureStore.deleteItemAsync(CHAVE_TOKEN_ENVIADO).catch(() => {});
 }
 
-type DadosPush = { tipo?: string; visita_id?: string; registro_id?: string; pedido_id?: string };
+type DadosPush = { tipo?: string; visita_id?: string; registro_id?: string; pedido_id?: string; comunicado_id?: string };
 
 /**
  * Mesmo destino do sino (NotificacoesScreen): conversa do registro ou detalhe do pedido. Saída
@@ -162,6 +175,9 @@ function abrirDestino(dados: DadosPush, acao?: string): void {
     navegar('Historico', { screen: 'VisitaDetalhe', params: { visitaId: dados.visita_id, abrirRegistroId: dados.registro_id } });
   } else if (dados.tipo === 'pedido' && dados.pedido_id) {
     navegar('Historico', { screen: 'PedidoDetalhe', params: { pedidoId: dados.pedido_id } });
+  } else if (dados.tipo === 'comunicado' && dados.comunicado_id) {
+    // docs/159: abre o comunicado (e marca como lido ao abrir).
+    navegar('Historico', { screen: 'ComunicadoDetalhe', params: { comunicadoId: dados.comunicado_id } });
   }
 }
 

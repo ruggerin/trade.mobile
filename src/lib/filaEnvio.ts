@@ -30,6 +30,7 @@ import { marcarOsConcluidaLocal } from './db/osConcluidasLocal';
 import type { Visita } from '../types/api';
 import { contarPedidosLocaisPendentes } from './db/filaPedidosVenda';
 import { enviarNaoVendasPendentes } from './filaNaoVendas';
+import { enviarAcoesComunicadosPendentes } from './filaComunicados';
 import { contarClientesNovosLocaisPendentes } from './db/filaClientesNovos';
 import { enviarClientesNovosPendentes } from './filaClientesNovos';
 import { enviarCorrecoesPendentes } from './filaCorrecoesLocalizacao';
@@ -169,6 +170,8 @@ export async function processarFilaEnvio(usuarioId: string): Promise<ResultadoFi
     await enviarClientesNovosPendentes(usuarioId).catch(() => undefined);
     // Correção de localização feita sem internet (docs/151): não muda nada na visita, só vai ao gestor.
     await enviarCorrecoesPendentes(usuarioId);
+    // Comunicado lido/confirmado sem internet (docs/159): falha aqui não segura o resto da fila.
+    await enviarAcoesComunicadosPendentes(usuarioId).catch(() => undefined);
   } catch (err) {
     // Rede/API já são tratadas passo a passo dentro de processarVisita (enviarCheckin/
     // enviarRegistro/enviarCheckout, cada um com seu próprio try/catch) — isso aqui é o piso de

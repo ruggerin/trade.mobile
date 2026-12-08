@@ -1,26 +1,22 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { type NavigationProp, useNavigation } from '@react-navigation/native';
-import { useQuery } from '@tanstack/react-query';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { buscarNaoLidos } from '../lib/api/comentarios';
-import { buscarAvisosPedido } from '../lib/api/historicoLoja';
-import type { MainTabsParamList } from '../navigation/MainTabs';
+import { useSino } from '../lib/useComunicados';
 import { cores, neutro } from '../theme';
 
 // Sino de notificações — estilo Instagram/Facebook, no cabeçalho de cada uma das 5 abas em vez
 // de virar uma 6ª aba (docs/29-NOTIFICACOES-MOBILE.md §2/§3). Sempre navega pra dentro da aba
 // Histórico (onde mora a tela de Notificações e o VisitaDetalhe que ela abre) — o `navigate`
 // aninhado troca de aba sozinho quando necessário, sem precisar de getParent().
+// Comentários + avisos de pedido (docs/54) e, com COMUNICADOS ligado, os comunicados não lidos: aí o
+// toque abre a caixa de comunicados, que tem o atalho para os avisos (docs/159, lib/useComunicados.ts).
 export function BotaoNotificacoes() {
-  const navigation = useNavigation<NavigationProp<MainTabsParamList>>();
-  const naoLidosQuery = useQuery({ queryKey: ['comentarios-nao-lidos'], queryFn: buscarNaoLidos, retry: false });
-  // Avisos de pedido (a caminho / entregue, docs/54) — fonte separada, mesmo badge.
-  const avisosPedidoQuery = useQuery({ queryKey: ['avisos-pedido'], queryFn: buscarAvisosPedido, retry: false });
-  const total = (naoLidosQuery.data?.total ?? 0) + (avisosPedidoQuery.data?.total ?? 0);
+  const { total, abrir } = useSino();
 
   return (
     <Pressable
-      onPress={() => navigation.navigate('Historico', { screen: 'Notificacoes' })}
+      onPress={abrir}
+      accessibilityRole="button"
+      accessibilityLabel={total ? `Notificações: ${total} novas` : 'Notificações'}
       hitSlop={10}
       style={styles.botao}
     >

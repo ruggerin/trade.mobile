@@ -8,10 +8,10 @@ import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { formatarIndicador, SeloSituacao, Trilho } from '../components/BarraMeta';
 import { NaoVendasRecusadas } from '../components/NaoVendasRecusadas';
+import { BlocoDoTrade } from '../components/inicio/BlocoDoTrade';
+import { Blocos, type BlocoDoInicio } from '../components/inicio/Blocos';
 import { usePedidosNaFila } from '../components/PedidosNaFila';
 import { dataLocal } from '../lib/acompanhamentos';
-import { buscarAvisosPedido } from '../lib/api/historicoLoja';
-import { buscarNaoLidos } from '../lib/api/comentarios';
 import { buscarCadastroClienteLigado } from '../lib/api/clientesNovos';
 import { buscarMinhasMetas } from '../lib/api/metas';
 import { listarMeusPedidosVenda, listarTodosMeusPedidosVenda } from '../lib/api/pedidosVenda';
@@ -26,6 +26,7 @@ import { formatarMoeda } from '../lib/pedidoVenda';
 import { modoSupervisor } from '../lib/modoSupervisor';
 import { usePendenciasEnvio } from '../lib/useFilaEnvioAtualizada';
 import { useRecarregarAoFocar } from '../lib/useRecarregarAoFocar';
+import { useSino } from '../lib/useComunicados';
 import { xpVisivel } from '../lib/xp';
 import type { MainTabsParamList } from '../navigation/MainTabs';
 import type { VendasStackParamList } from '../navigation/VendasStack';
@@ -69,8 +70,9 @@ export function HomeVendedorScreen({ navigation }: Props) {
     queryFn: async () => (await listarMeusPedidosVenda({ status: ['RASCUNHO', 'PENDENTE_AUTORIZACAO'], per_page: 100 })).pedidos_venda,
   });
   const metasQuery = useQuery({ queryKey: ['metas', periodoDe(agora)], queryFn: () => buscarMinhasMetas(periodoDe(agora)), retry: false });
-  const naoLidosQuery = useQuery({ queryKey: ['comentarios-nao-lidos'], queryFn: buscarNaoLidos, retry: false });
-  const avisosQuery = useQuery({ queryKey: ['avisos-pedido'], queryFn: buscarAvisosPedido, retry: false });
+  // Sino (docs/29 + docs/159): comentários e avisos de pedido; com COMUNICADOS ligado, também os
+  // comunicados não lidos, e o toque abre a caixa de comunicados.
+  const sino = useSino();
   // Cliente novo (docs/147): só com PEDIDO_VENDA_CADASTRO_CLIENTE ligado (do cache sem internet).
   const clienteNovoQuery = useQuery({ queryKey: ['cadastro-cliente-ligado'], queryFn: buscarCadastroClienteLigado, retry: false });
   const { atualizando, puxarParaAtualizar } = useRecarregarAoFocar(clientesQuery.refetch, pedidosQuery.refetch, abertosQuery.refetch, metasQuery.refetch);
@@ -86,7 +88,7 @@ export function HomeVendedorScreen({ navigation }: Props) {
     () => pendenciasDoVendedor([...(abertosQuery.data ?? []), ...pedidos], pedidosNaFila, new Date()),
     [abertosQuery.data, pedidos, pedidosNaFila],
   );
-  const notificacoes = (naoLidosQuery.data?.total ?? 0) + (avisosQuery.data?.total ?? 0);
+  const notificacoes = sino.total;
   const pendenteEnvio = envio.pendentes + pedidosNaFila.length > 0;
   const semDados = pedidosQuery.isError && !pedidosQuery.data;
   const primeiroNome = (usuario?.nome ?? '').split(' ')[0];
@@ -116,7 +118,7 @@ export function HomeVendedorScreen({ navigation }: Props) {
     relatorios: () => navigation.navigate('Relatorios'),
     metas: () => navigation.navigate('Metas'),
     pontos: () => abas.navigate('Pontos'),
-    notificacoes: () => abas.navigate('Historico', { screen: 'Notificacoes' }),
+    notificacoes: sino.abrir,
     perfil: () => abas.navigate('Perfil'),
   };
 
@@ -128,6 +130,17 @@ export function HomeVendedorScreen({ navigation }: Props) {
   }
 
   const maiorSemana = Math.max(...semanas.map((s) => s.valor), linhaMeta ?? 0, 1);
+
+  // Blocos do Início V3 (protótipo "Inicio"): cada um aparece só com o recurso ligado na empresa e
+  // some sozinho quando não tem o que mostrar. Saldo flex, comissão prevista e pontos (outras frentes)
+  // entram em `cartoesDaMeta` (abaixo da meta) e `blocosDaCarteira` (abaixo dos atalhos).
+  const cartoesDaMeta: BlocoDoInicio[] = [];
+  const blocosDaCarteira: BlocoDoInicio[] = [
+    {
+      chave: 'do-trade',
+      conteudo: <BlocoDoTrade onAbrirFicha={(cliente) => navigation.navigate('Cliente', { cliente })} onVerTodas={() => navigation.navigate('DoTrade')} />,
+    },
+  ];
 
   return (
     <View style={s.tela}>
@@ -194,6 +207,8 @@ export function HomeVendedorScreen({ navigation }: Props) {
           metasQuery.isSuccess && <Text style={s.semMeta}>Sem meta de valor para {MESES[agora.getMonth()]}. Quando a meta for cadastrada, ela aparece aqui.</Text>
         )}
 
+        <Blocos lista={cartoesDaMeta} />
+
         <View style={s.duas}>
           <CartaoNumero rotulo="Transmitido hoje" valor={semDados ? '—' : formatarMoeda(noHoje.valor)} sub={semDados ? 'sem conexão' : `${noHoje.pedidos} ${noHoje.pedidos === 1 ? 'pedido' : 'pedidos'} · ${noHoje.clientes} ${noHoje.clientes === 1 ? 'cliente' : 'clientes'}`} />
           <CartaoNumero
@@ -251,6 +266,8 @@ export function HomeVendedorScreen({ navigation }: Props) {
           {clienteNovoQuery.data && <Atalho icone="account-plus-outline" titulo="Cliente novo" onPress={() => navigation.navigate('ClientesNovos')} />}
           {xpVisivel(usuario) && <Atalho icone="trophy-outline" titulo="Pontos" onPress={ir.pontos} />}
         </View>
+
+        <Blocos lista={blocosDaCarteira} />
 
         <Secao titulo="Pedidos com pendência" acao="Ver todos" onAcao={ir.pedidos}>
           {pendencias.length === 0 ? (

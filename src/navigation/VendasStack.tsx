@@ -3,6 +3,7 @@ import { BotaoNotificacoes } from '../components/BotaoNotificacoes';
 import { AlertasPedidoScreen, type AlertasPedidoParams } from '../screens/AlertasPedidoScreen';
 import { CarteiraScreen } from '../screens/CarteiraScreen';
 import { DesempenhoScreen } from '../screens/DesempenhoScreen';
+import { DoTradeScreen } from '../screens/DoTradeScreen';
 import { HomeVendedorScreen } from '../screens/HomeVendedorScreen';
 import { MetasScreen } from '../screens/MetasScreen';
 import { CorrigirLocalizacaoScreen, type CorrigirLocalizacaoParams } from '../screens/mapa/CorrigirLocalizacaoScreen';
@@ -63,6 +64,8 @@ export type VendasStackParamList = Omit<PontosVendaStackParamList, 'PontosVendaL
   // docs/151: clientes no mapa e correção de localização.
   MapaClientes: undefined;
   CorrigirLocalizacao: CorrigirLocalizacaoParams;
+  // docs/159: "Ver todas" do bloco "Do trade na sua carteira" do Início.
+  DoTrade: undefined;
 };
 
 const Stack = createNativeStackNavigator<VendasStackParamList>();
@@ -85,6 +88,7 @@ export function VendasStack() {
       <Stack.Screen name="LimiteAumento" component={LimiteAumentoScreen} options={{ title: 'Pedir aumento de limite' }} />
       <Stack.Screen name="MapaClientes" component={MapaClientesScreen} options={{ title: 'Clientes no mapa' }} />
       <Stack.Screen name="CorrigirLocalizacao" component={CorrigirLocalizacaoScreen} options={{ title: 'Corrigir localização' }} />
+      <Stack.Screen name="DoTrade" component={DoTradeScreen} options={{ title: 'Do trade na sua carteira' }} />
       <Stack.Screen name="NaoVenda" component={NaoVendaScreen} options={{ title: 'Não vendeu' }} />
       <Stack.Screen name="PedidoVenda" component={PedidoVendaScreen} options={{ title: 'Pedido' }} />
       <Stack.Screen name="SugestaoPedido" component={SugestaoPedidoScreen} options={{ title: 'Sugestão de pedido' }} />

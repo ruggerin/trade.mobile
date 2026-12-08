@@ -104,6 +104,9 @@ jest.mock('./db/filaCorrecoesLocalizacao', () => ({
 jest.mock('./filaCorrecoesLocalizacao', () => ({
   enviarCorrecoesPendentes: jest.fn().mockResolvedValue({ enviadas: 0, comErro: 0 }),
 }));
+jest.mock('./filaComunicados', () => ({
+  enviarAcoesComunicadosPendentes: jest.fn().mockResolvedValue({ enviadas: 0 }),
+}));
 
 const mockIniciarVisita = iniciarVisita as jest.MockedFunction<typeof iniciarVisita>;
 const mockCriarRegistro = criarRegistro as jest.MockedFunction<typeof criarRegistro>;
@@ -642,7 +645,7 @@ describe('processarFilaEnvio', () => {
 
     async function esperarPassada() {
       // Deixa as promises da passada (mocks resolvidos) e o agendamento rodarem.
-      for (let i = 0; i < 20; i++) await Promise.resolve();
+      for (let i = 0; i < 40; i++) await Promise.resolve();
     }
 
     it('com pendência, tenta de novo sozinha com espera crescente (15 s, 30 s...)', async () => {

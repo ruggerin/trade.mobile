@@ -1,5 +1,7 @@
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { HistoricoScreen } from '../screens/HistoricoScreen';
+import { ComunicadoDetalheScreen, type ComunicadoDetalheParams } from '../screens/comunicados/ComunicadoDetalheScreen';
+import { ComunicadosScreen } from '../screens/comunicados/ComunicadosScreen';
 import { NotificacoesScreen } from '../screens/NotificacoesScreen';
 import { PedidoDetalheScreen, type PedidoDetalheParams } from '../screens/PedidoDetalheScreen';
 import { VisitaDetalheScreen, type VisitaDetalheParams } from '../screens/VisitaDetalheScreen';
@@ -15,6 +17,10 @@ export type HistoricoStackParamList = {
   // Detalhe do pedido do ERP (docs/54) — aberto pelo cartão da loja ou pelo sino.
   PedidoDetalhe: PedidoDetalheParams;
   Notificacoes: undefined;
+  // Comunicados do gestor (docs/159): caixa e detalhe. Aqui pelo mesmo motivo das Notificações: a aba
+  // existe nos dois modos (no de vendas sem barra), então o sino e o toque no push abrem por ela.
+  Comunicados: undefined;
+  ComunicadoDetalhe: ComunicadoDetalheParams;
 };
 
 const Stack = createNativeStackNavigator<HistoricoStackParamList>();
@@ -28,6 +34,8 @@ export function HistoricoStack() {
       <Stack.Screen name="VisitaDetalhe" component={VisitaDetalheScreen} options={{ title: 'Detalhe da visita' }} />
       <Stack.Screen name="PedidoDetalhe" component={PedidoDetalheScreen} options={{ title: 'Pedido' }} />
       <Stack.Screen name="Notificacoes" component={NotificacoesScreen} options={{ title: 'Notificações' }} />
+      <Stack.Screen name="Comunicados" component={ComunicadosScreen} options={{ title: 'Comunicados' }} />
+      <Stack.Screen name="ComunicadoDetalhe" component={ComunicadoDetalheScreen} options={{ title: 'Comunicado' }} />
     </Stack.Navigator>
   );
 }

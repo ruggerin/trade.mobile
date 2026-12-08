@@ -343,6 +343,17 @@ async function abrirEMigrar(): Promise<SQLite.SQLiteDatabase> {
       atualizado_em TEXT NOT NULL
     );
 
+    -- Comunicado lido/confirmado sem internet (docs/159). id = usuario:comunicado:acao (tocar de novo
+    -- não duplica). Sai quando o servidor aceita ou recusa de vez. Ver lib/db/filaComunicados.ts.
+    CREATE TABLE IF NOT EXISTS fila_comunicados (
+      id TEXT PRIMARY KEY NOT NULL,
+      usuario_id TEXT NOT NULL,
+      comunicado_id TEXT NOT NULL,
+      acao TEXT NOT NULL,
+      em TEXT NOT NULL,
+      criado_em TEXT NOT NULL
+    );
+
     -- Planos de pagamento e cobranças (docs/120) — uma linha só, com o JSON da API. Cache de leitura.
     -- A mesma tabela guarda, com id 'motivos_nao_compra', os motivos do "não vendeu".
     CREATE TABLE IF NOT EXISTS condicoes_pagamento (

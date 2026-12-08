@@ -2,9 +2,13 @@ import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useEffect, useState } from 'react';
 import { useAuth } from '../lib/auth/AuthContext';
+import { aConfirmarAoAbrir, type Comunicado } from '../lib/comunicados';
+import { caixaComAcoesLocais, caixaGuardada } from '../lib/filaComunicados';
+import { comunicadosLigados } from '../lib/useComunicados';
 import { avaliarPreparo, preparoCompleto } from '../lib/preparoAparelho';
 import { navegacaoRef } from '../lib/push';
 import { AceiteTermosScreen } from '../screens/AceiteTermosScreen';
+import { ComunicadoImportanteScreen } from '../screens/comunicados/ComunicadoImportanteScreen';
 import { AtualizarAppScreen, DesbloqueioScreen } from '../screens/BloqueioScreen';
 import { LoginScreen } from '../screens/LoginScreen';
 import { PrepararAparelhoScreen } from '../screens/PrepararAparelhoScreen';
@@ -23,6 +27,8 @@ export function RootNavigator() {
   // docs/130 D4 — senha definida por outra pessoa: a troca vem antes das abas (depois do aceite).
   const senhaTemporaria = usuario?.senha_temporaria === true;
   const preparo = usePreparoPendente(isAuthenticated && !bloqueadoPorBiometria && !aceitePendente && !senhaTemporaria);
+  // docs/159 — comunicado que exige confirmação: depois do preparo, antes do Início.
+  const aConfirmar = useComunicadosAConfirmar(isAuthenticated && !bloqueadoPorBiometria && !aceitePendente && !senhaTemporaria && preparo.pendente === false);
 
   return (
     <NavigationContainer ref={navegacaoRef}>
@@ -43,6 +49,11 @@ export function RootNavigator() {
           <Stack.Screen name="Splash" component={SplashScreen} />
         ) : isAuthenticated && preparo.pendente ? (
           <Stack.Screen name="PrepararAparelho">{() => <PrepararAparelhoScreen onConcluir={preparo.concluir} />}</Stack.Screen>
+        ) : isAuthenticated && aConfirmar.lista === null ? (
+          // Lendo a caixa guardada/servidor (no máximo PRAZO_COMUNICADOS_MS): evita piscar o Início.
+          <Stack.Screen name="Splash" component={SplashScreen} />
+        ) : isAuthenticated && (aConfirmar.lista?.length ?? 0) > 0 ? (
+          <Stack.Screen name="ComunicadoImportante">{() => <ComunicadoImportanteScreen comunicados={aConfirmar.lista!} onConcluir={aConfirmar.concluir} />}</Stack.Screen>
         ) : isAuthenticated ? (
           <Stack.Screen name="Main" component={MainTabs} />
         ) : (
@@ -90,3 +101,42 @@ function usePreparoPendente(ativo: boolean): { pendente: boolean | null; conclui
   return { pendente, concluir: () => setPendente(false) };
 }
 
+
+/** Quanto a entrada espera a caixa de comunicados antes de seguir com a guardada (ou sem nada). */
+const PRAZO_COMUNICADOS_MS = 3000;
+
+/**
+ * Comunicados que exigem confirmação e ainda não foram confirmados (docs/159), conferidos UMA vez por
+ * entrada, como o preparo. Só com COMUNICADOS ligado. Rede lenta ou erro nunca trancam o app: segue
+ * com a caixa guardada no aparelho, ou direto para o Início.
+ */
+function useComunicadosAConfirmar(ativo: boolean): { lista: Comunicado[] | null; concluir: () => void } {
+  const { usuario } = useAuth();
+  const [lista, setLista] = useState<Comunicado[] | null>(null);
+  const usuarioId = usuario?.id;
+  const ligado = comunicadosLigados(usuario);
+
+  useEffect(() => {
+    if (!ativo || !usuarioId) {
+      setLista(null);
+      return;
+    }
+    if (!ligado) {
+      setLista([]);
+      return;
+    }
+    let cancelado = false;
+    const prazo = new Promise<null>((resolve) => setTimeout(() => resolve(null), PRAZO_COMUNICADOS_MS));
+    void Promise.race([caixaComAcoesLocais(usuarioId).catch(() => null), prazo])
+      .then(async (caixa) => caixa ?? (await caixaGuardada(usuarioId).catch(() => null)))
+      .then((caixa) => !cancelado && setLista(caixa?.habilitado ? aConfirmarAoAbrir(caixa.comunicados) : []))
+      .catch(() => !cancelado && setLista([]));
+    return () => {
+      cancelado = true;
+    };
+    // Só na entrada (como o preparo): confirmar depois não volta a trancar.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ativo, usuarioId, ligado]);
+
+  return { lista, concluir: () => setLista([]) };
+}
