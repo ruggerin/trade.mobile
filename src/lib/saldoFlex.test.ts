@@ -117,3 +117,24 @@ describe('extrato', () => {
     expect(textoCredito(0)).toBe('não volta ao saldo');
   });
 });
+
+describe('saldo ainda não carregado no aparelho (revisão docs/160)', () => {
+  it('sem saldo conhecido não trava nem manda para autorização, mesmo com IMPEDE e limite 0', () => {
+    const a = avaliarFlex(null, -5, { ...politica, limite_negativo: 0, sem_saldo: 'IMPEDE' });
+    expect(a.saldoConhecido).toBe(false);
+    expect(a.impedeEnvio).toBe(false);
+    expect(a.requerAutorizacao).toBe(false);
+    expect(a.liquido).toBe(-5);
+  });
+
+  it('com saldo conhecido a avaliação segue a de antes', () => {
+    const a = avaliarFlex(0, -5, { ...politica, limite_negativo: 0, sem_saldo: 'IMPEDE' });
+    expect(a.saldoConhecido).toBe(true);
+    expect(a.impedeEnvio).toBe(true);
+  });
+
+  it('saldoParaOPedido devolve null sem o saldo do servidor (não conta com R$ 0)', () => {
+    expect(saldoParaOPedido(null, [], null, null)).toBeNull();
+    expect(saldoParaOPedido(0, [], null, null)).toBe(0);
+  });
+});

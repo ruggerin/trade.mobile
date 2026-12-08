@@ -10,6 +10,8 @@ import {
   type CampanhaVendaApp,
 } from './campanhasVenda';
 
+const FIXTURE_PARIDADE_SHA256 = '2e679f793b363c8c853438af66d11531f660caecb0ec736d37917a3914468854';
+
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const fixture = require('./campanhasVenda.paridade.json') as {
   produtos: Record<string, { preco_tabela: number | null; ativo?: boolean }>;
@@ -54,6 +56,17 @@ function campanhaDoCaso(c: (typeof fixture.casos)[number]['campanhas'][number], 
 
 describe('paridade com CampanhasVenda::aplicar (mesmos casos da API)', () => {
   it('tem casos', () => expect(fixture.casos.length).toBeGreaterThan(10));
+
+  // O MESMO hash está em api/tests/Feature/Doc160CampanhasAppTest.php (FIXTURE_PARIDADE_SHA256):
+  // mudou uma cópia da fixture e não a outra, um dos dois testes falha.
+  it('a fixture é a mesma da API (SHA-256, fim de linha LF)', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { createHash } = require('crypto') as typeof import('crypto');
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { readFileSync } = require('fs') as typeof import('fs');
+    const conteudo = readFileSync(`${__dirname}/campanhasVenda.paridade.json`, 'utf8').replace(/\r\n/g, '\n');
+    expect(createHash('sha256').update(conteudo, 'utf8').digest('hex')).toBe(FIXTURE_PARIDADE_SHA256);
+  });
 
   it.each(fixture.casos.map((c) => [c.nome, c] as const))('%s', (_nome, caso) => {
     const campanhas = caso.campanhas.map((c, i) => campanhaDoCaso(c, i + 1));

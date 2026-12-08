@@ -12,6 +12,7 @@ import { OfertaBiometriaModal } from '../components/OfertaBiometriaModal';
 import { PermissaoRastreamentoModal } from '../components/PermissaoRastreamentoModal';
 import { AvisoRastreamento, BloqueioRastreamento } from '../components/RastreamentoExigencia';
 import { atualizarCatalogoVendaSeNecessario } from '../lib/api/produtosAuditoria';
+import { guardarSaldoFlexNoAparelho } from '../lib/api/saldoFlex';
 import { buscarPontuacaoHoje } from '../lib/api/xp';
 import { useAuth } from '../lib/auth/AuthContext';
 import { modoVendas, podeTirarPedido } from '../lib/pedidoVenda';
@@ -116,7 +117,10 @@ export function MainTabs() {
   // Só para quem emite pedido; baixa de novo quando passa da validade, nunca trava a tela.
   const tiraPedido = podeTirarPedido(usuario);
   useEffect(() => {
-    if (tiraPedido) void atualizarCatalogoVendaSeNecessario();
+    if (!tiraPedido) return;
+    void atualizarCatalogoVendaSeNecessario();
+    // Saldo flex (docs/160): guardado na abertura para o pedido sem internet partir do saldo real.
+    void guardarSaldoFlexNoAparelho();
   }, [tiraPedido, usuario?.id]);
 
   // Sincronização automática silenciosa de LEITURA (Fase 1, docs/07-ORDEM-DE-SERVICO.md) — ao

@@ -68,9 +68,12 @@ export function usePedidoCampanhasFlex(opcoes: {
 
   const ligado = politica.habilitado || campanhasLigadas;
   const participaFlex = politica.habilitado && !bonificacao && !orcamento;
+  // Sem o saldo no aparelho (carregando, erro ou sem internet e nunca guardado) não conta com R$ 0:
+  // `saldoBase = null` deixa o flex "a conferir no envio" (não trava o item nem o envio).
+  const saldoServidor = typeof saldoQuery.data?.saldo === 'number' ? saldoQuery.data.saldo : null;
   const saldoBase = useMemo(
-    () => saldoParaOPedido(saldoQuery.data?.saldo ?? 0, filaParaFlex(fila), uuidAparelho, pedido?.flex_valor ?? null),
-    [saldoQuery.data, fila, uuidAparelho, pedido?.flex_valor],
+    () => saldoParaOPedido(saldoServidor, filaParaFlex(fila), uuidAparelho, pedido?.flex_valor ?? null),
+    [saldoServidor, fila, uuidAparelho, pedido?.flex_valor],
   );
 
   const ctx: ContextoResumo = useMemo(
@@ -117,7 +120,6 @@ export function usePedidoCampanhasFlex(opcoes: {
     flexLigado: politica.habilitado,
     participaFlex,
     saldoBase,
-    saldoCarregado: saldoQuery.isSuccess,
     resumo,
     simular,
     infoCard,

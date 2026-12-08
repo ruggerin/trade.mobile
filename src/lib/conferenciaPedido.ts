@@ -66,7 +66,8 @@ export interface ContextoConferencia {
   // Saldo flex ligado e o pedido participa (docs/160): com o saldo cobrindo, item abaixo do mínimo
   // não pede autorização (espelho de SaldoFlex no envio); sem cobrir, AUTORIZA pede e IMPEDE barra.
   // Ausente = como antes.
-  flex?: { coberto: boolean; semSaldo: 'AUTORIZA' | 'IMPEDE'; liquido: number; disponivel: number } | null;
+  // `saldoConhecido: false` = o aparelho ainda não tem o saldo: nada trava pelo flex, o servidor confere.
+  flex?: { coberto: boolean; semSaldo: 'AUTORIZA' | 'IMPEDE'; liquido: number; disponivel: number; saldoConhecido?: boolean } | null;
 }
 
 const ESTOQUE_VELHO_MS = 24 * 60 * 60 * 1000;
@@ -132,7 +133,9 @@ export function avisosDaLinha(l: LinhaParaConferir, ctx: Pick<ContextoConferenci
     }
   }
   if (l.preco > 0 && l.preco < l.piso - 1e-9) {
-    if (ctx.flex?.coberto) out.push({ nivel: 'avisa', texto: 'Abaixo do preço mínimo, coberto pelo saldo flex: não precisa de autorização.', alvo, tipo: 'coberto_flex' });
+    if (ctx.flex && ctx.flex.saldoConhecido === false) {
+      out.push({ nivel: 'info', texto: 'Abaixo do preço mínimo: o servidor confere com o saldo flex no envio; se não cobrir, vai para autorização.', alvo, tipo: 'preco_abaixo_minimo' });
+    } else if (ctx.flex?.coberto) out.push({ nivel: 'avisa', texto: 'Abaixo do preço mínimo, coberto pelo saldo flex: não precisa de autorização.', alvo, tipo: 'coberto_flex' });
     else out.push({ nivel: 'info', texto: 'Abaixo do preço mínimo: vai para autorização.', alvo, tipo: 'preco_abaixo_minimo' });
   }
   return out;
@@ -164,7 +167,13 @@ export function conferirPedido(linhas: LinhaParaConferir[], ctx: ContextoConfere
   for (const l of linhas) {
     for (const a of avisosDaLinha(l, ctx)) out.push({ ...a, texto: `${l.descricao}: ${a.texto}` });
   }
-  if (ctx.flex && !ctx.flex.coberto) {
+  if (ctx.flex && ctx.flex.saldoConhecido === false) {
+    // Saldo não carregado (sem internet e sem cache, ou ainda carregando): não barra nem manda para
+    // autorização por conta de um saldo que o aparelho não sabe; o servidor confere ao receber.
+    if (ctx.flex.liquido < 0) {
+      out.push({ nivel: 'info', texto: `Saldo flex não carregado no aparelho: o pedido usa ${moeda(-ctx.flex.liquido)} e o servidor confere no envio.`, alvo: 'produtos' });
+    }
+  } else if (ctx.flex && !ctx.flex.coberto) {
     const texto = `Saldo flex insuficiente: o pedido usa ${moeda(-ctx.flex.liquido)} e o disponível é ${moeda(ctx.flex.disponivel)}.`;
     out.push(
       ctx.flex.semSaldo === 'IMPEDE'

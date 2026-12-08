@@ -1,5 +1,5 @@
 {
-  "sobre": "Casos de paridade das campanhas de venda (docs/153 §3.2, docs/160). O MESMO arquivo existe na API (tests/Fixtures/campanhas-venda-paridade.json, rodado por Doc160CampanhasParidadeTest pelo POST /pedidos-venda) e no app (src/lib/campanhasVenda.paridade.json, rodado por campanhasVenda.test.ts com aplicarCampanhas). Quantidades em unidade, preços por unidade. Mudou a regra: mude os dois arquivos juntos.",
+  "sobre": "Casos de paridade das campanhas de venda (docs/153 §3.2, docs/160). O MESMO arquivo existe na API (tests/Fixtures/campanhas-venda-paridade.json, rodado por Doc160CampanhasAppTest::test_paridade_com_o_calculo_do_app pelo POST /pedidos-venda) e no app (src/lib/campanhasVenda.paridade.json, rodado por campanhasVenda.test.ts com aplicarCampanhas). Quantidades em unidade, preços por unidade. Mudou a regra: mude os dois arquivos juntos e atualize o SHA-256 (fim de linha LF) gravado nos dois testes (FIXTURE_PARIDADE_SHA256), que falham quando só uma cópia muda.",
   "produtos": {
     "A": { "preco_tabela": 10 },
     "B": { "preco_tabela": 5 },

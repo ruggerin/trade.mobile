@@ -89,3 +89,27 @@ it('precoInformadoDoItem usa o preço que o vendedor digitou quando o servidor a
   expect(precoInformadoDoItem({ preco: 9.5, campanha: { preco_informado: 10 } as never })).toBe(10);
   expect(precoInformadoDoItem({ preco: 9.5, campanha: null } as never)).toBe(9.5);
 });
+
+describe('saldo flex indefinido (carregando, erro ou sem internet e sem cache)', () => {
+  const impede = { habilitado: true, credito_pct: 50, limite_negativo: 0, sem_saldo: 'IMPEDE' as const };
+
+  it('preço abaixo da tabela não trava o item nem o pedido: fica a conferir no envio', () => {
+    const r = resumirPedido([linha({ precoInformado: 9 })], ctx({ campanhas: [], politica: impede, saldoBase: null }));
+    expect(r.flex).not.toBeNull();
+    expect(r.flex!.saldoConhecido).toBe(false);
+    expect(r.flex!.impedeEnvio).toBe(false);
+    expect(r.flex!.requerAutorizacao).toBe(false);
+    expect(r.flex!.liquido).toBeLessThan(0);
+
+    const sim = simularItem(linha({ precoInformado: 9 }), [], ctx({ campanhas: [], politica: impede, saldoBase: null }), 1, 'un');
+    expect(sim.flex!.saldoConhecido).toBe(false);
+    expect(sim.flex!.impedeEnvio).toBe(false);
+    expect(sim.flex!.requerAutorizacao).toBe(false);
+  });
+
+  it('com o saldo carregado em R$ 0 e IMPEDE o mesmo preço trava (comportamento mantido)', () => {
+    const r = resumirPedido([linha({ precoInformado: 9 })], ctx({ campanhas: [], politica: impede, saldoBase: 0 }));
+    expect(r.flex!.saldoConhecido).toBe(true);
+    expect(r.flex!.impedeEnvio).toBe(true);
+  });
+});

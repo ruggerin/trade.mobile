@@ -92,3 +92,25 @@ describe('conferência do pedido (docs/120 §6)', () => {
     expect(conferirPedido([], ctx({ regras: r, creditoDisponivel: 1, usaCredito: false }))).toEqual([]);
   });
 });
+
+describe('saldo flex não carregado no aparelho (revisão docs/160)', () => {
+  const flexDesconhecido = { coberto: false, semSaldo: 'IMPEDE' as const, liquido: -10, disponivel: 0, saldoConhecido: false };
+
+  it('não inclui o "impede" do saldo insuficiente: o servidor confere no envio', () => {
+    const pontos = conferirPedido([linha()], ctx({ flex: flexDesconhecido }));
+    expect(pontos.some((p) => p.nivel === 'impede')).toBe(false);
+    expect(pontos.some((p) => p.tipo === 'saldo_flex_insuficiente')).toBe(false);
+    expect(pontos.some((p) => p.texto.includes('servidor confere no envio'))).toBe(true);
+  });
+
+  it('com o saldo conhecido e insuficiente, IMPEDE segue barrando', () => {
+    const pontos = conferirPedido([linha()], ctx({ flex: { ...flexDesconhecido, saldoConhecido: true } }));
+    expect(pontos.some((p) => p.nivel === 'impede' && p.tipo === 'saldo_flex_insuficiente')).toBe(true);
+  });
+
+  it('item abaixo do mínimo sem saldo conhecido não diz que o flex cobre', () => {
+    const a = avisosDaLinha(linha({ preco: 8, piso: 9 }), { filialNome: null, filialVendeSemEstoque: false, flex: flexDesconhecido });
+    expect(a.some((p) => p.tipo === 'coberto_flex')).toBe(false);
+    expect(a.some((p) => p.tipo === 'preco_abaixo_minimo')).toBe(true);
+  });
+});

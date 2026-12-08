@@ -74,8 +74,9 @@ export interface ContextoResumo {
   politica: PoliticaFlex;
   // O pedido mexe no saldo (flex ligado, não é orçamento nem bonificação).
   participaFlex: boolean;
-  // Saldo de partida (servidor − fila do aparelho − o que este pedido já lançou).
-  saldoBase: number;
+  // Saldo de partida (servidor − fila do aparelho − o que este pedido já lançou). `null` = o aparelho
+  // ainda não tem o saldo (carregando, erro, sem internet e sem cache): o flex fica a conferir no envio.
+  saldoBase: number | null;
   // Campanhas como o servidor gravou (pedido salvo, sem mudança na tela): mostra o que ele devolveu.
   doServidor?: ResultadoCampanhas | null;
 }
@@ -315,6 +316,8 @@ export interface SimulacaoItem {
     coberto: boolean;
     requerAutorizacao: boolean;
     impedeEnvio: boolean;
+    // false: saldo não carregado no aparelho; `antes`/`depois` vêm zerados e o servidor confere no envio.
+    saldoConhecido: boolean;
     creditoPct: number;
     limite: number;
   } | null;
@@ -339,7 +342,7 @@ export function simularItem(linha: LinhaResumo, outras: LinhaResumo[], ctx: Cont
   let flex: SimulacaoItem['flex'] = null;
   if (com.flex) {
     const sem = resumirPedido(outras.filter((l) => l.produtoId !== linha.produtoId), ctxLocal);
-    const antes = centavos(ctx.saldoBase + (sem.flex?.liquido ?? 0));
+    const antes = ctx.saldoBase === null ? 0 : centavos(ctx.saldoBase + (sem.flex?.liquido ?? 0));
     const valor = situacao.valorFlex ?? 0;
     flex = {
       antes,
@@ -348,6 +351,7 @@ export function simularItem(linha: LinhaResumo, outras: LinhaResumo[], ctx: Cont
       coberto: com.flex.coberto,
       requerAutorizacao: com.flex.requerAutorizacao,
       impedeEnvio: com.flex.impedeEnvio,
+      saldoConhecido: com.flex.saldoConhecido,
       creditoPct: ctx.politica.credito_pct,
       limite: ctx.politica.limite_negativo,
     };

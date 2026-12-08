@@ -71,7 +71,7 @@ export function DetalheItem({
       regras,
       filialNome,
       filialVendeSemEstoque,
-      flex: sim?.flex ? { coberto: sim.flex.coberto, semSaldo: sim.flex.impedeEnvio ? 'IMPEDE' : 'AUTORIZA', liquido: 0, disponivel: 0 } : null,
+      flex: sim?.flex ? { coberto: sim.flex.coberto, semSaldo: sim.flex.impedeEnvio ? 'IMPEDE' : 'AUTORIZA', liquido: 0, disponivel: 0, saldoConhecido: sim.flex.saldoConhecido } : null,
     }),
     ...avisosFlexDoItem(sim),
   ];

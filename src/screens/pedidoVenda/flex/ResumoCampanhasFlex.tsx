@@ -94,18 +94,22 @@ export function CampanhasEFlexFechar({ resumo, onCompletar, onExtrato, cartoesEx
         <View style={s.cartoes}>
           {flex && (
             <Pressable
-              style={[s.saldo, !flex.coberto && { borderColor: flex.impedeEnvio ? cores.erroBorda : cores.acentoBorda }]}
+              style={[s.saldo, flex.saldoConhecido && !flex.coberto && { borderColor: flex.impedeEnvio ? cores.erroBorda : cores.acentoBorda }]}
               onPress={onExtrato ?? undefined}
               disabled={!onExtrato}
               accessibilityRole={onExtrato ? 'button' : undefined}
-              accessibilityLabel={`Saldo flex: ${flex.liquido < 0 ? 'sai' : 'volta'} ${formatarMoeda(Math.abs(flex.liquido))}, você fica com ${formatarMoeda(flex.saldoApos)}`}
+              accessibilityLabel={`Saldo flex: ${flex.liquido < 0 ? 'sai' : 'volta'} ${formatarMoeda(Math.abs(flex.liquido))}, ${flex.saldoConhecido ? `você fica com ${formatarMoeda(flex.saldoApos)}` : 'saldo não carregado, o servidor confere no envio'}`}
             >
               <Text style={s.saldoRotulo}>Saldo flex</Text>
               <Text style={[s.saldoValor, { color: flex.liquido < 0 ? cores.erroTexto : flex.liquido > 0 ? cores.sucessoTexto : cores.texto }]}>
                 {flex.liquido === 0 ? 'R$ 0,00' : `${flex.liquido > 0 ? '+' : '−'}${formatarMoeda(Math.abs(flex.liquido))}`}
               </Text>
-              <Text style={[s.saldoSub, flex.saldoApos < 0 && { color: cores.erroTexto }]}>você fica com {formatarMoeda(flex.saldoApos)}</Text>
-              {!flex.coberto && (
+              {flex.saldoConhecido ? (
+                <Text style={[s.saldoSub, flex.saldoApos < 0 && { color: cores.erroTexto }]}>você fica com {formatarMoeda(flex.saldoApos)}</Text>
+              ) : (
+                <Text style={s.saldoSub}>Saldo não carregado: o servidor confere no envio.</Text>
+              )}
+              {flex.saldoConhecido && !flex.coberto && (
                 <Text style={[s.saldoSub, { color: flex.impedeEnvio ? cores.erroTexto : cores.acentoTexto }]}>
                   {flex.impedeEnvio ? 'Passa do limite: reduza o desconto para enviar.' : 'Passa do limite: vai para autorização.'}
                 </Text>

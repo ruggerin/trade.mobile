@@ -373,7 +373,9 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
     filialVendeSemEstoque: filial?.aceita_venda_sem_estoque ?? false,
     faltaPlano: !!regras?.exige_plano && !plano && (condicoes?.planos_pagamento.length ?? 0) > 0,
     tipoVenda,
-    flex: flexDoPedido ? { coberto: flexDoPedido.coberto, semSaldo: flexCampanhas.politica.sem_saldo, liquido: flexDoPedido.liquido, disponivel: flexDoPedido.disponivel } : null,
+    flex: flexDoPedido
+      ? { coberto: flexDoPedido.coberto, semSaldo: flexCampanhas.politica.sem_saldo, liquido: flexDoPedido.liquido, disponivel: flexDoPedido.disponivel, saldoConhecido: flexDoPedido.saldoConhecido }
+      : null,
   };
   const conferencia: PontoConferencia[] = conferirPedido(linhas.map((l) => paraConferir(l, ajusteDe(l))), contexto);
   const avisosPorItem = new Map(linhas.map((l) => [l.produtoId, avisosDaLinha(paraConferir(l, ajusteDe(l)), contexto)]));

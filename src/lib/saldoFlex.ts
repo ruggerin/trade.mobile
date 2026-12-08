@@ -77,10 +77,20 @@ export interface AvaliacaoFlex {
   // O que o envio faz: AUTORIZA vai para autorização; IMPEDE não deixa enviar.
   requerAutorizacao: boolean;
   impedeEnvio: boolean;
+  // false = o aparelho ainda não tem o saldo (carregando, erro ou sem internet e sem cache): o flex
+  // fica "a conferir no envio" — não trava o item nem o envio e não manda para autorização; o servidor
+  // confere com o saldo dele ao receber. Os valores de saldo vêm zerados e a tela não os mostra.
+  saldoConhecido: boolean;
 }
 
-/** Cobre = líquido ≥ 0 ou saldo + líquido ≥ −limite (com a mesma folga de centavo do servidor). */
-export function avaliarFlex(saldo: number, liquido: number, politica: PoliticaFlex): AvaliacaoFlex {
+/**
+ * Cobre = líquido ≥ 0 ou saldo + líquido ≥ −limite (com a mesma folga de centavo do servidor).
+ * Saldo `null` (não carregado): nada trava nem pede autorização; `saldoConhecido = false`.
+ */
+export function avaliarFlex(saldo: number | null, liquido: number, politica: PoliticaFlex): AvaliacaoFlex {
+  if (saldo === null) {
+    return { saldo: 0, disponivel: 0, liquido, saldoApos: 0, coberto: false, requerAutorizacao: false, impedeEnvio: false, saldoConhecido: false };
+  }
   const limite = Math.max(0, politica.limite_negativo);
   const saldoApos = arredondar(saldo + liquido, 2);
   const coberto = liquido >= 0 || saldoApos >= -limite - 0.004;
@@ -92,6 +102,7 @@ export function avaliarFlex(saldo: number, liquido: number, politica: PoliticaFl
     coberto,
     requerAutorizacao: !coberto && politica.sem_saldo === 'AUTORIZA',
     impedeEnvio: !coberto && politica.sem_saldo === 'IMPEDE',
+    saldoConhecido: true,
   };
 }
 
@@ -122,7 +133,11 @@ export function liquidoDaFila(fila: PedidoNaFilaFlex[], excetoId?: string | null
  * já lançou no servidor (pedido aprovado que voltou para edição), sem o lançamento dele — a edição
  * estorna e o reenvio lança de novo.
  */
-export function saldoParaOPedido(saldoServidor: number, fila: PedidoNaFilaFlex[], pedidoAtualId: string | null, lancadoDoPedido: number | null): number {
+export function saldoParaOPedido(saldoServidor: number, fila: PedidoNaFilaFlex[], pedidoAtualId: string | null, lancadoDoPedido: number | null): number;
+export function saldoParaOPedido(saldoServidor: number | null, fila: PedidoNaFilaFlex[], pedidoAtualId: string | null, lancadoDoPedido: number | null): number | null;
+export function saldoParaOPedido(saldoServidor: number | null, fila: PedidoNaFilaFlex[], pedidoAtualId: string | null, lancadoDoPedido: number | null): number | null {
+  // Sem o saldo do servidor (nunca carregado) não há de onde partir: o flex fica a conferir no envio.
+  if (saldoServidor === null) return null;
   return arredondar(saldoServidor + liquidoDaFila(fila, pedidoAtualId) - (lancadoDoPedido ?? 0), 2);
 }
 
