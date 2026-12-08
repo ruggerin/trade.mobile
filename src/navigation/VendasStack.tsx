@@ -2,6 +2,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { BotaoNotificacoes } from '../components/BotaoNotificacoes';
 import { AlertasPedidoScreen, type AlertasPedidoParams } from '../screens/AlertasPedidoScreen';
 import { CarteiraScreen } from '../screens/CarteiraScreen';
+import { ComissaoScreen } from '../screens/ComissaoScreen';
 import { DesempenhoScreen } from '../screens/DesempenhoScreen';
 import { DoTradeScreen } from '../screens/DoTradeScreen';
 import { HomeVendedorScreen } from '../screens/HomeVendedorScreen';
@@ -60,6 +61,8 @@ export type VendasStackParamList = Omit<PontosVendaStackParamList, 'PontosVendaL
   RelatorioVendas: undefined;
   RelatorioPositivacao: undefined;
   RelatorioCortes: undefined;
+  // Comissão prevista (docs/163): aberta pelo cartão do Início.
+  Comissao: undefined;
   Cliente: ClienteParams;
   LimiteAumento: LimiteAumentoParams;
   NaoVenda: NaoVendaParams;
@@ -92,6 +95,7 @@ export function VendasStack() {
       <Stack.Screen name="RelatorioVendas" component={VendaPeriodoScreen} options={{ title: 'Venda por período' }} />
       <Stack.Screen name="RelatorioPositivacao" component={PositivacaoScreen} options={{ title: 'Positivação' }} />
       <Stack.Screen name="RelatorioCortes" component={CortesScreen} options={{ title: 'Cortes e faltas' }} />
+      <Stack.Screen name="Comissao" component={ComissaoScreen} options={{ title: 'Comissão prevista' }} />
       <Stack.Screen name="Cliente" component={ClienteScreen} options={{ title: 'Cliente' }} />
       <Stack.Screen name="LimiteAumento" component={LimiteAumentoScreen} options={{ title: 'Pedir aumento de limite' }} />
       <Stack.Screen name="MapaClientes" component={MapaClientesScreen} options={{ title: 'Clientes no mapa' }} />

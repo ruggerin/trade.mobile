@@ -6,6 +6,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { CartaoComissao } from '../components/CartaoComissao';
 import { formatarIndicador, SeloSituacao, Trilho } from '../components/BarraMeta';
 import { NaoVendasRecusadas } from '../components/NaoVendasRecusadas';
 import { BlocoDoTrade } from '../components/inicio/BlocoDoTrade';
@@ -242,6 +243,8 @@ export function HomeVendedorScreen({ navigation }: Props) {
 
         {/* Saldo flex (docs/160): só com PEDIDO_VENDA_SALDO_FLEX ligado; abre o extrato. */}
         <CartaoSaldoFlex onPress={() => navigation.navigate('ExtratoFlex')} />
+        {/* Comissão prevista (docs/163): só com PEDIDO_VENDA_COMISSAO; o próprio cartão decide. */}
+        <CartaoComissao onAbrir={() => navigation.navigate('Comissao')} />
 
         {!semDados && (
           <View style={s.cartao}>

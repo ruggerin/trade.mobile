@@ -509,6 +509,8 @@ export interface ProdutoCatalogo {
   por_filial?: ProdutoNaFilial[];
   // Preço por região nas 7 colunas (docs/120 §4.6); regiao_id nulo = tabela geral.
   precos?: PrecoRegiao[];
+  // Comissão prevista (docs/163): % do ERP, só na busca do pedido com PEDIDO_VENDA_COMISSAO ligado.
+  percentual_comissao?: number | null;
 }
 
 export interface ProdutoNaFilial {

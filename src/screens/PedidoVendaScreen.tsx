@@ -82,6 +82,7 @@ import { usePedidoPorFoto } from './pedidoVenda/porFoto/usePedidoPorFoto';
 import { TicketPedido, type ChaveCondicao } from './pedidoVenda/TicketPedido';
 import { Aviso } from './pedidoVenda/ui';
 import { AbaFecharVendedor } from './pedidoVenda/vendedor/AbaFecharVendedor';
+import { useComissaoDoPedido } from './pedidoVenda/vendedor/useComissaoDoPedido';
 import { AbaProdutosVendedor } from './pedidoVenda/vendedor/AbaProdutosVendedor';
 import { FolhaOrcamento } from './pedidoVenda/vendedor/FolhaOrcamento';
 import { HistoricoCompraFolha } from './pedidoVenda/vendedor/HistoricoCompraFolha';
@@ -368,6 +369,9 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
     }
     return { total: Math.round(total * 100) / 100, volumes, abaixo, invalidos };
   }, [linhas, resumoCF, flexDoPedido?.coberto]);
+
+  // Comissão prevista no Fechar do vendedor (docs/163); null com o parâmetro desligado.
+  const comissaoPrevista = useComissaoDoPedido(linhas);
 
   const minimos = [plano, cobranca].filter((c): c is PlanoPagamento | Cobranca => !!c?.valor_minimo);
   const maiorMinimo = minimos.sort((a, b) => (b.valor_minimo ?? 0) - (a.valor_minimo ?? 0))[0] ?? null;
@@ -1196,6 +1200,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
             onSalvarRascunho={editavel && !soOrcamento ? salvarRascunho : null}
             rascunhoDesabilitado={salvando || (!!pedidoId && !alterado)}
             outrasAcoes={acoesFechar.filter((a) => a.rotulo !== 'Salvar rascunho')}
+            comissao={vendedor ? comissaoPrevista : null}
           />
         )}
         {abaAtual === 'fechar' && !vendedor && (

@@ -43,6 +43,7 @@ export function AbaFecharVendedor({
   onSalvarRascunho,
   rascunhoDesabilitado,
   outrasAcoes,
+  comissao = null,
 }: {
   situacao: ReactNode;
   editavel: boolean;
@@ -65,6 +66,8 @@ export function AbaFecharVendedor({
   onSalvarRascunho: (() => void) | null;
   rascunhoDesabilitado: boolean;
   outrasAcoes: AcaoFechar[];
+  // Comissão prevista (docs/163): null = PEDIDO_VENDA_COMISSAO desligado, a linha não aparece.
+  comissao?: { valor: string; sub: string } | null;
 }) {
   const grupos: GrupoAlerta[] = ['impede', 'atencao', 'autorizacao'];
   const pior: GrupoAlerta | null = contagem.impede ? 'impede' : contagem.autorizacao ? 'autorizacao' : contagem.atencao ? 'atencao' : null;
@@ -133,6 +136,7 @@ export function AbaFecharVendedor({
             <Celula rotulo="Total" valor={formatarMoeda(valores.total)} />
           </>
         )}
+        {comissao && <Celula rotulo="Comissão prevista" sub={comissao.sub} valor={comissao.valor} />}
       </Grupo>
 
       {campanhasFlex && <CampanhasEFlexFechar {...campanhasFlex} onCompletar={editavel ? campanhasFlex.onCompletar : null} />}

@@ -60,6 +60,13 @@ const mockBuscarPontuacao = jest.fn(async () => ({
   regras: [], pedidos_hoje: [], dica: null,
 }));
 jest.mock('../lib/api/pontosVendedor', () => ({ buscarPontuacaoVendedor: () => mockBuscarPontuacao() }));
+// docs/163: cartão "Comissão prevista" só com PEDIDO_VENDA_COMISSAO ligado.
+let mockComissaoLigada = false;
+let mockComissao: unknown = { habilitado: false };
+jest.mock('../lib/api/comissaoPrevista', () => ({
+  buscarComissaoLigada: jest.fn(async () => mockComissaoLigada),
+  buscarComissaoPrevista: jest.fn(async () => mockComissao),
+}));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
@@ -115,6 +122,8 @@ beforeEach(() => {
     ],
   });
   mockFlexLigado = false;
+  mockComissaoLigada = false;
+  mockComissao = { habilitado: false };
 });
 
 it('docs/159: tudo desligado = Início igual a hoje (sino abre as notificações, sem bloco do trade)', async () => {
@@ -205,6 +214,32 @@ it('cartão "Minha pontuação" só com os pontos do vendedor ligados, e abre a 
     arvore.root.findByProps({ accessibilityLabel: 'Pontos' }).props.onPress();
   });
   expect(navigation.navigate).toHaveBeenCalledWith('MinhaPontuacao');
+});
+
+it('cartão "Comissão prevista" só com o parâmetro ligado, e abre a tela (docs/163)', async () => {
+  const desligado = await montar();
+  expect(textos(desligado.arvore)).not.toContain('Comissão prevista');
+
+  mockComissaoLigada = true;
+  mockComissao = {
+    habilitado: true, mes: '2026-12', fechado: false, atualizado_em: '2026-12-08T14:00:00Z', percentual_vendedor: null, tem_dado: true,
+    transmitido: { valor: 55190, comissao: 1655.7, pedidos: 20, pedidos_sem_percentual: 0, percentual_medio: 3 },
+    faturado: { valor: 41300, comissao: 1239, pedidos: 15, valor_devolvido: 0, percentual_medio: 3 },
+    pedidos: [], aviso: '',
+  };
+  const { arvore, navigation } = await montar();
+  const t = textos(arvore);
+  expect(t).toContain('Comissão prevista');
+  expect(t).toContain('no mês, sobre o transmitido');
+  expect(t.some((x) => x.includes('1.655,70'))).toBe(true);
+  const cartao = arvore.root.findAll((n) => typeof n.props.accessibilityLabel === 'string' && n.props.accessibilityLabel.startsWith('Comissão prevista') && typeof n.props.onPress === 'function')[0];
+  await act(async () => cartao.props.onPress());
+  expect(navigation.navigate).toHaveBeenCalledWith('Comissao');
+
+  // Sem % do ERP: o cartão diz que não há dado, sem número.
+  mockComissao = { ...(mockComissao as object), tem_dado: false };
+  const semDado = await montar();
+  expect(textos(semDado.arvore)).toContain('Sem dado');
 });
 
 it('atalho "Cliente novo" só com o cadastro de cliente ligado, e abre a lista de cadastros (docs/147)', async () => {

@@ -251,6 +251,22 @@ describe('aba Fechar do vendedor', () => {
     act(() => porTexto(r.root, 'Salvar rascunho').props.onPress());
     expect(base.onSalvarRascunho).toHaveBeenCalled();
   });
+
+  it('linha "Comissão prevista" só quando a tela passa a comissão (docs/163)', () => {
+    const contagem = { impede: 0, atencao: 0, autorizacao: 0, total: 0 };
+    let r!: ReturnType<typeof create>;
+    act(() => {
+      r = create(<AbaFecharVendedor {...base} contagem={contagem} onAlertas={jest.fn()} onSalvarOrcamento={null} />);
+    });
+    expect(textos(r.root)).not.toContain('Comissão prevista');
+    act(() => {
+      r = create(<AbaFecharVendedor {...base} contagem={contagem} onAlertas={jest.fn()} onSalvarOrcamento={null} comissao={{ valor: 'R$ 91,83', sub: '% do ERP · oficial só depois de faturar' }} />);
+    });
+    const t = textos(r.root);
+    expect(t).toContain('Comissão prevista');
+    expect(t).toContain('R$ 91,83');
+    expect(t).toContain('% do ERP · oficial só depois de faturar');
+  });
 });
 
 describe('folha do orçamento', () => {
