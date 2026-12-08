@@ -45,8 +45,8 @@ interface Props {
    */
   vendedor?: { desfecho: string | null; desfechoTipo: 'PEDIDO' | 'NAO_VENDA' | 'COLETA' | null } | null;
   /**
-   * Ponto de extensão abaixo do resumo — reservado para o bloco de pontos e desafio da visita do
-   * vendedor (outra frente do protótipo V3). Nada aqui por enquanto.
+   * Ponto de extensão abaixo do resumo: o vendedor recebe aqui o bloco "Pontos desta visita" e o
+   * desafio da semana (PontosDaVisita, docs/162), montado pela VisitaAndamentoScreen.
    */
   extensao?: ReactNode;
 }

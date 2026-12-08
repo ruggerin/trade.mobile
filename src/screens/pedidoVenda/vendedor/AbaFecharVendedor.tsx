@@ -70,6 +70,9 @@ export function AbaFecharVendedor({
   comissao?: { valor: string; sub: string } | null;
 }) {
   const grupos: GrupoAlerta[] = ['impede', 'atencao', 'autorizacao'];
+  // Com o saldo flex no pedido, a comissão prevista vira o cartão ao lado do "Saldo flex", como no
+  // protótipo V3 (PedidoFechar); sem o flex, segue como linha do Resumo (integração V3, docs/164).
+  const comissaoNoCartao = Boolean(comissao && campanhasFlex?.resumo.flex);
   const pior: GrupoAlerta | null = contagem.impede ? 'impede' : contagem.autorizacao ? 'autorizacao' : contagem.atencao ? 'atencao' : null;
 
   return (
@@ -136,10 +139,24 @@ export function AbaFecharVendedor({
             <Celula rotulo="Total" valor={formatarMoeda(valores.total)} />
           </>
         )}
-        {comissao && <Celula rotulo="Comissão prevista" sub={comissao.sub} valor={comissao.valor} />}
+        {comissao && !comissaoNoCartao && <Celula rotulo="Comissão prevista" sub={comissao.sub} valor={comissao.valor} />}
       </Grupo>
 
-      {campanhasFlex && <CampanhasEFlexFechar {...campanhasFlex} onCompletar={editavel ? campanhasFlex.onCompletar : null} />}
+      {campanhasFlex && (
+        <CampanhasEFlexFechar
+          {...campanhasFlex}
+          onCompletar={editavel ? campanhasFlex.onCompletar : null}
+          cartoesExtras={
+            comissao && comissaoNoCartao ? (
+              <View style={s.comissao} accessible accessibilityLabel={`Comissão prevista: ${comissao.valor}, ${comissao.sub}`}>
+                <Text style={s.comissaoRotulo}>Comissão prevista</Text>
+                <Text style={s.comissaoValor}>{comissao.valor}</Text>
+                <Text style={s.comissaoSub}>{comissao.sub}</Text>
+              </View>
+            ) : undefined
+          }
+        />
+      )}
 
       <Grupo titulo="Observação do pedido">
         {editavel ? (
@@ -228,6 +245,10 @@ export function AbaFecharVendedor({
 }
 
 const s = StyleSheet.create({
+  comissao: { flex: 1, backgroundColor: cores.fundoCard, borderRadius: raio.lg, borderWidth: 1, borderColor: cores.borda, padding: espaco.md, gap: 2 },
+  comissaoRotulo: { ...tipografia.legenda, color: cores.textoSecundario },
+  comissaoValor: { ...tipografia.subtitulo, color: cores.texto, fontVariant: ['tabular-nums'] },
+  comissaoSub: { ...tipografia.corpoSecundario, fontSize: 12, color: cores.textoSecundario },
   orcamento: { flexDirection: 'row', gap: espaco.md, alignItems: 'flex-start', padding: espaco.md, borderRadius: raio.lg, borderWidth: 1, borderColor: cores.primariaBorda, backgroundColor: cores.primariaClara },
   orcamentoTitulo: { ...tipografia.destaque, color: cores.primaria },
   orcamentoSub: { ...tipografia.corpoSecundario, fontSize: 12, color: cores.texto },

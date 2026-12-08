@@ -267,6 +267,49 @@ describe('aba Fechar do vendedor', () => {
     expect(t).toContain('R$ 91,83');
     expect(t).toContain('% do ERP · oficial só depois de faturar');
   });
+
+  const cartaoComissao = (raiz: ReactTestInstance) =>
+    raiz.findAll((n) => typeof n.type !== 'string' && typeof n.props.accessibilityLabel === 'string' && /^Comissão prevista: R\$ 91,83/.test(n.props.accessibilityLabel));
+
+  it('integração V3 (docs/164): com o saldo flex no pedido, a comissão vira o cartão ao lado do "Saldo flex"', () => {
+    const contagem = { impede: 0, atencao: 0, autorizacao: 0, total: 0 };
+    const flex = { saldoConhecido: true, coberto: true, impedeEnvio: false, liquido: -24, saldoApos: 412.3 };
+    const resumo = { porProduto: new Map(), brindes: [], tabela: 3116.58, descontoCampanha: 31.68, seuDesconto: 24, total: 3060.9, aplicadas: [], flex };
+    const comissao = { valor: 'R$ 91,83', sub: '% do ERP · oficial só depois de faturar' };
+    let r!: ReturnType<typeof create>;
+    act(() => {
+      r = create(
+        <AbaFecharVendedor
+          {...base}
+          contagem={contagem}
+          onAlertas={jest.fn()}
+          onSalvarOrcamento={null}
+          campanhasFlex={{ resumo: resumo as never, onCompletar: null, onExtrato: null }}
+          comissao={comissao}
+        />,
+      );
+    });
+    const t = textos(r.root);
+    expect(t).toContain('Saldo flex');
+    expect(t.split('Comissão prevista')).toHaveLength(2);
+    expect(cartaoComissao(r.root)).toHaveLength(1);
+
+    // Pedido sem o flex (orçamento, bonificação): volta a ser a linha do Resumo.
+    act(() => {
+      r = create(
+        <AbaFecharVendedor
+          {...base}
+          contagem={contagem}
+          onAlertas={jest.fn()}
+          onSalvarOrcamento={null}
+          campanhasFlex={{ resumo: { ...resumo, flex: null } as never, onCompletar: null, onExtrato: null }}
+          comissao={comissao}
+        />,
+      );
+    });
+    expect(cartaoComissao(r.root)).toHaveLength(0);
+    expect(textos(r.root)).toContain('Comissão prevista');
+  });
 });
 
 describe('folha do orçamento', () => {

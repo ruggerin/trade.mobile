@@ -154,13 +154,47 @@ export function HomeVendedorScreen({ navigation }: Props) {
   const maiorSemana = Math.max(...semanas.map((s) => s.valor), linhaMeta ?? 0, 1);
 
   // Blocos do Início V3 (protótipo "Inicio"): cada um aparece só com o recurso ligado na empresa e
-  // some sozinho quando não tem o que mostrar. Saldo flex, comissão prevista e pontos (outras frentes)
-  // entram em `cartoesDaMeta` (abaixo da meta) e `blocosDaCarteira` (abaixo dos atalhos).
-  const cartoesDaMeta: BlocoDoInicio[] = [];
+  // some sozinho quando não tem o que mostrar: saldo flex e comissão prevista abaixo da meta, "Do
+  // trade na sua carteira" e pontos abaixo dos atalhos (integração V3, docs/164).
+  const cartoesDaMeta: BlocoDoInicio[] = [
+    {
+      // Saldo flex (docs/160) e Comissão prevista (docs/163) dividem a linha, como no protótipo; cada
+      // um só aparece com o próprio parâmetro (PEDIDO_VENDA_SALDO_FLEX, PEDIDO_VENDA_COMISSAO).
+      chave: 'flex-e-comissao',
+      conteudo: <CartaoSaldoFlex onPress={() => navigation.navigate('ExtratoFlex')} aoLado={<CartaoComissao metade onAbrir={() => navigation.navigate('Comissao')} />} />,
+    },
+  ];
   const blocosDaCarteira: BlocoDoInicio[] = [
     {
       chave: 'do-trade',
       conteudo: <BlocoDoTrade onAbrirFicha={(cliente) => navigation.navigate('Cliente', { cliente })} onVerTodas={() => navigation.navigate('DoTrade')} />,
+    },
+    {
+      // Minha pontuação (docs/162): só com XP_VENDEDOR = LIGADO e a resposta do servidor (ou cache).
+      chave: 'pontos',
+      visivel: Boolean(cartaoPontos),
+      conteudo: cartaoPontos ? (
+        <Pressable
+          style={({ pressed }) => [s.cartao, s.cartaoPontos, pressed && s.cartaoPressionado]}
+          onPress={ir.pontos}
+          accessibilityRole="button"
+          accessibilityLabel={`Minha pontuação: ${cartaoPontos.titulo}${cartaoPontos.desafio ? `. ${cartaoPontos.desafio}` : ''}. Abrir`}
+        >
+          <MaterialCommunityIcons name="trophy-outline" size={26} color={cores.acentoEscuro} />
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Text style={s.rotulo}>Minha pontuação</Text>
+            <Text style={s.pontosTitulo} numberOfLines={1} adjustsFontSizeToFit>
+              {cartaoPontos.titulo}
+            </Text>
+            {cartaoPontos.desafio && (
+              <Text style={s.miniRotulo} numberOfLines={2}>
+                {cartaoPontos.desafio}
+              </Text>
+            )}
+          </View>
+          <MaterialCommunityIcons name="chevron-right" size={22} color={cores.textoSecundario} />
+        </Pressable>
+      ) : null,
     },
   ];
 
@@ -241,11 +275,6 @@ export function HomeVendedorScreen({ navigation }: Props) {
           />
         </View>
 
-        {/* Saldo flex (docs/160): só com PEDIDO_VENDA_SALDO_FLEX ligado; abre o extrato. */}
-        <CartaoSaldoFlex onPress={() => navigation.navigate('ExtratoFlex')} />
-        {/* Comissão prevista (docs/163): só com PEDIDO_VENDA_COMISSAO; o próprio cartão decide. */}
-        <CartaoComissao onAbrir={() => navigation.navigate('Comissao')} />
-
         {!semDados && (
           <View style={s.cartao}>
             <View style={s.linhaEntre}>
@@ -282,29 +311,6 @@ export function HomeVendedorScreen({ navigation }: Props) {
               ))}
             </View>
           </View>
-        )}
-
-        {cartaoPontos && (
-          <Pressable
-            style={({ pressed }) => [s.cartao, s.cartaoPontos, pressed && s.cartaoPressionado]}
-            onPress={ir.pontos}
-            accessibilityRole="button"
-            accessibilityLabel={`Minha pontuação: ${cartaoPontos.titulo}${cartaoPontos.desafio ? `. ${cartaoPontos.desafio}` : ''}. Abrir`}
-          >
-            <MaterialCommunityIcons name="trophy-outline" size={26} color={cores.acentoEscuro} />
-            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <Text style={s.rotulo}>Minha pontuação</Text>
-              <Text style={s.pontosTitulo} numberOfLines={1} adjustsFontSizeToFit>
-                {cartaoPontos.titulo}
-              </Text>
-              {cartaoPontos.desafio && (
-                <Text style={s.miniRotulo} numberOfLines={2}>
-                  {cartaoPontos.desafio}
-                </Text>
-              )}
-            </View>
-            <MaterialCommunityIcons name="chevron-right" size={22} color={cores.textoSecundario} />
-          </Pressable>
         )}
 
         <View style={s.atalhos} accessibilityLabel="Atalhos">

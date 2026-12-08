@@ -14,6 +14,7 @@ import { ConfirmarRupturaModal } from '../components/ConfirmarRupturaModal';
 import { FinalizarVisitaModal } from '../components/FinalizarVisitaModal';
 import { ProdutoDetalheModal, type ProdutoDetalhe } from '../components/ProdutoDetalheModal';
 import { VisitaConcluida, type ResumoVisita } from '../components/VisitaConcluida';
+import { PontosDaVisita } from '../components/pontos/PontosDaVisita';
 import { RegistroDetalheModal, type RegistroDetalhe } from '../components/RegistroDetalheModal';
 import { RegistroFormModal, type RegistroFormResultado } from '../components/RegistroFormModal';
 import { CartaoAcompanhamento } from '../components/CartaoAcompanhamento';
@@ -800,6 +801,9 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
   // Números mostrados na VisitaConcluida — guardados na hora do check-out, porque online a visita
   // (e os registros dela) some do aparelho logo depois que a fila confirma.
   const [resumoFinal, setResumoFinal] = useState<ResumoVisita | null>(null);
+  // Visita e pedido do servidor no encerramento: o bloco "Pontos desta visita" (docs/162) pede os
+  // pontos por eles mesmo depois que a visita sai do aparelho (integração V3, docs/164).
+  const [chavesPontosFinal, setChavesPontosFinal] = useState<{ visita: string | null; pedido: string | null }>({ visita: null, pedido: null });
 
   // Longe da loja com a empresa exigindo raio no check-out (docs/92 peça A) — medido ao abrir o
   // "Finalizar". Só aviso/bloqueio na tela: quem decide de verdade é o servidor.
@@ -1206,6 +1210,20 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
       }}
       onVerPontuacao={(visitaId) => navigation.navigate('PontuacaoVisita', { visitaId })}
       vendedor={vendedor ? { desfecho: desfechoFinal ? seloDesfecho(desfechoFinal, vv.pedido) : null, desfechoTipo: desfechoFinal?.tipo ?? null } : null}
+      extensao={
+        vendedor ? (
+          <PontosDaVisita
+            visitaId={visita?.servidorId ?? chavesPontosFinal.visita}
+            pedidos={chavesPontosFinal.pedido ? [chavesPontosFinal.pedido] : undefined}
+            onAbrirPontuacao={
+              // "Minha pontuação" mora na pilha do vendedor (VendasStack); fora dela o bloco fica sem o link.
+              navigation.getState().routeNames.includes('MinhaPontuacao' as never)
+                ? () => (navigation as unknown as { navigate: (rota: string) => void }).navigate('MinhaPontuacao')
+                : undefined
+            }
+          />
+        ) : null
+      }
     />
   );
 
@@ -1809,6 +1827,7 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
         foraDoRaio={foraDoRaio}
         onCancelar={() => setFinalizarAberto(false)}
         onConfirmar={(usarSaida) => {
+          setChavesPontosFinal({ visita: visita.servidorId ?? null, pedido: vv.pedido.estado === 'ENVIADO' ? vv.pedido.uuid : null });
           setResumoFinal({
             lojaNome: visita.pontoVenda.fantasia,
             ordemServicoId: visita.ordemServicoId,

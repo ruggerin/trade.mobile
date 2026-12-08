@@ -242,6 +242,32 @@ it('cartão "Comissão prevista" só com o parâmetro ligado, e abre a tela (doc
   expect(textos(semDado.arvore)).toContain('Sem dado');
 });
 
+it('integração V3 (docs/164): saldo flex e comissão dividem a linha abaixo da meta; pontos depois dos atalhos', async () => {
+  mockFlexLigado = true;
+  mockComissaoLigada = true;
+  mockComissao = {
+    habilitado: true, mes: '2026-12', fechado: false, atualizado_em: '2026-12-08T14:00:00Z', percentual_vendedor: null, tem_dado: true,
+    transmitido: { valor: 55190, comissao: 1655.7, pedidos: 20, pedidos_sem_percentual: 0, percentual_medio: 3 },
+    faturado: { valor: 41300, comissao: 1239, pedidos: 15, valor_devolvido: 0, percentual_medio: 3 },
+    pedidos: [], aviso: '',
+  };
+  mockEmpresa = { nome_fantasia: 'Boa Mesa', controle_xp_habilitado: true, xp: { vendedor: 'LIGADO', ranking_habilitado: true } };
+  const { arvore } = await montar();
+  const saldo = arvore.root.findAll((n) => typeof n.props.accessibilityLabel === 'string' && n.props.accessibilityLabel.startsWith('Saldo flex:') && typeof n.props.onPress === 'function')[0];
+  const comissao = arvore.root.findAll((n) => typeof n.props.accessibilityLabel === 'string' && n.props.accessibilityLabel.startsWith('Comissão prevista') && typeof n.props.onPress === 'function')[0];
+  // Mesma linha: o cartão da comissão está dentro do pai do cartão do saldo.
+  expect(saldo.parent?.findAll((n) => n === comissao)).toHaveLength(1);
+
+  const t = textos(arvore);
+  const iMeta = t.indexOf('Transmitido hoje');
+  const iSaldo = t.indexOf('Saldo flex');
+  const iPontos = t.indexOf('Minha pontuação');
+  const iAtalho = t.indexOf('Produtos');
+  expect(iSaldo).toBeGreaterThan(-1);
+  expect(iSaldo).toBeLessThan(iMeta);
+  expect(iPontos).toBeGreaterThan(iAtalho);
+});
+
 it('atalho "Cliente novo" só com o cadastro de cliente ligado, e abre a lista de cadastros (docs/147)', async () => {
   const desligado = await montar();
   expect(textos(desligado.arvore)).not.toContain('Cliente novo');
