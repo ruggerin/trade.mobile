@@ -106,6 +106,7 @@ jest.mock('./filaCorrecoesLocalizacao', () => ({
 }));
 jest.mock('./filaComunicados', () => ({
   enviarAcoesComunicadosPendentes: jest.fn().mockResolvedValue({ enviadas: 0 }),
+  contarAcoesComunicadosPendentes: jest.fn().mockResolvedValue(0),
 }));
 
 const mockIniciarVisita = iniciarVisita as jest.MockedFunction<typeof iniciarVisita>;
@@ -633,6 +634,12 @@ describe('processarFilaEnvio', () => {
       );
 
       expect(await contarPendenciasEnvio('usuario-1')).toBe(3);
+    });
+
+    it('conta lido/confirmado de comunicado ainda na fila (docs/159): a retentativa reagenda', async () => {
+      mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([]);
+      (jest.requireMock('./filaComunicados').contarAcoesComunicadosPendentes as jest.Mock).mockResolvedValueOnce(2);
+      expect(await contarPendenciasEnvio('usuario-1')).toBe(2);
     });
   });
 

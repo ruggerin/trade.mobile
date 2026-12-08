@@ -26,7 +26,7 @@ import { formatarMoeda } from '../lib/pedidoVenda';
 import { modoSupervisor } from '../lib/modoSupervisor';
 import { usePendenciasEnvio } from '../lib/useFilaEnvioAtualizada';
 import { useRecarregarAoFocar } from '../lib/useRecarregarAoFocar';
-import { useSino } from '../lib/useComunicados';
+import { CHAVE_CAIXA, useSino } from '../lib/useComunicados';
 import { xpVisivel } from '../lib/xp';
 import type { MainTabsParamList } from '../navigation/MainTabs';
 import type { VendasStackParamList } from '../navigation/VendasStack';
@@ -75,7 +75,13 @@ export function HomeVendedorScreen({ navigation }: Props) {
   const sino = useSino();
   // Cliente novo (docs/147): só com PEDIDO_VENDA_CADASTRO_CLIENTE ligado (do cache sem internet).
   const clienteNovoQuery = useQuery({ queryKey: ['cadastro-cliente-ligado'], queryFn: buscarCadastroClienteLigado, retry: false });
-  const { atualizando, puxarParaAtualizar } = useRecarregarAoFocar(clientesQuery.refetch, pedidosQuery.refetch, abertosQuery.refetch, metasQuery.refetch);
+  // Sino (comunicados, comentários, avisos) e "Do trade na sua carteira" também relêem ao puxar e ao
+  // voltar para o Início (revisão docs/159). Query desligada pelo parâmetro não é chamada.
+  const recarregarSinoEDoTrade = () =>
+    Promise.allSettled(
+      [CHAVE_CAIXA, ['alertas-carteira'], ['comentarios-nao-lidos'], ['avisos-pedido']].map((queryKey) => queryClient.refetchQueries({ queryKey: [...queryKey] })),
+    );
+  const { atualizando, puxarParaAtualizar } = useRecarregarAoFocar(clientesQuery.refetch, pedidosQuery.refetch, abertosQuery.refetch, metasQuery.refetch, recarregarSinoEDoTrade);
 
   const pedidos = pedidosQuery.data ?? [];
   const metaValor = indicadorGeral(metasQuery.data?.metas ?? [], 'valor');

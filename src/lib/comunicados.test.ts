@@ -11,6 +11,7 @@ import {
   resumoDoTexto,
   seloDoComunicado,
   tipoDoAnexo,
+  trocarNaCaixa,
   type Comunicado,
 } from './comunicados';
 
@@ -94,8 +95,10 @@ describe('filtrarCaixa', () => {
     comunicado('vencido', { vigente: false, publicado_em: '2026-11-01T10:00:00Z' }),
   ];
 
-  it('"Não lidos" mostra o que ainda pede ação, não lidos e importantes primeiro', () => {
-    expect(filtrarCaixa(lista, 'NAO_LIDOS').map((c) => c.id)).toEqual(['importante', 'novo', 'falta-confirmar']);
+  it('"Não lidos" mostra só os vigentes sem ler (mesma conta do sino), importantes primeiro', () => {
+    expect(filtrarCaixa(lista, 'NAO_LIDOS').map((c) => c.id)).toEqual(['importante', 'novo']);
+    // O número do filtro bate com o do sino (revisão docs/159).
+    expect(filtrarCaixa(lista, 'NAO_LIDOS')).toHaveLength(contarNaoLidos(lista));
   });
 
   it('"Todos" inclui lidos e o histórico', () => {
@@ -147,5 +150,17 @@ describe('destinoDaFalha', () => {
     expect(destinoDaFalha(401)).toBe('TENTAR_DE_NOVO');
     expect(destinoDaFalha(404)).toBe('DESCARTAR');
     expect(destinoDaFalha(422)).toBe('DESCARTAR');
+  });
+});
+
+describe('trocarNaCaixa', () => {
+  it('troca só a linha devolvida pelo servidor e mantém o resto da caixa guardada', () => {
+    const caixa = { habilitado: true, comunicados: [comunicado('a', { exige_confirmacao: true }), comunicado('b')] };
+    const confirmado = comunicado('a', { exige_confirmacao: true, lido_em: '2026-12-08T10:00:00Z', confirmado_em: '2026-12-08T10:00:00Z', pendente: false });
+    const nova = trocarNaCaixa(caixa, confirmado);
+    expect(nova.comunicados[0]).toBe(confirmado);
+    expect(nova.comunicados[1]).toBe(caixa.comunicados[1]);
+    expect(nova.habilitado).toBe(true);
+    expect(aConfirmarAoAbrir(nova.comunicados)).toHaveLength(0);
   });
 });

@@ -30,7 +30,7 @@ import { marcarOsConcluidaLocal } from './db/osConcluidasLocal';
 import type { Visita } from '../types/api';
 import { contarPedidosLocaisPendentes } from './db/filaPedidosVenda';
 import { enviarNaoVendasPendentes } from './filaNaoVendas';
-import { enviarAcoesComunicadosPendentes } from './filaComunicados';
+import { contarAcoesComunicadosPendentes, enviarAcoesComunicadosPendentes } from './filaComunicados';
 import { contarClientesNovosLocaisPendentes } from './db/filaClientesNovos';
 import { enviarClientesNovosPendentes } from './filaClientesNovos';
 import { enviarCorrecoesPendentes } from './filaCorrecoesLocalizacao';
@@ -261,7 +261,8 @@ async function agendarRetentativa(usuarioId: string, progrediu: boolean): Promis
 
 /**
  * Quantas visitas ainda têm algo a mandar: check-in não aceito, registro pendente ou checkout não
- * confirmado. Visita aberta já com tudo enviado não conta (não há o que mandar até finalizar), nem
+ * confirmado (mais pedidos, não vendas, clientes novos, correções e lido/confirmado de comunicado,
+ * docs/159: entra aqui para a retentativa automática reagendar quando o servidor dá 5xx). Visita aberta já com tudo enviado não conta (não há o que mandar até finalizar), nem
  * REJEITADA (espera o promotor descartar).
  */
 export async function contarPendenciasEnvio(usuarioId: string): Promise<number> {
@@ -276,7 +277,7 @@ export async function contarPendenciasEnvio(usuarioId: string): Promise<number> 
     const registros = await listarRegistrosLocais(visita.id);
     if (registros.some((r) => r.status === 'PENDENTE')) total += 1;
   }
-  return total + (await contarPedidosLocaisPendentes(usuarioId)) + (await contarNaoVendasLocaisPendentes(usuarioId)) + (await contarClientesNovosLocaisPendentes(usuarioId).catch(() => 0)) + (await contarCorrecoesLocaisPendentes(usuarioId));
+  return total + (await contarPedidosLocaisPendentes(usuarioId)) + (await contarNaoVendasLocaisPendentes(usuarioId)) + (await contarClientesNovosLocaisPendentes(usuarioId).catch(() => 0)) + (await contarCorrecoesLocaisPendentes(usuarioId)) + (await contarAcoesComunicadosPendentes(usuarioId).catch(() => 0));
 }
 
 async function processarVisita(

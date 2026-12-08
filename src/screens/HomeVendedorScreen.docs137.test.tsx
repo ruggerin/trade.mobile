@@ -24,7 +24,13 @@ jest.mock('../components/NaoVendasRecusadas', () => ({ NaoVendasRecusadas: () =>
 jest.mock('../lib/filaEnvio', () => ({ processarFilaEnvio: jest.fn() }));
 jest.mock('../lib/network', () => ({ useEstaOnline: () => true }));
 jest.mock('../lib/useFilaEnvioAtualizada', () => ({ usePendenciasEnvio: () => ({ pendentes: 0, ultimaTentativaEm: null }) }));
-jest.mock('../lib/useRecarregarAoFocar', () => ({ useRecarregarAoFocar: () => ({ atualizando: false, puxarParaAtualizar: jest.fn() }) }));
+let mockRecarregar: Array<() => Promise<unknown>> = [];
+jest.mock('../lib/useRecarregarAoFocar', () => ({
+  useRecarregarAoFocar: (...f: Array<() => Promise<unknown>>) => {
+    mockRecarregar = f;
+    return { atualizando: false, puxarParaAtualizar: jest.fn() };
+  },
+}));
 jest.mock('../lib/xp', () => ({ xpVisivel: () => false }));
 // docs/147: atalho "Cliente novo" só com PEDIDO_VENDA_CADASTRO_CLIENTE ligado.
 let mockCadastroLigado = false;
@@ -130,6 +136,28 @@ it('docs/159: com comunicados o sino soma os não lidos e abre a caixa; com o tr
   const verTodas = arvore.root.findAll((n) => n.props.accessibilityLabel === '2 abertas. Ver todas' && typeof n.props.onPress === 'function')[0];
   await act(async () => verTodas.props.onPress());
   expect(navigation.navigate).toHaveBeenCalledWith('DoTrade');
+});
+
+it('docs/159 (revisão): puxar para atualizar relê a caixa do sino e o bloco "Do trade"; desligados, não chama', async () => {
+  mockEmpresa = { nome_fantasia: 'Boa Mesa', comunicados_habilitado: true, alertas_trade_vendedor: true };
+  const ligado = await montar();
+  expect(mockCaixa).toHaveBeenCalledTimes(1);
+  expect(mockDoTrade).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    await Promise.all(mockRecarregar.map((f) => f()));
+  });
+  expect(mockCaixa).toHaveBeenCalledTimes(2);
+  expect(mockDoTrade).toHaveBeenCalledTimes(2);
+  await act(async () => ligado.arvore.unmount());
+
+  jest.clearAllMocks();
+  mockEmpresa = { nome_fantasia: 'Boa Mesa' };
+  await montar();
+  await act(async () => {
+    await Promise.all(mockRecarregar.map((f) => f()));
+  });
+  expect(mockCaixa).not.toHaveBeenCalled();
+  expect(mockDoTrade).not.toHaveBeenCalled();
 });
 
 it('atalho "Cliente novo" só com o cadastro de cliente ligado, e abre a lista de cadastros (docs/147)', async () => {

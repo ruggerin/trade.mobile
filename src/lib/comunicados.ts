@@ -57,6 +57,11 @@ export function aplicarAcoesLocais(lista: Comunicado[], acoes: AcaoLocal[]): Com
   });
 }
 
+/** Troca na caixa guardada a linha que o servidor devolveu (lido/confirmado já gravados lá). */
+export function trocarNaCaixa(caixa: CaixaComunicados, comunicado: Comunicado): CaixaComunicados {
+  return { ...caixa, comunicados: (caixa.comunicados ?? []).map((c) => (c.id === comunicado.id ? comunicado : c)) };
+}
+
 /** Número do sino: vigentes ainda não lidos (mesma conta do GET /comunicados/caixa/contador). */
 export function contarNaoLidos(lista: Comunicado[]): number {
   return lista.filter((c) => c.vigente && c.lido_em === null).length;
@@ -79,12 +84,13 @@ export function aConfirmarAoAbrir(lista: Comunicado[]): Comunicado[] {
 export type FiltroCaixa = 'NAO_LIDOS' | 'TODOS';
 
 /**
- * "Não lidos": vigentes que ainda pedem ação (ler, ou confirmar quando é exigido). "Todos": tudo o
- * que chegou, inclusive vencidos e encerrados (histórico). Não lidos primeiro, depois importantes,
- * depois os mais novos (ordem da API).
+ * "Não lidos": vigentes ainda não lidos, a mesma conta do sino e do contador do servidor (protótipo
+ * V3 filtra por !lido). O lido que ainda falta confirmar fica em "Todos" com o selo "Falta confirmar"
+ * e volta a aparecer antes do Início na próxima entrada. "Todos": tudo o que chegou, inclusive
+ * vencidos e encerrados (histórico). Não lidos primeiro, depois importantes, depois os mais novos.
  */
 export function filtrarCaixa(lista: Comunicado[], filtro: FiltroCaixa): Comunicado[] {
-  const base = filtro === 'NAO_LIDOS' ? lista.filter((c) => c.vigente && c.pendente) : lista;
+  const base = filtro === 'NAO_LIDOS' ? lista.filter((c) => c.vigente && c.lido_em === null) : lista;
   return [...base].sort((a, b) => {
     const la = a.lido_em === null ? 0 : 1;
     const lb = b.lido_em === null ? 0 : 1;
