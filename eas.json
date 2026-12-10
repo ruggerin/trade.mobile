@@ -14,6 +14,9 @@
     "preview": {
       "channel": "preview",
       "environment": "preview",
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://trade-teste-api.prossigatec.com.br/api"
+      },
       "distribution": "internal",
       "autoIncrement": true,
       "android": {

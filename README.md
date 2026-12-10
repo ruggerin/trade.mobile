@@ -97,7 +97,7 @@ Um segundo app, para a equipe e os clientes validarem entregas sem tocar na prod
 
 A variante sai de `APP_VARIANT=homolog`, lido pelo `app.config.js` em cima do `app.json`.
 
-O perfil `homolog` liga `EXPO_NO_DOTENV=1`: o `.env` do repositório fixa a `EXPO_PUBLIC_API_URL` da `trade-teste-api`, e no servidor do EAS ele passava por cima da URL do perfil (o `app.config.js` recusava o build e, sem a trava, o APK falaria com o teste). Com isso valem só as variáveis do `env` do perfil. O perfil usa também o ambiente `development` do EAS, que fica vazio: não cadastre variáveis nele.
+O `.env` versionado fixa a `EXPO_PUBLIC_API_URL` da `trade-teste-api`, e no servidor do EAS ele passa por cima do `env` do perfil (o `app.config.js` recusava o build do HML; sem a trava, o APK falaria com o teste). Por isso o `.easignore` tira o `.env` do upload e cada perfil traz a sua URL no `eas.json` (o `preview` com a mesma URL do `.env`). O `.env` continua valendo para o Expo local e para o `eas update`, que rodam nesta máquina. **OTA:** o `.easignore` entra no fingerprint; para publicar na 1.4.x, além do `eas.json` de 00dbb10, tire o `.easignore` do lugar durante o `ota:preview` (com ele o android dá e9215020; sem ele, 2dc0cd03).
 
 ### Gerar e distribuir
 
