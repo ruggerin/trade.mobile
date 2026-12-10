@@ -32,6 +32,9 @@ module.exports = ({ config }) => {
     android: {
       ...config.android,
       package: PACOTE_HOMOLOG,
+      // Firebase do HML: o arquivo da raiz só conhece o pacote de produção. Fica separado para não
+      // mudar o fingerprint do app de produção (o runtime dos OTAs do preview).
+      googleServicesFile: './assets/homolog/google-services.json',
       adaptiveIcon: {
         ...adaptiveIcon,
         backgroundColor: '#111827',
