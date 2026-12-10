@@ -97,6 +97,8 @@ Um segundo app, para a equipe e os clientes validarem entregas sem tocar na prod
 
 A variante sai de `APP_VARIANT=homolog`, lido pelo `app.config.js` em cima do `app.json`.
 
+O perfil `homolog` usa o ambiente `development` do EAS, que fica **vazio**: sem nenhuma variável de lá, valem só as do `env` do perfil. Com o ambiente `preview`, a `EXPO_PUBLIC_API_URL` do expo.dev passava por cima da URL de homologação e o `app.config.js` recusava o build. Não cadastre variáveis no ambiente `development`.
+
 ### Gerar e distribuir
 
 ```bash
