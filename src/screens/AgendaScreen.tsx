@@ -11,6 +11,9 @@ import { obterUltimaSincronizacao } from '../lib/db/database';
 import { listarOrdensServicoAgenda } from '../lib/api/ordensServico';
 import { buscarRoteiroPorSequencia } from '../lib/api/parametros';
 import { janelaAgenda } from '../lib/prazoAgenda';
+import { buscarAgendaPrevista, type VisitaPrevista } from '../lib/api/agendaPrevista';
+import { ddmm, inicioDaSemana, ordensDoDia, somarDias, tipoDoDia, tituloDoDia } from '../lib/agendaDias';
+import { FaixaSemana, type MarcaDia } from '../components/FaixaSemana';
 import { buscarPontuacaoHoje } from '../lib/api/xp';
 import { formatarXp, xpVisivel } from '../lib/xp';
 import { buscarPontoVenda, listarPontosVenda } from '../lib/api/pontosVenda';
@@ -28,7 +31,6 @@ import { amber, cores, espaco, indigo, neutro, raio, sombraCard, tipografia, ver
 import { antesDaVez, compararRoteiro, exigeSequencia, filaDoDia, mensagemAntesDaVez } from '../lib/rotaObrigatoria';
 
 type Props = NativeStackScreenProps<AgendaStackParamList, 'AgendaLista'>;
-type Aba = 'hoje' | 'semana';
 
 
 interface Grupo {
@@ -36,7 +38,7 @@ interface Grupo {
   itens: OrdemServico[];
 }
 
-function agrupar(ordensServico: OrdemServico[], aba: Aba, porSequencia: boolean): Grupo[] {
+function agrupar(ordensServico: OrdemServico[], porSequencia: boolean): Grupo[] {
   const ordenados = [...ordensServico].sort((a, b) => a.prazo_fim.localeCompare(b.prazo_fim));
   // Por sequência (ROTEIRO_ORDEM), cada dia na ordem do roteiro: 1ª, 2ª, 3ª loja.
   if (porSequencia) {
@@ -45,28 +47,14 @@ function agrupar(ordensServico: OrdemServico[], aba: Aba, porSequencia: boolean)
       return dia.localeCompare(b.prazo_fim.slice(0, 10)) || compararRoteiro(dia, true)(a, b);
     });
   }
+  return ordenados.length > 0 ? [{ titulo: 'dia', itens: ordenados }] : [];
+}
 
-  if (aba === 'hoje') {
-    return ordenados.length > 0 ? [{ titulo: 'Hoje', itens: ordenados }] : [];
-  }
-
-  const porDia = new Map<string, OrdemServico[]>();
-  for (const os of ordenados) {
-    const dia = os.prazo_fim.slice(0, 10);
-    if (!porDia.has(dia)) porDia.set(dia, []);
-    porDia.get(dia)!.push(os);
-  }
-
-  return [...porDia.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([dia, itens]) => ({
-      titulo: new Date(`${dia}T00:00:00`).toLocaleDateString('pt-BR', {
-        weekday: 'long',
-        day: '2-digit',
-        month: '2-digit',
-      }),
-      itens,
-    }));
+/** Bolinha do dia na faixa da semana (tarefa #308). */
+function marcaDaOs(os: OrdemServico, passado: boolean): MarcaDia {
+  if (os.status === 'CONCLUIDA') return 'feita';
+  if (os.status === 'EM_ANDAMENTO') return 'andamento';
+  return passado && os.status === 'PENDENTE' ? 'nao_realizada' : 'prevista';
 }
 
 const STATUS_INFO: Record<StatusOrdemServico, { label: string; cor: string } | null> = {
@@ -141,14 +129,18 @@ export function AgendaScreen({ navigation }: Props) {
   // Header nativo desligado nesta tela (ver AgendaStack.tsx) — sem ele, ninguém mais protege o
   // topo do notch/barra de status, então o cabeçalho próprio precisa do inset manualmente.
   const insets = useSafeAreaInsets();
-  const [aba, setAba] = useState<Aba>('hoje');
   // Ordem do roteiro da empresa (ROTEIRO_ORDEM): por sequência ou, o padrão, por horário.
   const roteiroQuery = useQuery({ queryKey: ['parametros', 'roteiro-ordem'], queryFn: buscarRoteiroPorSequencia });
   const porSequencia = roteiroQuery.data ?? false;
   const [ultimaSincronizacao, setUltimaSincronizacao] = useState<string | null>(null);
 
-  const janela = useMemo(() => janelaAgenda(aba), [aba]);
+  // Recalculado a cada render: com o app aberto de um dia para o outro, "hoje" acompanha a data.
+  const janela = janelaAgenda('hoje');
   const hoje = janela.prazoDe;
+  // Agenda de outros dias (tarefa #308): o painel de cima segue sempre hoje; a faixa troca a lista.
+  const [diaSel, setDiaSel] = useState(hoje);
+  const [inicioSemana, setInicioSemana] = useState(() => inicioDaSemana(hoje));
+  const fimSemana = somarDias(inicioSemana, 6);
 
   const agendaQuery = useQuery({
     queryKey: ['ordens-servico-agenda', janela],
@@ -167,6 +159,45 @@ export function AgendaScreen({ navigation }: Props) {
     if (agendaQuery.data) relerConcluidasLocal();
   }, [agendaQuery.data, relerConcluidasLocal]);
 
+  // Semana visível na faixa: OS que já existem (passado, hoje, direcionamentos futuros) mais o
+  // roteiro previsto dos dias que ainda não chegaram (as OS da agenda só nascem no dia).
+  const semanaQuery = useQuery({
+    queryKey: ['ordens-servico-agenda', { prazoDe: inicioSemana, prazoAte: fimSemana }],
+    queryFn: () => listarOrdensServicoAgenda({ prazoDe: inicioSemana, prazoAte: fimSemana }),
+  });
+  const ordensSemana = useMemo(() => aplicarConclusoesLocais(semanaQuery.data ?? [], concluidasLocal.ids), [semanaQuery.data, concluidasLocal.ids]);
+  const inicioPrevisto = inicioSemana > hoje ? inicioSemana : somarDias(hoje, 1);
+  const previstaQuery = useQuery({
+    queryKey: ['agenda-prevista', inicioPrevisto, fimSemana],
+    queryFn: () => buscarAgendaPrevista(inicioPrevisto, fimSemana),
+    enabled: inicioPrevisto <= fimSemana,
+    retry: false,
+  });
+  const ordensDoDiaVisivel = useCallback(
+    (dia: string) => (dia === hoje ? ordensAgenda : ordensDoDia(ordensSemana, dia)),
+    [hoje, ordensAgenda, ordensSemana],
+  );
+  // Loja prevista que já virou OS naquele dia não aparece duas vezes.
+  const previstasDoDia = useCallback(
+    (dia: string, ordens: OrdemServico[]) =>
+      dia <= hoje ? [] : (previstaQuery.data ?? []).filter((p) => p.data === dia && !ordens.some((os) => os.ponto_venda.id === p.ponto_venda.id)),
+    [hoje, previstaQuery.data],
+  );
+  const marcas = useMemo(() => {
+    const mapa = new Map<string, MarcaDia[]>();
+    for (let i = 0; i < 7; i++) {
+      const dia = somarDias(inicioSemana, i);
+      const ordens = ordensDoDiaVisivel(dia).filter((os) => os.status !== 'CANCELADA');
+      mapa.set(dia, [...ordens.map((os) => marcaDaOs(os, dia < hoje)), ...previstasDoDia(dia, ordens).map((): MarcaDia => 'prevista')]);
+    }
+    return mapa;
+  }, [inicioSemana, hoje, ordensDoDiaVisivel, previstasDoDia]);
+
+  function selecionarDia(dia: string) {
+    setDiaSel(dia);
+    setInicioSemana(inicioDaSemana(dia));
+  }
+
   // Régua de XP (docs/88 §12.2): a agenda não muda de layout — só o XP de cada loja e uma linha
   // no "Progresso do dia". Sem sinal, mostra o possível (vem na OS) e esconde o ganho.
   const comXp = xpVisivel(usuario);
@@ -180,13 +211,15 @@ export function AgendaScreen({ navigation }: Props) {
   // em outra aba, e a lista guardada ainda mostraria "Em andamento". Também atualiza o horário de
   // sincronização mostrado no topo (lido do cache local, não pede rede — ver lib/db/database.ts).
   const { refetch: recarregarAgenda } = agendaQuery;
+  const { refetch: recarregarSemana } = semanaQuery;
   const { refetch: recarregarXp } = xpHojeQuery;
   useFocusEffect(
     useCallback(() => {
       void recarregarAgenda();
+      void recarregarSemana();
       if (comXp) void recarregarXp();
       void obterUltimaSincronizacao().then(setUltimaSincronizacao);
-    }, [recarregarAgenda, recarregarXp, comXp]),
+    }, [recarregarAgenda, recarregarSemana, recarregarXp, comXp]),
   );
 
   // Precisa do PontoVenda inteiro (mapa/distância) pra abrir o check-in — OrdemServico só traz
@@ -241,15 +274,28 @@ export function AgendaScreen({ navigation }: Props) {
     });
   }
 
-  const grupos = agrupar(ordensAgenda, aba, porSequencia);
+  const tipoSel = tipoDoDia(diaSel, hoje);
+  const ordensSel = ordensDoDiaVisivel(diaSel);
+  const grupos = agrupar(ordensSel, porSequencia);
+  const previstasSel = previstasDoDia(diaSel, ordensSel);
+  const carregandoDia = diaSel !== hoje && semanaQuery.isLoading;
 
-  // Painel do dia — sempre sobre HOJE, independente da aba Hoje/Semana escolhida pra lista de
-  // baixo: quando a aba é "semana" a resposta já inclui hoje, só filtra aqui; quando é "hoje" já
-  // É a resposta inteira. Evita uma segunda chamada de rede só pra isso.
-  const ordensDeHoje = useMemo(
-    () => (aba === 'hoje' ? ordensAgenda : ordensAgenda.filter((os) => os.prazo_fim.slice(0, 10) === hoje)),
-    [ordensAgenda, aba, hoje],
-  );
+  // Dia passado é só consulta (tarefa #308): mostra o que aconteceu, sem abrir check-in.
+  function mostrarPassada(os: OrdemServico) {
+    const texto =
+      os.status === 'CONCLUIDA'
+        ? 'Visita realizada. Fotos e respostas ficam no Histórico.'
+        : os.status === 'PENDENTE'
+          ? 'O prazo venceu sem check-in. Ela aparece para o gestor em Visitas não realizadas.'
+          : 'Dias passados são só para consulta.';
+    Alert.alert(os.ponto_venda.fantasia, texto);
+  }
+  function mostrarPrevista(p: VisitaPrevista) {
+    Alert.alert(p.ponto_venda.fantasia ?? 'Loja', `Prevista para ${ddmm(p.data)}. O check-in libera no dia da visita.`);
+  }
+
+  // Painel do dia — sempre sobre HOJE, qualquer que seja o dia escolhido na faixa (tarefa #308).
+  const ordensDeHoje = ordensAgenda;
   // Sequência do dia (docs/74): só o primeiro da fila inicia; vazia pra quem não tem a marca.
   const fila = useMemo(
     () => (usuario && exigeSequencia(usuario) ? filaDoDia(ordensAgenda, usuario.id, hoje, porSequencia) : []),
@@ -386,22 +432,30 @@ export function AgendaScreen({ navigation }: Props) {
               </View>
 
               <View style={styles.secaoTopo}>
-                <Text style={styles.secaoTituloGrande}>{aba === 'hoje' ? 'Agenda de hoje' : 'Agenda da semana'}</Text>
-                <View style={styles.segmentado}>
-                  <Pressable
-                    style={[styles.segmento, aba === 'hoje' && styles.segmentoAtivo]}
-                    onPress={() => setAba('hoje')}
-                  >
-                    <Text style={[styles.segmentoTexto, aba === 'hoje' && styles.segmentoTextoAtivo]}>Hoje</Text>
+                <Text style={styles.secaoTituloGrande}>{tituloDoDia(diaSel, hoje)}</Text>
+                {diaSel !== hoje && (
+                  <Pressable style={styles.voltarHoje} onPress={() => selecionarDia(hoje)} accessibilityRole="button">
+                    <Text style={styles.voltarHojeTexto}>Voltar para hoje</Text>
                   </Pressable>
-                  <Pressable
-                    style={[styles.segmento, aba === 'semana' && styles.segmentoAtivo]}
-                    onPress={() => setAba('semana')}
-                  >
-                    <Text style={[styles.segmentoTexto, aba === 'semana' && styles.segmentoTextoAtivo]}>Semana</Text>
-                  </Pressable>
-                </View>
+                )}
               </View>
+              <FaixaSemana
+                inicioSemana={inicioSemana}
+                hoje={hoje}
+                selecionado={diaSel}
+                marcas={marcas}
+                onSelecionar={selecionarDia}
+                onTrocarSemana={(d) => setInicioSemana(somarDias(inicioSemana, d * 7))}
+              />
+              {tipoSel === 'passado' && grupos.length > 0 && (
+                <Text style={styles.avisoDia}>
+                  {grupos[0].itens.filter((os) => os.status === 'CONCLUIDA').length} de {grupos[0].itens.length} realizadas. Dias passados são só para consulta.
+                </Text>
+              )}
+              {tipoSel === 'futuro' && (grupos.length > 0 || previstasSel.length > 0) && (
+                <Text style={[styles.avisoDia, styles.avisoFuturo]}>Roteiro previsto. Pode mudar até o dia se o gestor ajustar o planejamento.</Text>
+              )}
+              {carregandoDia && <ActivityIndicator style={{ marginTop: espaco.lg }} color={cores.primaria} />}
 
               {agendaQuery.isError && (
                 <View style={styles.centroInline}>
@@ -416,16 +470,15 @@ export function AgendaScreen({ navigation }: Props) {
                 </View>
               )}
 
-              {agendaQuery.isSuccess && grupos.length === 0 && (
+              {(diaSel === hoje ? agendaQuery.isSuccess : semanaQuery.isSuccess) && grupos.length === 0 && previstasSel.length === 0 && (
                 <Text style={styles.vazioTexto}>
-                  {aba === 'hoje' ? 'Nada mais agendado pra hoje.' : 'Nada agendado pra essa semana.'}
+                  {tipoSel === 'hoje' ? 'Nada mais agendado pra hoje.' : 'Nenhuma visita neste dia.'}
                 </Text>
               )}
             </>
           }
           renderItem={({ item: grupo }) => (
             <View style={styles.secao}>
-              {aba === 'semana' && <Text style={styles.secaoTitulo}>{grupo.titulo}</Text>}
               {grupo.itens.map((os) => (
                 <CompromissoCard
                   key={os.id}
@@ -433,14 +486,48 @@ export function AgendaScreen({ navigation }: Props) {
                   xp={comXp ? (xpGanhoPorOs.has(os.id) ? { ganho: xpGanhoPorOs.get(os.id)! } : { possivel: os.xp_previsto ?? null }) : null}
                   aguardando={antesDaVez(os, fila)?.ponto_venda.fantasia}
                   seloEnvio={selos.porOrdemServico.get(os.id)}
-                  onPress={() => void abrirCompromisso(os)}
+                  passado={tipoSel === 'passado'}
+                  onPress={() => (tipoSel === 'passado' ? mostrarPassada(os) : void abrirCompromisso(os))}
                 />
               ))}
             </View>
           )}
+          ListFooterComponent={
+            previstasSel.length > 0 ? (
+              <View style={styles.secao}>
+                {previstasSel.map((p, i) => (
+                  <PrevistaCard key={p.agenda_visita_id} prevista={p} ordem={p.sequencia ?? grupos.length + i + 1} onPress={() => mostrarPrevista(p)} />
+                ))}
+              </View>
+            ) : null
+          }
         />
       )}
     </View>
+  );
+}
+
+function PrevistaCard({ prevista: p, ordem, onPress }: { prevista: VisitaPrevista; ordem: number; onPress: () => void }) {
+  const endereco = [p.ponto_venda.endereco, p.ponto_venda.bairro].filter(Boolean).join(' — ');
+  return (
+    <Pressable style={({ pressed }) => [styles.card, pressed && styles.cardPressionado]} onPress={onPress}>
+      <View style={styles.cardTopo}>
+        <View style={styles.ordemPrevista}>
+          <Text style={styles.ordemPrevistaTexto}>{ordem}</Text>
+        </View>
+        <Text style={styles.cardFantasia} numberOfLines={1}>
+          {p.ponto_venda.fantasia}
+        </Text>
+        {!!p.horario_previsto && <Text style={styles.cardHorario}>{p.horario_previsto}</Text>}
+      </View>
+      {!!endereco && <Text style={styles.cardEndereco}>{endereco}</Text>}
+      <View style={styles.cardLinhaInferior}>
+        <View style={[styles.badge, { backgroundColor: `${neutro[500]}1A`, borderColor: neutro[400] }]}>
+          <Text style={[styles.badgeTexto, { color: neutro[600] }]}>Prevista</Text>
+        </View>
+        {!!p.objetivo_visita && <Text style={styles.cardObjetivo}>Objetivo: {p.objetivo_visita}</Text>}
+      </View>
+    </Pressable>
   );
 }
 
@@ -532,9 +619,12 @@ function CompromissoCard({
   aguardando,
   xp,
   seloEnvio,
+  passado,
   onPress,
 }: {
   ordemServico: OrdemServico;
+  /** Dia passado na faixa (tarefa #308): pendente vira "Não realizada". */
+  passado?: boolean;
   /** Estado da visita na fila do celular (docs/110) — vale mais que o status do servidor enquanto existir. */
   seloEnvio?: SeloEnvio;
   /** Régua de XP (docs/88 §12.2): possível antes da visita, ganho depois. */
@@ -543,7 +633,7 @@ function CompromissoCard({
   aguardando?: string;
   onPress: () => void;
 }) {
-  const status = statusExibicao(ordemServico);
+  const status = passado && ordemServico.status === 'PENDENTE' ? { label: 'Não realizada', cor: vermelho[600] } : statusExibicao(ordemServico);
   const corQuadrado = ordemServico.tipo_visita?.cor ?? neutro[400];
   const endereco = [ordemServico.ponto_venda.endereco, ordemServico.ponto_venda.bairro].filter(Boolean).join(' — ');
 
@@ -892,27 +982,42 @@ const styles = StyleSheet.create({
     ...tipografia.subtitulo,
     color: cores.texto,
   },
-  segmentado: {
-    flexDirection: 'row',
-    backgroundColor: neutro[100],
-    borderRadius: raio.md,
-    padding: 3,
-  },
-  segmento: {
+  voltarHoje: {
+    backgroundColor: cores.primaria,
+    borderRadius: raio.pill,
     paddingVertical: 6,
     paddingHorizontal: espaco.md,
-    borderRadius: raio.sm,
   },
-  segmentoAtivo: {
-    backgroundColor: cores.primaria,
-  },
-  segmentoTexto: {
+  voltarHojeTexto: {
+    color: cores.onPrimaria,
     fontSize: 13,
     fontWeight: '600',
-    color: cores.textoSecundario,
   },
-  segmentoTextoAtivo: {
-    color: cores.onPrimaria,
+  avisoDia: {
+    marginHorizontal: espaco.lg,
+    marginBottom: espaco.sm,
+    padding: espaco.md,
+    borderRadius: raio.md,
+    backgroundColor: neutro[100],
+    color: cores.textoSecundario,
+    fontSize: 13,
+  },
+  avisoFuturo: {
+    backgroundColor: amber[50],
+    color: amber[800],
+  },
+  ordemPrevista: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    backgroundColor: indigo[50],
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ordemPrevistaTexto: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: indigo[700],
   },
   centro: {
     flex: 1,
