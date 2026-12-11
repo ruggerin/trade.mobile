@@ -13,7 +13,7 @@ App do promotor (Expo SDK 57 / React Native). Pacote Android e bundle iOS: `com.
 O app lê `EXPO_PUBLIC_API_URL`. A URL entra no código **na hora de compilar**: trocou a URL, precisa compilar de novo.
 
 - Desenvolvimento e build local: vem do `.env`
-- Builds no EAS: vem do `env` do perfil no `eas.json` (`production` aponta pra `https://api.horuspdv.com.br/api`, `homolog` pra homologação) ou, no `preview`, das variáveis do ambiente `preview` no expo.dev (OTA: `--environment preview`)
+- Builds no EAS: vem do `env` do perfil no `eas.json` (`production` aponta pra `https://api.horuspdv.com.br/api`, `homolog` pra homologação). OTA: vem do `.env` desta máquina, que aponta pra produção.
 
 O `app.config.js` recusa misturar: o app de produção não compila com a URL de homologação, e o Horus HML não compila com outra URL.
 
@@ -58,33 +58,19 @@ A primeira compilação demora; as seguintes usam cache.
 
 | Perfil | Saída | Uso |
 |---|---|---|
-| `preview` | APK | Instalar direto no celular para testar |
-| `production` | AAB | Enviar para o Google Play |
+| `production` | APK | O app de produção (Horus), distribuído pelo link do APK |
 | `homolog` | APK | App **Horus HML**, só para a homologação (abaixo) |
 | `development` | APK com dev client | Desenvolvimento com módulos nativos |
 
 ```bash
-# APK para teste
-npx eas-cli build -p android --profile preview
-
-# Release para a loja (versionCode sobe sozinho)
 npx eas-cli build -p android --profile production
 ```
 
-Ao terminar, o link do APK/AAB aparece no terminal e em expo.dev → projeto `pdv-app-mobile` → Builds. O APK do `preview` pode ser instalado abrindo o link no próprio celular.
+Ao terminar, o link do APK aparece no terminal e em expo.dev → Builds; quem vai instalar abre o link no próprio celular.
+
+Produção é APK por enquanto: sem conta no Google Play, não há perfil de loja. O perfil `production` publica no canal `preview` de propósito: é o canal que os APKs instalados (1.4.0 e 1.3.x) escutam, e mudar o nome deixaria todo mundo sem OTA até reinstalar. OTA de produção: `npm run ota:production -- --message "..."` (sem rollout; `ota:preview` faz o mesmo).
 
 O EAS assina com a chave guardada nos servidores do Expo, a mesma para todos os perfis.
-
-### Enviar para o Google Play
-
-```bash
-npx eas-cli submit -p android --profile production --latest
-```
-
-Vai para a trilha de **teste interno** (configurado em `eas.json`). Requisitos:
-
-- O primeiro envio de um app novo tem que ser feito à mão no Play Console (Testes → Teste interno → Criar nova versão, subindo o `.aab`).
-- Para o `submit` funcionar, cadastre uma vez a chave JSON de uma conta de serviço do Google com acesso ao app no Play Console: expo.dev → Credentials → Android, ou `npx eas-cli credentials`.
 
 ## App de homologação (Horus HML)
 
@@ -93,11 +79,11 @@ Um segundo app, para a equipe e os clientes validarem entregas sem tocar na prod
 - Pacote `com.prossigatec.horus.homolog`, nome "Horus HML", ícone escuro com "HML".
 - Instala **ao lado** do Horus. Cada app tem a sua sessão, a sua fila de envio, o seu cache e o seu token de push: um registro feito na homologação nunca vai para a produção, e a homologação não manda notificação para quem usa a produção.
 - Fala só com `https://homolog-api.horuspdv.com.br/api`.
-- Distribuição **só interna**: link do APK do EAS. Nunca vai para a loja (o perfil `homolog` não tem `submit`).
+- Distribuição **só interna**: link do APK do EAS. Nunca vai para a loja.
 
 A variante sai de `APP_VARIANT=homolog`, lido pelo `app.config.js` em cima do `app.json`.
 
-O `.env` versionado fixa a `EXPO_PUBLIC_API_URL` da `trade-teste-api`, e no servidor do EAS ele passa por cima do `env` do perfil (o `app.config.js` recusava o build do HML; sem a trava, o APK falaria com o teste). Por isso o `.easignore` tira o `.env` do upload e cada perfil traz a sua URL no `eas.json` (o `preview` com a mesma URL do `.env`). O `.env` continua valendo para o Expo local e para o `eas update`, que rodam nesta máquina. **OTA:** o `.easignore` entra no fingerprint; para publicar na 1.4.x, além do `eas.json` de 00dbb10, tire o `.easignore` do lugar durante o `ota:preview` (com ele o android dá e9215020; sem ele, 2dc0cd03).
+O `.env` versionado fixa a `EXPO_PUBLIC_API_URL` de produção, e no servidor do EAS ele passa por cima do `env` do perfil (o `app.config.js` recusava o build do HML; sem a trava, o APK falaria com a produção). Por isso o `.easignore` tira o `.env` do upload e cada perfil traz a sua URL no `eas.json`. O `.env` continua valendo para o Expo local e para o `eas update`, que rodam nesta máquina. **OTA:** o `.easignore` entra no fingerprint; para publicar na 1.4.x, além do `eas.json` de 00dbb10, tire o `.easignore` do lugar durante o `ota:production` (com ele o android dá e9215020; sem ele, 2dc0cd03).
 
 ### Gerar e distribuir
 

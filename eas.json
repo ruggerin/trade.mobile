@@ -11,18 +11,6 @@
         "buildType": "apk"
       }
     },
-    "preview": {
-      "channel": "preview",
-      "environment": "preview",
-      "env": {
-        "EXPO_PUBLIC_API_URL": "https://trade-teste-api.prossigatec.com.br/api"
-      },
-      "distribution": "internal",
-      "autoIncrement": true,
-      "android": {
-        "buildType": "apk"
-      }
-    },
     "homolog": {
       "channel": "homolog",
       "environment": "development",
@@ -41,24 +29,17 @@
       }
     },
     "production": {
-      "channel": "production",
-      "environment": "production",
+      "channel": "preview",
+      "environment": "preview",
+      "distribution": "internal",
       "autoIncrement": true,
       "android": {
-        "buildType": "app-bundle"
+        "buildType": "apk"
       },
       "env": {
         "EXPO_PUBLIC_API_URL": "https://api.horuspdv.com.br/api",
         "EXPO_PUBLIC_SENTRY_ENV": "producao",
         "EXPO_PUBLIC_SENTRY_DSN": "https://f70d3381c5ef8aae2128782572bcc023@o4512246535618560.ingest.us.sentry.io/4512256277544960"
-      }
-    }
-  },
-  "submit": {
-    "production": {
-      "android": {
-        "track": "internal",
-        "releaseStatus": "completed"
       }
     }
   }
