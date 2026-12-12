@@ -8,6 +8,7 @@ import {
   rotuloAtraso,
   rotuloPrazo,
   textoProva,
+  travadaPeloGestor,
   type MinhaAcao,
   type MovimentoLocal,
   type RespostaMinhasAcoes,
@@ -131,5 +132,14 @@ describe('o que cada etapa pede', () => {
     const lista = [acao({ id: 'a' }), acao({ id: 'b', ponto_venda: null })];
     expect(acoesNaLoja(lista, 'pdv-1').map((a) => a.id)).toEqual(['a']);
     expect(acoesNaLoja(lista, null)).toEqual([]);
+  });
+});
+
+describe('etapa travada pelo gestor', () => {
+  it('só a BLOQUEADA marcada pelo servidor; a trava do próprio usuário e a lista guardada antiga não', () => {
+    expect(travadaPeloGestor({ status: 'BLOQUEADA', travada_pelo_gestor: true })).toBe(true);
+    expect(travadaPeloGestor({ status: 'BLOQUEADA', travada_pelo_gestor: false })).toBe(false);
+    expect(travadaPeloGestor({ status: 'BLOQUEADA' })).toBe(false);
+    expect(travadaPeloGestor({ status: 'PENDENTE', travada_pelo_gestor: true })).toBe(false);
   });
 });

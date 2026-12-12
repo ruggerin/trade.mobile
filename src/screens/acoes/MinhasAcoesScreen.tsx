@@ -4,7 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { agruparPorPrazo, corDoPrazo, resumoConclusao, rotuloPrazo, textoProva, type AcaoNaTela } from '../../lib/minhasAcoes';
+import { agruparPorPrazo, corDoPrazo, resumoConclusao, rotuloPrazo, textoProva, travadaPeloGestor, type AcaoNaTela } from '../../lib/minhasAcoes';
 import { useMinhasAcoes } from '../../lib/useMinhasAcoes';
 import { useRecarregarAoFocar } from '../../lib/useRecarregarAoFocar';
 import type { RotasAcoesParamList } from '../../navigation/rotasAcoes';
@@ -107,7 +107,9 @@ export function CartaoAcao({ acao, hoje, onPress }: { acao: AcaoNaTela; hoje: st
   const selo = finalizada
     ? `${acao.status === 'FEITA' ? 'Feita' : 'Cancelada'}${quando ? ` ${quando.slice(8, 10)}/${quando.slice(5, 7)}` : ''}`
     : acao.status === 'BLOQUEADA'
-      ? 'Travada'
+      ? travadaPeloGestor(acao)
+        ? 'Travada pelo gestor'
+        : 'Travada'
       : rotuloPrazo(acao, hoje);
   const prova = finalizada ? resumoConclusao(acao) : acao.status === 'BLOQUEADA' ? `Travada: ${acao.motivo ?? 'aguardando o gestor'}` : textoProva(acao);
   return (

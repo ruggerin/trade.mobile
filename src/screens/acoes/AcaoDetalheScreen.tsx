@@ -6,7 +6,7 @@ import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, T
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ConcluirEtapa } from '../../components/acoes/ConcluirEtapa';
 import { lojaParaFicha } from '../../components/inicio/BlocoDoTrade';
-import { concluiForaDaVisita, paraConcluir, resumoConclusao, rotuloAtraso, rotuloPrazo, type EtapaDoPlano } from '../../lib/minhasAcoes';
+import { concluiForaDaVisita, paraConcluir, resumoConclusao, rotuloAtraso, rotuloPrazo, travadaPeloGestor, type EtapaDoPlano } from '../../lib/minhasAcoes';
 import { rotaExiste } from '../../lib/navegacaoVendedor';
 import { telefoneParaDiscar } from '../../lib/prioridades';
 import { useMinhasAcoes } from '../../lib/useMinhasAcoes';
@@ -60,6 +60,8 @@ export function AcaoDetalheScreen() {
 
   const finalizada = acao.status === 'FEITA' || acao.status === 'CANCELADA';
   const travada = acao.status === 'BLOQUEADA';
+  // Trava posta pelo gestor no admin: só ele destrava (o servidor recusa concluir, travar e "não se aplica").
+  const peloGestor = travadaPeloGestor(acao);
   const atraso = !finalizada ? rotuloAtraso(acao, m.hoje) : null;
   const pv = acao.ponto_venda;
   const discar = telefoneParaDiscar(pv?.telefone);
@@ -105,7 +107,7 @@ export function AcaoDetalheScreen() {
           {finalizada ? (
             <Selo fundo={acao.status === 'FEITA' ? cores.sucessoFundo : cores.divisor} texto={acao.status === 'FEITA' ? cores.sucessoTexto : cores.texto} rotulo={`${acao.status === 'FEITA' ? 'Feita' : 'Não se aplica'} ${ddmm(acao.feita_em ?? acao.atualizada_em)}`} />
           ) : travada ? (
-            <Selo fundo={cores.erroFundo} texto={cores.erroTexto} rotulo="Travada" />
+            <Selo fundo={cores.erroFundo} texto={cores.erroTexto} rotulo={peloGestor ? 'Travada pelo gestor' : 'Travada'} />
           ) : atraso ? (
             <Selo fundo={cores.erroFundo} texto={cores.erroTexto} rotulo={atraso} />
           ) : (
@@ -128,7 +130,14 @@ export function AcaoDetalheScreen() {
           {!!acao.plano?.criado_por && <Linha rotulo="Quem criou" valor={acao.plano.criado_por} />}
         </View>
 
-        {travada && (
+        {travada && peloGestor && (
+          <View style={s.aviso}>
+            <Text style={s.avisoTitulo}>O gestor travou esta etapa</Text>
+            <Text style={s.avisoTexto}>{acao.motivo ?? 'Sem motivo.'}</Text>
+            <Text style={s.legenda}>Só o gestor destrava, no plano de ação. Fale com ele antes de seguir.</Text>
+          </View>
+        )}
+        {travada && !peloGestor && (
           <View style={s.aviso}>
             <Text style={s.avisoTitulo}>Você avisou que travou</Text>
             <Text style={s.avisoTexto}>{acao.motivo ?? 'Sem motivo.'}</Text>
@@ -169,11 +178,11 @@ export function AcaoDetalheScreen() {
           </View>
         ) : (
           <View style={{ gap: espaco.sm }}>
-            {naVisita && !!pv?.id && (
+            {naVisita && !peloGestor && !!pv?.id && (
               <Botao primario icone="map-marker-outline" rotulo="Iniciar visita para concluir" carregando={abrindo} onPress={() => void comLoja((loja) => navigation.navigate('PontoVendaCheckin', { pontoVenda: loja }))} />
             )}
-            {naVisita && <Text style={s.legenda}>{acao.prova === 'FOTO' ? 'A foto é tirada na loja: a etapa se conclui dentro da visita, em "Ações nesta loja".' : 'O pedido emitido na visita se liga à etapa em "Ações nesta loja".'}</Text>}
-            {!naVisita && !travando && (
+            {naVisita && !peloGestor && <Text style={s.legenda}>{acao.prova === 'FOTO' ? 'A foto é tirada na loja: a etapa se conclui dentro da visita, em "Ações nesta loja".' : 'O pedido emitido na visita se liga à etapa em "Ações nesta loja".'}</Text>}
+            {!naVisita && !peloGestor && !travando && (
               <View style={s.cartao}>
                 <Text style={s.secao}>Concluir etapa</Text>
                 <ConcluirEtapa acao={acao} naVisita={false} movimentar={m.movimentar} descartar={m.descartar} />
@@ -182,7 +191,7 @@ export function AcaoDetalheScreen() {
             {!!discar && <Botao icone="phone-outline" rotulo="Ligar para a loja" onPress={() => void ligar()} />}
             {podeAbrirCliente && !!pv?.id && <Botao icone="storefront-outline" rotulo="Abrir cliente" carregando={abrindo} onPress={() => void comLoja((loja) => (navigation as never as NavigationProp<Record<string, object>>).navigate('Cliente', { cliente: loja }))} />}
 
-            {!travada && !travando && (
+            {!travada && !peloGestor && !travando && (
               <Pressable onPress={() => setTravando(true)} accessibilityRole="button" style={s.link}>
                 <Text style={s.linkTexto}>Não consigo fazer: avisar o gestor</Text>
               </Pressable>

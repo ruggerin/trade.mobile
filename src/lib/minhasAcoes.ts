@@ -32,6 +32,8 @@ export interface MinhaAcao {
   prova: ProvaEtapa;
   evidencia_obrigatoria: boolean;
   motivo: string | null;
+  /** BLOQUEADA pelo gestor no admin (não por este usuário): só ele destrava. Lista guardada antiga não tem. */
+  travada_pelo_gestor?: boolean;
   feita_em: string | null;
   atualizada_em: string | null;
   evidencia_texto: string | null;
@@ -217,6 +219,11 @@ export function resumoConclusao(a: AcaoNaTela): string {
   if (foto) return 'Com foto';
   if (obs) return 'Com observação';
   return 'Feita';
+}
+
+/** Travada pelo gestor: o app mostra o motivo e não oferece concluir, travar nem "não se aplica". */
+export function travadaPeloGestor(a: Pick<MinhaAcao, 'status' | 'travada_pelo_gestor'>): boolean {
+  return a.status === 'BLOQUEADA' && a.travada_pelo_gestor === true;
 }
 
 /** Etapas abertas com o usuário nesta loja ("Ações nesta loja" da visita). */

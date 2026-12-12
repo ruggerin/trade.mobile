@@ -1,7 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { acoesNaLoja, corDoPrazo, grupoDoPrazo, rotuloPrazo, textoProva } from '../../lib/minhasAcoes';
+import { acoesNaLoja, corDoPrazo, grupoDoPrazo, rotuloPrazo, textoProva, travadaPeloGestor } from '../../lib/minhasAcoes';
 import { useMinhasAcoes } from '../../lib/useMinhasAcoes';
 import { cores, espaco, raio, tipografia } from '../../theme';
 import { ConcluirEtapa, type PedidoParaLigar } from './ConcluirEtapa';
@@ -44,7 +44,13 @@ export function AcoesNestaLoja({ pontoVendaId, visitaLocalId, pedidoDaVisita }: 
               {!!a.descricao && <Text style={s.recado}>Recado do gestor: {a.descricao}</Text>}
               {!aqui && <Text style={s.prova}>{textoProva(a)} ›</Text>}
             </Pressable>
-            {aqui && (
+            {aqui && travadaPeloGestor(a) && (
+              <View style={s.travada}>
+                <Text style={s.travadaTitulo}>O gestor travou esta etapa</Text>
+                <Text style={s.recado}>{a.motivo ?? 'Sem motivo.'} Só o gestor destrava, no plano de ação.</Text>
+              </View>
+            )}
+            {aqui && !travadaPeloGestor(a) && (
               <ConcluirEtapa acao={a} naVisita visitaLocalId={visitaLocalId} pedidoDaVisita={pedidoDaVisita} movimentar={m.movimentar} descartar={m.descartar} />
             )}
           </View>
@@ -68,4 +74,6 @@ const s = StyleSheet.create({
   itemTitulo: { ...tipografia.destaque, lineHeight: 20, color: cores.texto },
   recado: { fontSize: 13, lineHeight: 18, color: cores.textoSecundario },
   prova: { fontSize: 13, fontWeight: '700', color: cores.primariaEscura },
+  travada: { backgroundColor: cores.erroFundo, borderRadius: raio.md, padding: espaco.md, gap: 4 },
+  travadaTitulo: { fontSize: 14, fontWeight: '700', color: cores.erroTexto },
 });
