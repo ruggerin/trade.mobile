@@ -438,6 +438,15 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   const orcamentoDoPedido = pedido && ehOrcamento(pedido) ? (pedido as PedidoComOrcamento) : null;
   const assinaturaSalva = assinaturaNova === 'remover' ? null : (pedido?.assinatura ?? null);
   const temAssinatura = (!!assinaturaNova && assinaturaNova !== 'remover') || !!assinaturaSalva?.nome;
+  // Pedido novo abre no endereço de entrega padrão do ERP (uma vez; o vendedor pode trocar).
+  const enderecoPadraoAplicado = useRef(false);
+  const enderecoPadrao = !pedidoId && fechamento?.enderecoEntrega ? comercial?.enderecos_entrega?.find((e) => e.padrao) : undefined;
+  useEffect(() => {
+    if (!enderecoPadrao || enderecoPadraoAplicado.current) return;
+    enderecoPadraoAplicado.current = true;
+    setEnderecoEntregaId((atual) => atual ?? enderecoPadrao.id);
+  }, [enderecoPadrao]);
+
   // Endereço de entrega e assinatura na aba Fechar (docs/170), igual para vendedor e promotor.
   const blocoFechamento = (
     <FechamentoVisita
@@ -446,6 +455,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
       enderecoId={enderecoEntregaId}
       enderecoDoPedido={pedido?.endereco_entrega?.texto ?? null}
       onEndereco={(id) => {
+        enderecoPadraoAplicado.current = true;
         setEnderecoEntregaId(id);
         setAlterado(true);
       }}

@@ -94,6 +94,7 @@ import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { PedidoVendaScreen } from '../PedidoVendaScreen';
 import { criarPedidoVenda } from '../../lib/api/pedidosVenda';
+import { listarPontosVenda } from '../../lib/api/pontosVenda';
 
 jest.setTimeout(30_000);
 
@@ -262,5 +263,31 @@ describe('PedidoVendaScreen por modo', () => {
     const corpo = (criarPedidoVenda as jest.Mock).mock.calls[0][0];
     expect(corpo).not.toHaveProperty('assinatura');
     expect(corpo).not.toHaveProperty('endereco_entrega_uuid');
+  });
+
+  it('endereço de entrega (docs/170): pedido novo abre no endereço padrão do ERP e ele vai no corpo', async () => {
+    mockFechamento = { leitorCamera: false, enderecoEntrega: true, assinatura: 'DESLIGADA' };
+    const enderecos = [
+      { id: 'end-1', codigo_externo: '1', descricao: 'Loja', texto: 'Rua A, 1', padrao: false },
+      { id: 'end-p', codigo_externo: '2', descricao: 'Depósito', texto: 'Rua B, 2', padrao: true },
+    ];
+    (listarPontosVenda as jest.Mock).mockResolvedValue({ pontos_venda: [{ id: 'pdv-1', fantasia: 'Comercial Aleixo', comercial: { enderecos_entrega: enderecos } }] });
+    (criarPedidoVenda as jest.Mock).mockRejectedValue(new Error('parou aqui'));
+    try {
+      await montar({ pontoVenda: CLIENTE });
+      const itens = [{ produto: { id: 'pr', descricao: 'Arroz 5 kg', codigo_barras: null, codigo_externo: '1', preco_tabela: 10, desconto_maximo_pct: null }, quantidade: 2 }];
+      await act(async () => {
+        tela.update(elemento({ pontoVenda: CLIENTE, incluirNoPedido: { chave: 'k1', origem: 'ULTIMA_COMPRA', itens } }));
+      });
+      await esperar();
+      await irPara('Fechar');
+      const enviar = tela.root.findAll((n) => typeof n.props.onPress === 'function' && n.findAllByType(Text).some((t) => t.props.children === 'Revisar e enviar'))[0];
+      await act(async () => enviar.props.onPress());
+      await esperar();
+      expect(criarPedidoVenda).toHaveBeenCalledWith(expect.objectContaining({ endereco_entrega_uuid: 'end-p' }));
+      expect(criarPedidoVenda).not.toHaveBeenCalledWith(expect.objectContaining({ assinatura: expect.anything() }));
+    } finally {
+      (listarPontosVenda as jest.Mock).mockResolvedValue({ pontos_venda: [] });
+    }
   });
 });
