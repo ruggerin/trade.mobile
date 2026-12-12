@@ -38,6 +38,8 @@ import { enviarCorrecoesPendentes } from './filaCorrecoesLocalizacao';
 import { contarCorrecoesLocaisPendentes } from './db/filaCorrecoesLocalizacao';
 import { enviarPedidosVendaPendentes, pedidoEhDaVisita } from './filaPedidosVenda';
 import { estaOnline } from './network';
+import { enviarReposicoesPendentes } from './filaReposicoes';
+import { contarReposicoesLocaisPendentes } from './db/filaReposicoes';
 
 // Mesmo padrão de lib/api/client.ts (authEvents) — telas assinam isso pra saber quando reler
 // suas queries locais (visita, registros, banner de "visita em andamento") sem precisar de
@@ -173,6 +175,9 @@ export async function processarFilaEnvio(usuarioId: string): Promise<ResultadoFi
     await enviarCorrecoesPendentes(usuarioId);
     // Comunicado lido/confirmado sem internet (docs/159): falha aqui não segura o resto da fila.
     await enviarAcoesComunicadosPendentes(usuarioId).catch(() => undefined);
+    // Reposição depois da entrega concluída sem internet (docs/173 §2): depois das visitas, porque a
+    // conclusão aponta a visita. Falha aqui não segura o resto da fila.
+    await enviarReposicoesPendentes(usuarioId).catch(() => undefined);
   } catch (err) {
     // Rede/API já são tratadas passo a passo dentro de processarVisita (enviarCheckin/
     // enviarRegistro/enviarCheckout, cada um com seu próprio try/catch) — isso aqui é o piso de
@@ -278,7 +283,7 @@ export async function contarPendenciasEnvio(usuarioId: string): Promise<number> 
     const registros = await listarRegistrosLocais(visita.id);
     if (registros.some((r) => r.status === 'PENDENTE')) total += 1;
   }
-  return total + (await contarPedidosLocaisPendentes(usuarioId)) + (await contarNaoVendasLocaisPendentes(usuarioId)) + (await contarClientesNovosLocaisPendentes(usuarioId).catch(() => 0)) + (await contarCorrecoesLocaisPendentes(usuarioId)) + (await contarAcoesComunicadosPendentes(usuarioId).catch(() => 0));
+  return total + (await contarPedidosLocaisPendentes(usuarioId)) + (await contarNaoVendasLocaisPendentes(usuarioId)) + (await contarClientesNovosLocaisPendentes(usuarioId).catch(() => 0)) + (await contarCorrecoesLocaisPendentes(usuarioId)) + (await contarAcoesComunicadosPendentes(usuarioId).catch(() => 0)) + (await contarReposicoesLocaisPendentes(usuarioId).catch(() => 0));
 }
 
 async function processarVisita(

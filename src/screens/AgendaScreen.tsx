@@ -29,6 +29,9 @@ import type { MainTabsParamList } from '../navigation/MainTabs';
 import type { OrdemServico, StatusOrdemServico } from '../types/api';
 import { amber, cores, espaco, indigo, neutro, raio, sombraCard, tipografia, verde, vermelho } from '../theme';
 import { antesDaVez, compararRoteiro, exigeSequencia, filaDoDia, mensagemAntesDaVez } from '../lib/rotaObrigatoria';
+import { BlocoReposicaoRota, CartaoDestaqueReposicao } from '../components/reposicao/ReposicaoRota';
+import { abertasDaLoja, destaquesDaRota, type ReposicaoNaTela } from '../lib/reposicao';
+import { useReposicoes } from '../lib/useReposicoes';
 
 type Props = NativeStackScreenProps<AgendaStackParamList, 'AgendaLista'>;
 
@@ -316,6 +319,27 @@ export function AgendaScreen({ navigation }: Props) {
 
   const navegacaoAbas = navigation.getParent<NavigationProp<MainTabsParamList>>();
 
+  // Reposição depois da entrega (docs/173 §2): bloco âmbar no card da loja e, no topo, as que não
+  // estão na rota de hoje (visita extra e atrasada, que não some até alguém repor).
+  const reposicoes = useReposicoes(usuario);
+  const destaquesReposicao = useMemo(
+    () => destaquesDaRota(reposicoes.lista, new Set(ordensDeHoje.map((os) => os.ponto_venda.id)), new Set(ordensDeHoje.map((os) => os.id))),
+    [reposicoes.lista, ordensDeHoje],
+  );
+  async function abrirLojaDaReposicao(r: ReposicaoNaTela) {
+    const os = ordensDeHoje.find((o) => o.id === r.ordem_servico_id);
+    if (os) {
+      await abrirCompromisso(os);
+      return;
+    }
+    const pontoVenda = pontosVendaPorId.get(r.ponto_venda_id) ?? (await buscarPontoVenda(r.ponto_venda_id).catch(() => undefined));
+    if (!pontoVenda) {
+      Alert.alert('Loja não encontrada', 'Abra a aba "Lojas" pra sincronizar e tente de novo.');
+      return;
+    }
+    navigation.navigate('PontoVendaCheckin', { pontoVenda });
+  }
+
   return (
     <View style={styles.container}>
       {agendaQuery.isLoading ? (
@@ -386,6 +410,10 @@ export function AgendaScreen({ navigation }: Props) {
                   </View>
                 )
               )}
+
+              {destaquesReposicao.map((r) => (
+                <CartaoDestaqueReposicao key={r.id} reposicao={r} onAbrir={() => void abrirLojaDaReposicao(r)} />
+              ))}
 
               {totalHoje > 0 && (
                 <View style={styles.progressoCard}>
@@ -487,6 +515,7 @@ export function AgendaScreen({ navigation }: Props) {
                   aguardando={antesDaVez(os, fila)?.ponto_venda.fantasia}
                   seloEnvio={selos.porOrdemServico.get(os.id)}
                   passado={tipoSel === 'passado'}
+                  reposicao={tipoSel === 'passado' ? undefined : abertasDaLoja(reposicoes.lista, os.ponto_venda.id)[0]}
                   onPress={() => (tipoSel === 'passado' ? mostrarPassada(os) : void abrirCompromisso(os))}
                 />
               ))}
@@ -620,9 +649,12 @@ function CompromissoCard({
   xp,
   seloEnvio,
   passado,
+  reposicao,
   onPress,
 }: {
   ordemServico: OrdemServico;
+  /** Reposição aberta da loja (docs/173 §2): "Repor o que chegou" dentro do card. */
+  reposicao?: ReposicaoNaTela;
   /** Dia passado na faixa (tarefa #308): pendente vira "Não realizada". */
   passado?: boolean;
   /** Estado da visita na fila do celular (docs/110) — vale mais que o status do servidor enquanto existir. */
@@ -656,6 +688,7 @@ function CompromissoCard({
           </Text>
         </View>
       )}
+      {reposicao && <BlocoReposicaoRota reposicao={reposicao} />}
 
       <View style={styles.cardLinhaInferior}>
         {seloEnvio ? (
