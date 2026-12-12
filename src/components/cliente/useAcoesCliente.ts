@@ -4,7 +4,7 @@ import { buscarPedidoPorFoto, buscarPedidoSemVisitaPermitido } from '../../lib/a
 import type { UltimaCompra } from '../../lib/api/pedidosVenda';
 import { buscarSugestaoPedidoLigada } from '../../lib/api/sugestaoPedido';
 import { useAuth } from '../../lib/auth/AuthContext';
-import { destinoIniciarPedido, rotaExiste, ROTA_SUGESTAO_PEDIDO } from '../../lib/navegacaoVendedor';
+import { destinoIniciarPedido, pedidoInicialDe, rotaExiste, ROTA_SUGESTAO_PEDIDO } from '../../lib/navegacaoVendedor';
 import { podeTirarPedido } from '../../lib/pedidoVenda';
 import type { VendasStackParamList } from '../../navigation/VendasStack';
 import type { OrdemServico, PontoVenda } from '../../types/api';
@@ -27,7 +27,10 @@ export function useAcoesCliente(cliente: PontoVenda | null, ordemServico?: Ordem
     if (destino === 'PedidoVenda') {
       navigation.navigate('PedidoVenda', { pontoVenda: { id: cliente.id, fantasia: cliente.fantasia }, ...extra });
     } else {
-      navigation.navigate('PontoVendaCheckin', { pontoVenda: cliente, ordemServico: ordemServico ?? undefined });
+      // Visita obrigatória: os itens (repetir pedido, rascunho do assistente) seguem pelo check-in até
+      // o pedido aberto dentro da visita (docs/171 §5). Foto e orçamento continuam como antes.
+      const pedidoInicial = pedidoInicialDe(extra);
+      navigation.navigate('PontoVendaCheckin', { pontoVenda: cliente, ordemServico: ordemServico ?? undefined, ...(pedidoInicial ? { pedidoInicial } : {}) });
     }
   }
 
@@ -52,6 +55,8 @@ export function useAcoesCliente(cliente: PontoVenda | null, ordemServico?: Ordem
 
   return {
     podeSemVisita,
+    // Texto do botão que leva itens ("Emitir pedido com N itens" do assistente) quando abre a visita.
+    dicaIncluir: pedeVisita ? 'Sua empresa pede a visita para emitir o pedido: o check-in abre primeiro e os itens seguem para o pedido da visita.' : null,
     // Texto de apoio do botão quando ele vai abrir a visita.
     dicaIniciar: pedeVisita ? `Sua empresa pede a visita para emitir o pedido: o check-in abre primeiro.${dicaPorFoto ? ` ${dicaPorFoto}` : ''}` : null,
     dicaPorFoto,

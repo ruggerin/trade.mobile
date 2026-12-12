@@ -200,12 +200,12 @@ function BotaoEmitir({ cliente, itens, total }: { cliente: PontoVenda; itens: Ul
         onPress={() => !vazio && acoes.incluirDoAssistente(itens)}
         disabled={vazio}
         accessibilityRole="button"
-        accessibilityHint={acoes.dicaIniciar ?? undefined}
+        accessibilityHint={acoes.dicaIncluir ?? undefined}
       >
         <MaterialCommunityIcons name="cart-plus" size={18} color={cores.onPrimaria} />
         <Text style={s.botaoPriTexto}>{vazio ? 'Marque ao menos um produto' : `Emitir pedido com ${textoQuantosItens(itens.length)} · ${formatarMoeda(total)}`}</Text>
       </Pressable>
-      {!!acoes.dicaIniciar && <Text style={s.nota}>{acoes.dicaIniciar}</Text>}
+      {!!acoes.dicaIncluir && <Text style={s.nota}>{acoes.dicaIncluir}</Text>}
     </View>
   );
 }

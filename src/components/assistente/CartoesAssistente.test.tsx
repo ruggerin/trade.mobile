@@ -2,7 +2,7 @@ jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
 const mockIncluir = jest.fn();
 const mockLoja = jest.fn();
 jest.mock('../cliente/useAcoesCliente', () => ({
-  useAcoesCliente: () => ({ emitePedido: true, dicaIniciar: null, incluirDoAssistente: mockIncluir }),
+  useAcoesCliente: () => ({ emitePedido: true, dicaIncluir: null, incluirDoAssistente: mockIncluir }),
 }));
 jest.mock('../inicio/BlocoDoTrade', () => ({ lojaParaFicha: (...a: unknown[]) => mockLoja(...a) }));
 
