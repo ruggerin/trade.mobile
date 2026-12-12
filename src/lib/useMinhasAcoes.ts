@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { dataLocal } from './acompanhamentos';
 import { buscarMinhasAcoes } from './api/minhasAcoes';
@@ -38,9 +38,28 @@ export function useMinhasAcoes() {
   const query = useQuery({ queryKey: ['minhas-acoes', usuarioId], queryFn: () => buscarMinhasAcoes(usuarioId!), enabled: ligada && !!usuarioId, retry: false });
   const filaQuery = useQuery({ queryKey: ['minhas-acoes-fila', usuarioId], queryFn: () => listarMovimentos(usuarioId!), enabled: ligada && !!usuarioId });
 
-  useAoAtualizarFilaEnvio(() => void filaQuery.refetch());
+  const queryClient = useQueryClient();
+  // Junta com a leitura em curso em vez de cancelar: o Início, a lista e a visita usam este hook ao
+  // mesmo tempo e todos releem na mesma passada.
+  const relerServidor = () => query.refetch({ cancelRefetch: false });
+
+  // Fim de uma passada da fila. Se um movimento pendente saiu do aparelho (enviado), o servidor é
+  // relido ANTES de a tela trocar a fila: senão a etapa já enviada voltava a aparecer aberta, com a
+  // resposta antiga do servidor por baixo, até a próxima leitura.
+  useAoAtualizarFilaEnvio(() => {
+    if (!ligada || !usuarioId) return;
+    void (async () => {
+      const chave = ['minhas-acoes-fila', usuarioId];
+      const antes = queryClient.getQueryData<MovimentoLocal[]>(chave) ?? [];
+      const depois = await listarMovimentos(usuarioId).catch(() => null);
+      if (depois === null) return;
+      const saiu = antes.some((m) => m.status === 'PENDENTE' && !depois.some((d) => d.id === m.id));
+      if (saiu) await relerServidor();
+      queryClient.setQueryData(chave, depois);
+    })();
+  });
   // A fila subiu alguma coisa: relê do servidor para a etapa aparecer como ele gravou.
-  useAoServidorMudarPelaFila(() => void query.refetch());
+  useAoServidorMudarPelaFila(() => void relerServidor());
 
   const fila = filaQuery.data ?? [];
   const dados = query.data ?? null;

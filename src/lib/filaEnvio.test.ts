@@ -19,6 +19,7 @@ import {
   reabrirVisitaLocal,
   type VisitaLocal,
 } from './db/filaVisitas';
+import { enviarAcoesPlanoPendentes } from './filaAcoesPlano';
 import {
   contarPendenciasEnvio,
   desligarRetentativaAutomatica,
@@ -227,6 +228,8 @@ describe('processarFilaEnvio', () => {
       pedidosComErro: 0,
       naoVendasEnviadas: 0,
       naoVendasComErro: 0,
+      acoesPlanoEnviadas: 0,
+      acoesPlanoComErro: 0,
     });
     expect(mockListarVisitasLocaisPendentesOuRejeitadas).not.toHaveBeenCalled();
   });
@@ -820,6 +823,19 @@ describe('processarFilaEnvio', () => {
       expect(servidorMudou).toHaveBeenCalledTimes(1);
 
       filaEnvioEvents.removeEventListener(FILA_ENVIO_ATUALIZADA_EVENT, atualizada);
+      filaEnvioEvents.removeEventListener(FILA_ENVIO_SERVIDOR_MUDOU_EVENT, servidorMudou);
+    });
+
+    it('passada que só mandou etapa de plano de ação dispara SERVIDOR_MUDOU (Minhas ações relê o servidor)', async () => {
+      const servidorMudou = jest.fn();
+      filaEnvioEvents.addEventListener(FILA_ENVIO_SERVIDOR_MUDOU_EVENT, servidorMudou);
+      mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([]);
+      (enviarAcoesPlanoPendentes as jest.Mock).mockResolvedValueOnce({ enviadas: 1, comErro: 0 });
+
+      const resultado = await processarFilaEnvio('usuario-1');
+
+      expect(resultado.acoesPlanoEnviadas).toBe(1);
+      expect(servidorMudou).toHaveBeenCalledTimes(1);
       filaEnvioEvents.removeEventListener(FILA_ENVIO_SERVIDOR_MUDOU_EVENT, servidorMudou);
     });
   });
