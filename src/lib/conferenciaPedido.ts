@@ -8,7 +8,8 @@ import type { ModoRegra, RegrasComerciais } from '../types/api';
 
 export type NivelConferencia = 'impede' | 'avisa' | 'info';
 
-export type AlvoConferencia = 'cabecalho' | 'produtos' | { produtoId: string };
+// 'fechar': o bloco "Rupturas do trade" da aba Fechar (docs/168).
+export type AlvoConferencia = 'cabecalho' | 'produtos' | 'fechar' | { produtoId: string };
 
 export interface PontoConferencia {
   nivel: NivelConferencia;
@@ -31,7 +32,9 @@ export type TipoConferencia =
   | 'tipo_venda_autorizacao'
   // Saldo flex (docs/153 §2.6, docs/160): os mesmos tipos do GET /pedidos-venda/{uuid}/alertas.
   | 'coberto_flex'
-  | 'saldo_flex_insuficiente';
+  | 'saldo_flex_insuficiente'
+  // Ruptura do trade fora do pedido e sem motivo (PEDIDO_RUPTURA_NAO_INCLUIDA, docs/168).
+  | 'ruptura_nao_incluida';
 
 export interface LinhaParaConferir {
   produtoId: string;
@@ -68,6 +71,9 @@ export interface ContextoConferencia {
   // Ausente = como antes.
   // `saldoConhecido: false` = o aparelho ainda não tem o saldo: nada trava pelo flex, o servidor confere.
   flex?: { coberto: boolean; semSaldo: 'AUTORIZA' | 'IMPEDE'; liquido: number; disponivel: number; saldoConhecido?: boolean } | null;
+  // Rupturas do trade fora do pedido sem motivo (docs/168): o ponto já montado por
+  // lib/rupturasPedido.ts (pontoRupturas). Ausente ou null = como antes.
+  rupturas?: PontoConferencia | null;
 }
 
 const ESTOQUE_VELHO_MS = 24 * 60 * 60 * 1000;
@@ -182,5 +188,6 @@ export function conferirPedido(linhas: LinhaParaConferir[], ctx: ContextoConfere
     );
   }
   if (ctx.tipoVenda?.exige_autorizacao) out.push({ nivel: 'info', texto: `${ctx.tipoVenda.descricao} vai para autorização do gestor.`, alvo: 'cabecalho', tipo: 'tipo_venda_autorizacao' });
+  if (ctx.rupturas) out.push(ctx.rupturas);
   return out.sort((a, b) => ORDEM[a.nivel] - ORDEM[b.nivel]);
 }
