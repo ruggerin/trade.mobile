@@ -9,6 +9,8 @@ import { PedidoVendaScreen, type PedidoVendaParams } from '../screens/PedidoVend
 import { PedidoDetalheScreen, type PedidoDetalheParams } from '../screens/PedidoDetalheScreen';
 import { VisitaDetalheScreen, type VisitaDetalheParams } from '../screens/VisitaDetalheScreen';
 import type { OrdemServico, PontoVenda } from '../types/api';
+import { AcaoDetalheScreen } from '../screens/acoes/AcaoDetalheScreen';
+import { MinhasAcoesScreen } from '../screens/acoes/MinhasAcoesScreen';
 
 // Reaproveita os mesmos componentes de tela de PontosVendaStack (PontoVendaCheckin,
 // VisitaAndamento) numa stack própria — mais simples que navegação cross-tab tipada, e as duas
@@ -34,6 +36,9 @@ export type AgendaStackParamList = {
   // Pedido de Venda a partir da visita ("Emitir pedido") — mesma tela da aba Pedidos, ver
   // PedidosStack.tsx e docs/38-PEDIDO-VENDEDOR.md §8.
   PedidoVenda: PedidoVendaParams | undefined;
+  // docs/172: "Minhas ações" do promotor (etapas de plano de ação com ele), abertas pela Agenda.
+  MinhasAcoes: undefined;
+  AcaoDetalhe: { etapaId: string };
 };
 
 const Stack = createNativeStackNavigator<AgendaStackParamList>();
@@ -59,6 +64,8 @@ export function AgendaStack() {
       <Stack.Screen name="PedidoDetalhe" component={PedidoDetalheScreen} options={{ title: 'Pedido' }} />
       <Stack.Screen name="PontuacaoVisita" component={PontuacaoVisitaScreen} options={{ title: 'Pontuação da visita' }} />
       <Stack.Screen name="PedidoVenda" component={PedidoVendaScreen} options={{ title: 'Pedido' }} />
+      <Stack.Screen name="MinhasAcoes" component={MinhasAcoesScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="AcaoDetalhe" component={AcaoDetalheScreen} options={{ headerShown: false }} />
     </Stack.Navigator>
   );
 }

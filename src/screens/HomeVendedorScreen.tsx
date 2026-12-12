@@ -10,6 +10,8 @@ import { CartaoComissao } from '../components/CartaoComissao';
 import { formatarIndicador, SeloSituacao, Trilho } from '../components/BarraMeta';
 import { NaoVendasRecusadas } from '../components/NaoVendasRecusadas';
 import { BlocoDoTrade } from '../components/inicio/BlocoDoTrade';
+import { BlocoMinhasAcoes } from '../components/inicio/BlocoMinhasAcoes';
+import { BlocoPrioridades } from '../components/inicio/BlocoPrioridades';
 import { Blocos, type BlocoDoInicio } from '../components/inicio/Blocos';
 import { CartaoSaldoFlex } from '../components/CartaoSaldoFlex';
 import { usePedidosNaFila } from '../components/PedidosNaFila';
@@ -94,7 +96,7 @@ export function HomeVendedorScreen({ navigation }: Props) {
   // voltar para o Início (revisão docs/159). Query desligada pelo parâmetro não é chamada.
   const recarregarSinoEDoTrade = () =>
     Promise.allSettled(
-      [CHAVE_CAIXA, ['alertas-carteira'], ['comentarios-nao-lidos'], ['avisos-pedido']].map((queryKey) => queryClient.refetchQueries({ queryKey: [...queryKey] })),
+      [CHAVE_CAIXA, ['alertas-carteira'], ['comentarios-nao-lidos'], ['avisos-pedido'], ['prioridades'], ['prioridades-fila'], ['minhas-acoes'], ['minhas-acoes-fila']].map((queryKey) => queryClient.refetchQueries({ queryKey: [...queryKey] })),
     );
   const { atualizando, puxarParaAtualizar } = useRecarregarAoFocar(
     clientesQuery.refetch,
@@ -279,6 +281,11 @@ export function HomeVendedorScreen({ navigation }: Props) {
         ) : (
           metasQuery.isSuccess && <Text style={s.semMeta}>Sem meta de valor para {MESES[agora.getMonth()]}. Quando a meta for cadastrada, ela aparece aqui.</Text>
         )}
+
+        {/* Entrega 3 (docs/172): o que o vendedor faz primeiro de manhã, logo abaixo da meta. Cada
+            bloco some com o parâmetro desligado (CARTEIRA_PRIORIZADA, PLANO_ACAO_NO_APP). */}
+        <BlocoPrioridades onAbrir={(clienteId) => navigation.navigate('Prioridades', { abrirClienteId: clienteId })} onVerTodas={() => navigation.navigate('Prioridades')} />
+        <BlocoMinhasAcoes onAbrir={(acao) => navigation.navigate('AcaoDetalhe', { etapaId: acao.id })} onVerTodas={() => navigation.navigate('MinhasAcoes')} />
 
         <Blocos lista={cartoesDaMeta} />
 

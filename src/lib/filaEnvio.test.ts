@@ -112,6 +112,12 @@ jest.mock('./filaComunicados', () => ({
   enviarAcoesComunicadosPendentes: jest.fn().mockResolvedValue({ enviadas: 0 }),
   contarAcoesComunicadosPendentes: jest.fn().mockResolvedValue(0),
 }));
+jest.mock('./filaAcoesPlano', () => ({
+  enviarAcoesPlanoPendentes: jest.fn().mockResolvedValue({ enviadas: 0, comErro: 0 }),
+}));
+jest.mock('./db/filaAcoesPlano', () => ({
+  contarMovimentosPendentes: jest.fn().mockResolvedValue(0),
+}));
 
 const mockIniciarVisita = iniciarVisita as jest.MockedFunction<typeof iniciarVisita>;
 const mockCriarRegistro = criarRegistro as jest.MockedFunction<typeof criarRegistro>;

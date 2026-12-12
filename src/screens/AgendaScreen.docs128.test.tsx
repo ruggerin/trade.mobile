@@ -14,6 +14,8 @@ jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({
 jest.mock('../components/BotaoNotificacoes', () => ({ BotaoNotificacoes: () => null }));
 jest.mock('../components/FaixaSaidaDetectada', () => ({ FaixaSaidaDetectada: () => null }));
 jest.mock('../components/SeloEnvioVisita', () => ({ SeloEnvioVisita: () => null }));
+// docs/172: o bloco "Minhas ações" tem teste próprio (lib/minhasAcoes.test.ts).
+jest.mock('../components/inicio/BlocoMinhasAcoes', () => ({ BlocoMinhasAcoes: () => null }));
 jest.mock('../lib/db/database', () => ({ obterUltimaSincronizacao: jest.fn(async () => null) }));
 jest.mock('../lib/api/ordensServico', () => ({ listarOrdensServicoAgenda: (...a: unknown[]) => mockAgenda(...a) }));
 jest.mock('../lib/api/parametros', () => ({ buscarRoteiroPorSequencia: jest.fn(async () => false) }));

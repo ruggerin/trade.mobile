@@ -52,6 +52,7 @@ import { modoVendas, podeTirarPedido } from '../lib/pedidoVenda';
 import { CartaoPedidoDaVisita, OcorrenciasDaVisita } from '../components/encerramento/ocorrencias';
 import { EncerrarVisitaVendedor } from '../components/encerramento/EncerrarVisitaVendedor';
 import { useVisitaVendedor } from '../lib/useVisitaVendedor';
+import { AcoesNestaLoja } from '../components/acoes/AcoesNestaLoja';
 import {
   etapasEncerramento,
   precisaEtapaCiente,
@@ -1500,6 +1501,16 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
             <MaterialCommunityIcons name="cart-plus" size={18} color={cores.primaria} />
             <Text style={styles.botaoEmitirPedidoTexto}>Emitir pedido</Text>
           </Pressable>
+        )}
+        {/* docs/172: etapas de plano de ação com o usuário nesta loja (PLANO_ACAO_NO_APP). */}
+        {!!pontoVenda && visita.status !== 'REJEITADA' && visita.status !== 'FINALIZADA_LOCAL' && (
+          <AcoesNestaLoja
+            pontoVendaId={pontoVenda.id}
+            visitaLocalId={visita.id}
+            pedidoDaVisita={
+              vv.pedido.estado === 'ENVIADO' ? { uuid: vv.pedido.uuid, uuidAparelho: vv.pedido.uuidAparelho ?? null, numero: vv.pedido.numero, total: vv.pedido.total } : null
+            }
+          />
         )}
       </View>
 
