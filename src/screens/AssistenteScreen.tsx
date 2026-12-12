@@ -60,6 +60,8 @@ export function AssistenteScreen({ navigation, route }: Props) {
   const [enviando, setEnviando] = useState(false);
   const [passo, setPasso] = useState(0);
   const cancelar = useRef<AbortController | null>(null);
+  // Muda a cada "Nova conversa": a pergunta em andamento sabe que a conversa dela acabou.
+  const conversaAtual = useRef(0);
   const rolagem = useRef<ScrollView>(null);
   const jaPerguntou = useRef(false);
 
@@ -111,11 +113,16 @@ export function AssistenteScreen({ navigation, route }: Props) {
     setEnviando(true);
     const controle = new AbortController();
     cancelar.current = controle;
+    // "Nova conversa" no meio da espera: a resposta (ou o erro) desta pergunta não entra na conversa nova.
+    const conversa = conversaAtual.current;
+    const mesmaConversa = () => conversaAtual.current === conversa;
     try {
-      const resposta = await perguntarAssistente({ pergunta: limpa, ponto_venda_uuid: cliente?.id ?? null, historico }, controle.signal);
+      const resposta = await perguntarAssistente({ pergunta: limpa, pergunta_id: minha.id, ponto_venda_uuid: cliente?.id ?? null, historico }, controle.signal);
+      if (!mesmaConversa()) return;
       setMensagens((atual) => [...atual, { id: novoId(), papel: 'assistente', texto: resposta.texto, em: new Date().toISOString(), resposta }]);
     } catch (err) {
       const erro = err instanceof ErroAssistente ? err : new ErroAssistente('tentar_de_novo', 'Não consegui responder agora. Tente de novo em instantes.');
+      if (!mesmaConversa()) return;
       if (controle.signal.aborted) {
         // Cancelada: a pergunta fica, sem resposta, para o vendedor tentar de novo se quiser.
         setMensagens((atual) => [...atual, { id: novoId(), papel: 'assistente', texto: '', em: new Date().toISOString(), erro: { estado: 'tentar_de_novo', mensagem: 'Você cancelou a pergunta.' } }]);
@@ -162,6 +169,7 @@ export function AssistenteScreen({ navigation, route }: Props) {
   }
 
   function novaConversa() {
+    conversaAtual.current += 1;
     cancelar.current?.abort();
     setMensagens([]);
   }

@@ -99,12 +99,27 @@ export class ErroAssistente extends Error {
   }
 }
 
+/**
+ * Quanto o app espera a resposta: o servidor encerra a pergunta em até 50 s
+ * (AssistenteVendedorController::PRAZO, dentro dos 60 s do nginx); a folga cobre a rede do celular.
+ */
+export const PRAZO_RESPOSTA_MS = 70_000;
+
+const TEXTO_DEMOROU = 'A resposta demorou mais que o normal e o app parou de esperar. Tente de novo; se repetir, pergunte sobre um cliente ou um número de cada vez.';
+
+/** O app parou de esperar (prazo do axios), diferente de não ter rede nenhuma. */
+export function estourouPrazo(err: unknown): boolean {
+  return isAxiosError(err) && (err.code === 'ECONNABORTED' || err.code === 'ETIMEDOUT');
+}
+
 const TEXTO_SEM_INTERNET = 'Ele consulta os seus dados no servidor do Horus a cada pergunta. Sem conexão não dá para responder, e a pergunta não fica na fila para depois.';
 
 /** Converte a falha do axios no estado do assistente; sem resposta = sem internet. */
 export function erroDoAssistente(err: unknown): ErroAssistente {
   if (isAxiosError(err)) {
     if (err.code === 'ERR_CANCELED') return new ErroAssistente('ok', 'Pergunta cancelada.');
+    // Estourou o prazo: a internet pode estar boa; o servidor é que demorou.
+    if (estourouPrazo(err)) return new ErroAssistente('tentar_de_novo', TEXTO_DEMOROU);
     if (!err.response) return new ErroAssistente('sem_internet', TEXTO_SEM_INTERNET);
     const dados = (err.response.data ?? {}) as { estado?: EstadoAssistente; message?: string };
     if (dados.estado) return new ErroAssistente(dados.estado, dados.message ?? '');
@@ -125,15 +140,23 @@ export async function buscarSituacaoAgora(): Promise<SituacaoAssistente> {
 }
 
 export async function perguntarAssistente(
-  corpo: { pergunta: string; ponto_venda_uuid?: string | null; historico: FalaHistorico[] },
+  corpo: { pergunta: string; pergunta_id: string; ponto_venda_uuid?: string | null; historico: FalaHistorico[] },
   sinal?: AbortSignal,
 ): Promise<RespostaAssistente> {
   try {
     // A resposta pode levar várias consultas: prazo maior que o padrão do app (8 s).
-    return (await apiClient.post<RespostaAssistente>('/assistente/perguntar', corpo, { timeout: 90_000, signal: sinal })).data;
+    return (await apiClient.post<RespostaAssistente>('/assistente/perguntar', corpo, { timeout: PRAZO_RESPOSTA_MS, signal: sinal })).data;
   } catch (err) {
+    // Cancelou ou parou de esperar: avisa o servidor para não seguir gastando nem segurar a trava
+    // ("Tentar de novo" daria "ainda respondendo").
+    if (sinal?.aborted || estourouPrazo(err)) cancelarPerguntaAssistente(corpo.pergunta_id);
     throw erroDoAssistente(err);
   }
+}
+
+/** Avisa o servidor que o app desistiu da pergunta. Sem resposta a esperar: falha é ignorada. */
+export function cancelarPerguntaAssistente(perguntaId: string): void {
+  apiClient.post('/assistente/cancelar', { pergunta_id: perguntaId }).catch(() => undefined);
 }
 
 export async function avisarGestorAssistente(): Promise<{ avisado: boolean; message: string }> {
