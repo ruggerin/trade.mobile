@@ -1,8 +1,20 @@
 import type { ResumoReposicaoPedido } from './api/historicoLoja';
 import type { MotivoReposicao, Reposicao, SituacaoItemReposicao } from './api/reposicoes';
+import { modoVendas } from './pedidoVenda';
+import type { Usuario } from '../types/api';
 
 // Regras de tela da reposição depois da entrega (docs/173 §2, Praxis #429), fora dos componentes
 // para serem testáveis: o que aparece na rota, no topo da visita e o que falta para concluir.
+
+/**
+ * Quem recebe a reposição: o promotor de empresa com trade. O vendedor também é PROMOTOR no banco,
+ * mas usa o app do vendedor (modoVendas): a reposição é do trade, ele só vê o resultado no pedido
+ * (a API também não devolve nem aceita a dele).
+ */
+export function usaReposicoes(usuario: Usuario | null | undefined): boolean {
+  if (!usuario || usuario.user_type !== 'PROMOTOR' || usuario.empresa?.trade_habilitado === false) return false;
+  return !modoVendas(usuario);
+}
 
 /** Reposição como a tela mostra: a do servidor, com a conclusão que ainda está na fila do celular. */
 export type ReposicaoNaTela = Reposicao & { naFila?: boolean; erroEnvio?: string | null };

@@ -1,4 +1,5 @@
 import type { MotivoReposicao, Reposicao } from './api/reposicoes';
+import type { Usuario } from '../types/api';
 import {
   abertasDaLoja,
   alternarMarca,
@@ -13,6 +14,7 @@ import {
   textoPedido,
   textoPrazo,
   textoRota,
+  usaReposicoes,
 } from './reposicao';
 
 // Regras de tela da reposição depois da entrega (docs/173 §2, Praxis #429).
@@ -149,5 +151,21 @@ describe('no pedido do vendedor', () => {
   it('aberta mostra o prazo; atrasada em vermelho', () => {
     expect(seloReposicaoDoPedido({ ...base, status: 'ABERTA', atrasada: false })).toEqual({ nivel: 'avisa', texto: 'Repor até 16/12' });
     expect(seloReposicaoDoPedido({ ...base, status: 'ABERTA', atrasada: true })).toEqual({ nivel: 'impede', texto: 'Reposição atrasada' });
+  });
+
+  it('reposição é do promotor do trade: o vendedor (também PROMOTOR no banco) não recebe', () => {
+    const empresa = { id: 'e', razao_social: 'X', nome_fantasia: 'X', cnpj: '1', ativo: true, pedidos_venda_habilitado: true, trade_habilitado: true };
+    const usuario = (permissoes: string[], extra: Partial<Usuario> = {}) =>
+      ({ id: '1', nome: 'A', email: 'a@a', user_type: 'PROMOTOR', ativo: true, avatar_url: null, foto_url: null, empresa, perfil: { id: 'p', nome: 'P', permissoes }, ...extra }) as Usuario;
+
+    expect(usaReposicoes(usuario([]))).toBe(true);
+    // Promotor que também emite pedido segue no app de trade e repõe.
+    expect(usaReposicoes(usuario(['pedidos_venda.criar']))).toBe(true);
+    // Vendedor (modo vendedor do perfil): não.
+    expect(usaReposicoes(usuario(['pedidos_venda.criar', 'pedidos_venda.modo_vendedor']))).toBe(false);
+    // Empresa sem trade, gestor e sem login: não.
+    expect(usaReposicoes(usuario([], { empresa: { ...empresa, trade_habilitado: false } }))).toBe(false);
+    expect(usaReposicoes(usuario([], { user_type: 'GESTOR' } as Partial<Usuario>))).toBe(false);
+    expect(usaReposicoes(null)).toBe(false);
   });
 });

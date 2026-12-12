@@ -3,19 +3,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listarReposicoes, MOTIVOS_PADRAO, type MotivoReposicao, type Reposicao } from './api/reposicoes';
 import { criarReposicaoLocal, listarReposicoesLocais } from './db/filaReposicoes';
 import { processarFilaEnvio } from './filaEnvio';
-import { aplicarConclusoesLocais, type ConclusaoLocal, type MarcaItem, type ReposicaoNaTela } from './reposicao';
+import { aplicarConclusoesLocais, usaReposicoes, type ConclusaoLocal, type MarcaItem, type ReposicaoNaTela } from './reposicao';
 import { useAoAtualizarFilaEnvio } from './useFilaEnvioAtualizada';
 import { gerarUuidLocal } from './uuid';
 import type { Usuario } from '../types/api';
 
 // Reposições do promotor (docs/173 §2): a lista do servidor (com cache para abrir sem internet) mais
-// as conclusões que ainda estão na fila do celular. Só para o promotor de empresa com trade.
+// as conclusões que ainda estão na fila do celular. Só para o promotor de empresa com trade (o
+// vendedor, mesmo PROMOTOR no banco, não: ver usaReposicoes).
 
 export const CHAVE_REPOSICOES = ['reposicoes'] as const;
-
-export function usaReposicoes(usuario: Pick<Usuario, 'user_type' | 'empresa'> | null | undefined): boolean {
-  return usuario?.user_type === 'PROMOTOR' && usuario.empresa?.trade_habilitado !== false;
-}
 
 export interface EstadoReposicoes {
   lista: ReposicaoNaTela[];
@@ -73,8 +70,12 @@ export function useReposicoes(usuario: Usuario | null | undefined): EstadoReposi
     [usuarioId, reler],
   );
 
-  const lista = useMemo(() => aplicarConclusoesLocais(query.data?.reposicoes ?? [], locais, usuario?.nome), [query.data, locais, usuario?.nome]);
+  // Desligado: nada, nem o que ficou no cache de antes (a query desligada ainda devolve o cache).
+  const lista = useMemo(
+    () => (ativo ? aplicarConclusoesLocais(query.data?.reposicoes ?? [], locais, usuario?.nome) : []),
+    [ativo, query.data, locais, usuario?.nome],
+  );
   const motivos = query.data?.motivos?.length ? query.data.motivos : MOTIVOS_PADRAO;
 
-  return { lista, motivos, ligada: query.data?.ligada ?? false, carregando: query.isLoading, concluir };
+  return { lista, motivos, ligada: ativo && (query.data?.ligada ?? false), carregando: ativo && query.isLoading, concluir };
 }
