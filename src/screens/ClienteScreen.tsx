@@ -33,10 +33,17 @@ import type { OrdemServico, PedidoVenda, PontoVenda } from '../types/api';
 import { AbaFinanceiro } from './cliente/AbaFinanceiro';
 import { AbaMix } from './cliente/AbaMix';
 import { AbaTrade, podeIncluir } from './cliente/AbaTrade';
+import { AvisoRupturaDoPush } from './cliente/AvisoRupturaDoPush';
 import { LinhaLocalizacao } from './mapa/LinhaLocalizacao';
 import { Aviso, Celula, Etiqueta, Grupo } from './pedidoVenda/ui';
 
-export type ClienteParams = { cliente: PontoVenda; ordemServico?: OrdemServico };
+export type ClienteParams = {
+  cliente: PontoVenda;
+  ordemServico?: OrdemServico;
+  // Push "Ruptura numa loja da sua carteira" (docs/168 §5): abre na aba Trade com o produto do aviso.
+  abrirAba?: 'trade';
+  produtoSugeridoId?: string | null;
+};
 type Props = NativeStackScreenProps<VendasStackParamList, 'Cliente'>;
 type Aba = 'resumo' | 'financeiro' | 'pedidos' | 'mix' | 'trade';
 type FiltroPedidos = 'todos' | 'app' | 'erp';
@@ -50,12 +57,12 @@ const STATUS_ERP: Record<PedidoLoja['status'], string> = { A_CAMINHO: 'A caminho
 // seja, só no modo vendedor. Cadastro ficou no Resumo (docs/138 §5); crédito e títulos foram para a
 // aba Financeiro (docs/150), e o Resumo mostra só o total vencido.
 export function ClienteScreen({ navigation, route }: Props) {
-  const { cliente, ordemServico } = route.params;
+  const { cliente, ordemServico, abrirAba, produtoSugeridoId } = route.params;
   const insets = useSafeAreaInsets();
   const hoje = useMemo(() => dataLocal(new Date()), []);
   const ha90 = useMemo(() => dataLocal(new Date(Date.now() - 90 * 24 * 60 * 60 * 1000)), []);
   const { usuario } = useAuth();
-  const [aba, setAba] = useState<Aba>('resumo');
+  const [aba, setAba] = useState<Aba>(abrirAba === 'trade' && usuario?.empresa?.trade_habilitado !== false ? 'trade' : 'resumo');
   const [filtro, setFiltro] = useState<FiltroPedidos>('todos');
   const [aberto, setAberto] = useState<string | null>(null);
   const acoes = useAcoesCliente(cliente, ordemServico);
@@ -448,6 +455,13 @@ export function ClienteScreen({ navigation, route }: Props) {
 
         {aba === 'mix' && <AbaMix mix={mixQuery.data} carregando={mixQuery.isLoading} erro={erroDaAba(mixQuery)} onTentar={() => void mixQuery.refetch()} onVerSugestao={acoes.verSugestao} />}
 
+        {aba === 'trade' && !!produtoSugeridoId && (
+          <AvisoRupturaDoPush
+            ocorrencia={tradeQuery.data?.ocorrencias.find((o) => o.tipo === 'RUPTURA' && o.produto?.id === produtoSugeridoId) ?? null}
+            carregando={tradeQuery.isLoading}
+            onIncluir={acoes.emitePedido ? incluirNoPedido : null}
+          />
+        )}
         {aba === 'trade' && (
           <AbaTrade dados={tradeQuery.data} carregando={tradeQuery.isLoading} erro={erroDaAba(tradeQuery)} onTentar={() => void tradeQuery.refetch()} onIncluir={acoes.emitePedido ? incluirNoPedido : null} />
         )}
