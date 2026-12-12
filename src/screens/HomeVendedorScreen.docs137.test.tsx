@@ -67,6 +67,9 @@ jest.mock('../lib/api/comissaoPrevista', () => ({
   buscarComissaoLigada: jest.fn(async () => mockComissaoLigada),
   buscarComissaoPrevista: jest.fn(async () => mockComissao),
 }));
+// docs/171: cartão "Pergunte ao assistente" só com o assistente disponível para o vendedor.
+let mockAssistente = { disponivel: false };
+jest.mock('../lib/api/assistente', () => ({ buscarSituacaoAssistente: jest.fn(async () => mockAssistente) }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
@@ -350,4 +353,16 @@ it('com meta: realizado, falta e quanto por dia útil', async () => {
   expect(t).toContain('Falta');
   expect(t.some((x) => x.startsWith('Por dia ('))).toBe(true);
   expect(t.some((x) => x.startsWith('meta semanal'))).toBe(true);
+});
+
+it('docs/171: cartão do assistente só quando disponível; a sugestão já abre a conversa perguntando', async () => {
+  const desligado = await montar();
+  expect(textos(desligado.arvore)).not.toContain('Pergunte ao assistente');
+
+  mockAssistente = { disponivel: true };
+  const { arvore, navigation } = await montar();
+  expect(textos(arvore)).toContain('Pergunte ao assistente');
+  const campo = arvore.root.findAll((n) => n.props.accessibilityLabel === 'Escrever pergunta ao assistente' && typeof n.props.onPress === 'function')[0];
+  await act(async () => campo.props.onPress());
+  expect(navigation.navigate).toHaveBeenCalledWith('Assistente', undefined);
 });

@@ -22,7 +22,7 @@ export function useAcoesCliente(cliente: PontoVenda | null, ordemServico?: Ordem
   const destino = destinoIniciarPedido(semVisitaQuery.data);
   const emitePedido = podeTirarPedido(usuario);
 
-  function iniciarPedido(extra?: { abrirPorFoto?: boolean; repetirItens?: UltimaCompra['itens']; soOrcamento?: boolean }) {
+  function iniciarPedido(extra?: { abrirPorFoto?: boolean; repetirItens?: UltimaCompra['itens']; soOrcamento?: boolean; doAssistente?: boolean }) {
     if (!cliente) return;
     if (destino === 'PedidoVenda') {
       navigation.navigate('PedidoVenda', { pontoVenda: { id: cliente.id, fantasia: cliente.fantasia }, ...extra });
@@ -60,6 +60,8 @@ export function useAcoesCliente(cliente: PontoVenda | null, ordemServico?: Ordem
     // Cliente novo aguardando aprovação (docs/147): o pedido abre só com "Salvar como orçamento".
     iniciarOrcamento: () => iniciarPedido({ soOrcamento: true }),
     incluirNoPedido: (itens: UltimaCompra['itens']) => iniciarPedido({ repetirItens: itens }),
+    // Rascunho do assistente de IA (docs/171): o pedido novo nasce com os itens e o aviso de que vieram dele.
+    incluirDoAssistente: (itens: UltimaCompra['itens']) => iniciarPedido({ repetirItens: itens, doAssistente: true }),
     pedidoPorFoto: porFoto ? () => iniciarPedido({ abrirPorFoto: true }) : null,
     registrarNaoVenda: () => cliente && navigation.navigate('NaoVenda', { cliente: { id: cliente.id, fantasia: cliente.fantasia } }),
     abrirFicha: () => cliente && navigation.navigate('Cliente', { cliente, ordemServico: ordemServico ?? undefined }),
