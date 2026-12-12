@@ -24,6 +24,7 @@ export function AbaFechar({
   onTexto,
   historico,
   acoes,
+  fechamentoVisita = null,
 }: {
   conferencia: PontoConferencia[];
   onIr: (alvo: AlvoConferencia) => void;
@@ -40,6 +41,8 @@ export function AbaFechar({
   onTexto: (campo: 'obs' | 'entrega', valor: string) => void;
   historico: PedidoVendaHistorico[];
   acoes: { rotulo: string; icone: keyof typeof MaterialCommunityIcons.glyphMap; perigo?: boolean; onPress: () => void; desabilitada?: boolean }[];
+  // Endereço de entrega e assinatura do comprador (docs/170); null = parâmetros desligados.
+  fechamentoVisita?: ReactNode;
 }) {
   const impedem = conferencia.filter((c) => c.nivel === 'impede').length;
 
@@ -116,6 +119,8 @@ export function AbaFechar({
           <Text style={s.leitura}>{observacaoEntrega || '—'}</Text>
         )}
       </Grupo>
+
+      {fechamentoVisita}
 
       {historico.length > 0 && (
         <Grupo titulo="Histórico">

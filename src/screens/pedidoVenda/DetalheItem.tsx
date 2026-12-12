@@ -31,6 +31,7 @@ export function DetalheItem({
   onConfirmar,
   onTirar,
   onFechar,
+  focarQuantidade = false,
 }: {
   linha: LinhaItem | null;
   existe: boolean;
@@ -48,6 +49,8 @@ export function DetalheItem({
   onConfirmar: (linha: LinhaItem) => void;
   onTirar: () => void;
   onFechar: () => void;
+  // Item que acabou de entrar pelo leitor da câmera (docs/170): o teclado já abre na quantidade.
+  focarQuantidade?: boolean;
 }) {
   const insets = useSafeAreaInsets();
   const [l, setL] = useState<LinhaItem | null>(original);
@@ -157,6 +160,7 @@ export function DetalheItem({
                   onEndEditing={fecharQuantidade}
                   keyboardType="decimal-pad"
                   selectTextOnFocus
+                  autoFocus={focarQuantidade && editavel}
                   editable={editavel}
                   accessibilityLabel={`Quantidade em ${rotuloEmb}`}
                 />

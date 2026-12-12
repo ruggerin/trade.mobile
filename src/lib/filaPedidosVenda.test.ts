@@ -79,6 +79,16 @@ describe('enviarPedidosVendaPendentes', () => {
     expect(excluirPedidoLocal).toHaveBeenCalledWith('uuid-1');
   });
 
+  it('fechamento na visita (docs/170): endereço e assinatura colhidos sem internet vão no mesmo POST idempotente', async () => {
+    const assinatura = { nome: 'Maria', proporcao: 3, tracos: [[[0.1, 0.5], [0.2, 0.4]]] as [number, number][][], assinado_em: '2026-11-25T09:59:00.000Z' };
+    mockListar.mockResolvedValue([pedidoLocal({ cabecalho: { endereco_entrega_uuid: 'end-2', assinatura } })]);
+    mockCriar.mockResolvedValue(resposta('RASCUNHO'));
+    mockAcao.mockResolvedValue(resposta('APROVADO'));
+
+    await enviarPedidosVendaPendentes('u');
+    expect(mockCriar).toHaveBeenCalledWith(expect.objectContaining({ uuid_aparelho: 'uuid-1', endereco_entrega_uuid: 'end-2', assinatura }));
+  });
+
   it('pedido comum na fila não manda a marca de orçamento', async () => {
     mockListar.mockResolvedValue([pedidoLocal()]);
     mockCriar.mockResolvedValue(resposta('RASCUNHO'));

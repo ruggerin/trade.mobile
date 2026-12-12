@@ -3,6 +3,7 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Image, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BotaoLerCodigo } from '../../../components/BotaoLerCodigo';
 import { buscarProdutosParaPedido } from '../../../lib/api/produtosAuditoria';
 import { comEmbalagemBipada } from '../../../lib/condicoesVenda';
 import type { PontoConferencia } from '../../../lib/conferenciaPedido';
@@ -68,6 +69,8 @@ export function AbaProdutosVendedor(
     } | null;
     // Produtos em ruptura na loja (aba Trade, docs/161): só um ícone vermelho na foto.
     rupturas?: ReadonlySet<string>;
+    // Leitor pela câmera (docs/170): null = parâmetro desligado ou app sem o módulo nativo.
+    onLerCodigo?: (() => void) | null;
   },
 ) {
   const { condicoes, linhas, exigeCodigoErp, mostrarEstoque, mix, avisos, onRepetir, quantosRepetir, onPedidoPorFoto, onSugestao, onCatalogoDoAparelho, campanhas } = props;
@@ -146,6 +149,7 @@ export function AbaProdutosVendedor(
             </Pressable>
           )}
         </View>
+        {!!props.onLerCodigo && <BotaoLerCodigo onPress={props.onLerCodigo} />}
         {!!onSugestao && (
           <Pressable style={s.atalho} onPress={onSugestao} accessibilityRole="button">
             <MaterialCommunityIcons name="creation" size={18} color={cores.primaria} />

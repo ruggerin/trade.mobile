@@ -109,6 +109,8 @@ export interface PontoVenda {
     plano_pagamento_padrao_id: string | null;
     cobranca_padrao_id: string | null;
     planos_permitidos: string[];
+    // Endereços de entrega do ERP (docs/170); ausente na API anterior.
+    enderecos_entrega?: EnderecoEntrega[];
   };
   // Cadastro do ERP para a aba Cadastro da ficha (docs/123 §2); null quando o ERP não manda,
   // ausente em cache antigo.
@@ -718,6 +720,35 @@ export interface PedidoVendaErp {
   pedido: { numero_nf?: string; status_faturamento?: string; faturado_em?: string; data_previsao_entrega?: string; entregue_em?: string } | null;
 }
 
+// Endereço de entrega do cliente vindo do ERP (docs/170; Winthor: PCCLIENTENDENT).
+export interface EnderecoEntregaCampos {
+  codigo_externo: string;
+  descricao: string | null;
+  logradouro: string | null;
+  numero: string | null;
+  complemento: string | null;
+  bairro: string | null;
+  cidade: string | null;
+  uf: string | null;
+  cep: string | null;
+  ponto_referencia: string | null;
+}
+
+export interface EnderecoEntrega extends EnderecoEntregaCampos {
+  id: string;
+  texto: string | null;
+  padrao: boolean;
+}
+
+// Assinatura do comprador (docs/170): o traço em pontos de 0 a 1 no quadro, e a proporção do quadro
+// (largura ÷ altura). A imagem sai do traço no servidor (SVG), no espelho e no admin.
+export interface AssinaturaPayload {
+  nome: string;
+  proporcao: number;
+  tracos: [number, number][][];
+  assinado_em: string;
+}
+
 export interface PedidoVenda {
   id: string;
   // Número na empresa (docs/124 §2.9), dado na entrada na fila do ERP; ausente na API anterior.
@@ -740,6 +771,9 @@ export interface PedidoVenda {
   numero_pedido_cliente?: string | null;
   previsao_entrega?: string | null;
   observacao_entrega?: string | null;
+  // Fechamento na visita (docs/170); ausentes na API anterior.
+  endereco_entrega?: (EnderecoEntregaCampos & { id: string | null; texto: string | null }) | null;
+  assinatura?: { nome: string; assinado_em: string | null; imagem: string | null } | null;
   visita_id?: string | null;
   observacao: string | null;
   total: number | null;

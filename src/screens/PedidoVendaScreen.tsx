@@ -15,7 +15,11 @@ import {
   type UltimaCompra,
 } from '../lib/api/pedidosVenda';
 import { useCadastroPendenteDaLoja } from '../lib/api/clientesNovos';
-import { buscarConfigOrcamento, buscarPedidoIntegracaoErp, buscarPedidoPorFoto, buscarPedidoSemVisitaPermitido, buscarPedidoVendaOffline } from '../lib/api/parametros';
+import { buscarConfigFechamentoPedido, buscarConfigOrcamento, buscarPedidoIntegracaoErp, buscarPedidoPorFoto, buscarPedidoSemVisitaPermitido, buscarPedidoVendaOffline } from '../lib/api/parametros';
+import { lerCodigoNoCatalogo } from '../lib/api/leituraCodigoBarras';
+import { cameraNativaDisponivel } from '../lib/camera';
+import { mensagemDaLeitura } from '../lib/leitorCodigoBarras';
+import { LeitorCodigoBarras, type RetornoLeitura } from '../components/LeitorCodigoBarras';
 import { buscarAlertasPedido, buscarMixCliente } from '../lib/api/pedidoVendedor';
 import { alertasDaConferencia, alertasDoServidor, contarAlertas, type AcaoRapida } from '../lib/alertasPedido';
 import { numeroParaMoeda } from '../lib/mascaraMoeda';
@@ -53,9 +57,11 @@ import { useDebounce } from '../lib/useDebounce';
 import { useEspacoInferior } from '../lib/useEspacoInferior';
 import { gerarUuidLocal } from '../lib/uuid';
 import { cores, espaco, raio, tipografia } from '../theme';
-import type { Cobranca, EmbalagemProduto, PlanoPagamento, ProdutoCatalogo } from '../types/api';
+import type { AssinaturaPayload, Cobranca, EmbalagemProduto, PlanoPagamento, ProdutoCatalogo } from '../types/api';
 import { AbaCabecalho, type CelulaCondicao } from './pedidoVenda/AbaCabecalho';
 import { AbaFechar } from './pedidoVenda/AbaFechar';
+import { FechamentoVisita } from './pedidoVenda/FechamentoVisita';
+import { assinaturaPendente } from '../lib/assinatura';
 import { AbaItens } from './pedidoVenda/AbaItens';
 import { AbaProdutos } from './pedidoVenda/AbaProdutos';
 import { AbasPedido, type AbaPedido } from './pedidoVenda/AbasPedido';
@@ -65,6 +71,7 @@ import { EscolhaCondicao, type OpcaoCondicao } from './pedidoVenda/EscolhaCondic
 import {
   comCondicoes,
   comEmbalagem,
+  incluirLido,
   juntarLinhas,
   linhasDaFoto,
   linhasDaUltimaCompra,
@@ -87,7 +94,7 @@ import { AbaProdutosVendedor } from './pedidoVenda/vendedor/AbaProdutosVendedor'
 import { FolhaOrcamento } from './pedidoVenda/vendedor/FolhaOrcamento';
 import { HistoricoCompraFolha } from './pedidoVenda/vendedor/HistoricoCompraFolha';
 import { PainelAlertas } from './pedidoVenda/vendedor/PainelAlertas';
-import { resumoDeValores } from './pedidoVenda/vendedor/produtoVendedor';
+import { embalagemCurta, resumoDeValores } from './pedidoVenda/vendedor/produtoVendedor';
 import { usePedidoCampanhasFlex, unidadeDaLinha } from './pedidoVenda/flex/usePedidoCampanhasFlex';
 import { usePedidosNaFila } from '../components/PedidosNaFila';
 import { arredondar } from '../lib/campanhasVenda';
@@ -136,7 +143,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [aba, setAba] = useState<AbaPedido>(params.abrirAba ?? (params.pedidoId ? 'itens' : 'produtos'));
-  const [detalhe, setDetalhe] = useState<{ linha: LinhaItem; existe: boolean } | null>(null);
+  const [detalhe, setDetalhe] = useState<{ linha: LinhaItem; existe: boolean; focar?: boolean } | null>(null);
   const [escolha, setEscolha] = useState<ChaveCondicao | null>(null);
   const [resultado, setResultado] = useState<ResultadoEnvio | null>(null);
   // Folha "Enviar cópia ao cliente": espelho em PDF, ver espelho ou resumo em texto (docs/135).
@@ -150,11 +157,19 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   const [numeroPedidoCliente, setNumeroPedidoCliente] = useState('');
   const [previsaoEntrega, setPrevisaoEntrega] = useState('');
   const [observacaoEntrega, setObservacaoEntrega] = useState('');
+  // Fechamento na visita (docs/170): endereço de entrega escolhido (null = o do cadastro) e a
+  // assinatura colhida nesta tela (null = nada novo; 'remover' = apagar a que o pedido tem).
+  const [enderecoEntregaId, setEnderecoEntregaId] = useState<string | null>(null);
+  const [assinaturaNova, setAssinaturaNova] = useState<AssinaturaPayload | 'remover' | null>(null);
   // Pedido novo nasce com um uuid do aparelho (docs/120): se a rede cair no meio, a fila reenvia
   // o mesmo pedido e o servidor devolve o que já existe, sem duplicar.
   const uuidAparelho = useRef(params.pedidoId ? null : gerarUuidLocal()).current;
 
   const offlineQuery = useQuery({ queryKey: ['pedido-venda-offline'], queryFn: buscarPedidoVendaOffline });
+  // Leitor pela câmera e fechamento na visita (docs/170): parâmetros por empresa, do cache sem internet.
+  const fechamentoQuery = useQuery({ queryKey: ['pedido-venda-fechamento'], queryFn: buscarConfigFechamentoPedido });
+  const fechamento = fechamentoQuery.data;
+  const [leitorAberto, setLeitorAberto] = useState(false);
   const condicoesQuery = useQuery({ queryKey: ['condicoes-pagamento'], queryFn: buscarCondicoesPagamento, retry: false });
   const condicoes = condicoesQuery.data;
   // Crédito, bloqueio e cadastro comercial do cliente vêm na carteira (cache offline).
@@ -234,6 +249,8 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
       setNumeroPedidoCliente(pedido.numero_pedido_cliente ?? '');
       setPrevisaoEntrega(isoParaDataDigitada(pedido.previsao_entrega));
       setObservacaoEntrega(pedido.observacao_entrega ?? '');
+      setEnderecoEntregaId(pedido.endereco_entrega?.id ?? null);
+      setAssinaturaNova(null);
       if (pedido.ponto_venda) setPontoVenda({ id: pedido.ponto_venda.id, fantasia: pedido.ponto_venda.fantasia });
     }
   }, [pedido, alterado]);
@@ -284,6 +301,8 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
     },
   });
   const pedidoPorFotoLigado = (porFotoQuery.data ?? false) && podeTirarPedido(usuario) && editavel && !!pontoVenda;
+  // Leitor pela câmera: parâmetro ligado e o APK com o módulo nativo (sem ele, só a busca digitada).
+  const leitorLigado = !!fechamento?.leitorCamera && editavel && cameraNativaDisponivel();
   const sugestaoLigada =
     (sugestaoQuery.data ?? false) && modoVendas(usuario) && editavel && !!pontoVenda && navigation.getState().routeNames.includes('SugestaoPedido' as never);
 
@@ -417,6 +436,34 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   const alertas = alertasDoPedidoSalvo ?? alertasDaConferencia(conferencia, linhasDoAlerta);
   const contagemAlertas = contarAlertas(alertas);
   const orcamentoDoPedido = pedido && ehOrcamento(pedido) ? (pedido as PedidoComOrcamento) : null;
+  const assinaturaSalva = assinaturaNova === 'remover' ? null : (pedido?.assinatura ?? null);
+  const temAssinatura = (!!assinaturaNova && assinaturaNova !== 'remover') || !!assinaturaSalva?.nome;
+  // Endereço de entrega e assinatura na aba Fechar (docs/170), igual para vendedor e promotor.
+  const blocoFechamento = (
+    <FechamentoVisita
+      editavel={editavel}
+      enderecos={fechamento?.enderecoEntrega ? (comercial?.enderecos_entrega ?? []) : null}
+      enderecoId={enderecoEntregaId}
+      enderecoDoPedido={pedido?.endereco_entrega?.texto ?? null}
+      onEndereco={(id) => {
+        setEnderecoEntregaId(id);
+        setAlterado(true);
+      }}
+      modoAssinatura={fechamento?.assinatura ?? 'DESLIGADA'}
+      assinaturaNova={assinaturaNova === 'remover' ? null : assinaturaNova}
+      assinaturaSalva={assinaturaSalva}
+      onAssinar={(a) => {
+        setAssinaturaNova(a);
+        setAlterado(true);
+        setErro(null);
+      }}
+      onRemoverAssinatura={() => {
+        setAssinaturaNova(pedido?.assinatura ? 'remover' : null);
+        setAlterado(true);
+      }}
+      orcamento={soOrcamento || !!orcamentoDoPedido}
+    />
+  );
 
   // Topo próprio (o ticket) no lugar do cabeçalho da pilha, quando o pedido está aberto.
   const bloqueadoSemVisita = !pedidoId && !params.visitaServidorId && semVisitaQuery.isSuccess && !semVisitaQuery.data;
@@ -424,6 +471,10 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   useLayoutEffect(() => {
     navigation.setOptions({ headerShown: !telaDoPedido, title: pedidoId ? 'Pedido' : 'Novo pedido' });
   }, [navigation, telaDoPedido, pedidoId]);
+
+  // Linhas mais recentes para o leitor contínuo: duas leituras seguidas não esperam o render.
+  const linhasRef = useRef(linhas);
+  linhasRef.current = linhas;
 
   // ——— Edição ———
   function mudar(atualizar: (atual: LinhaItem[]) => LinhaItem[]) {
@@ -501,6 +552,25 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
     }
   }
 
+  // Leitor pela câmera (docs/170, #440): o código acha o produto e a embalagem no catálogo do
+  // aparelho (sem internet também). Um item: entra e abre a quantidade. Vários seguidos: cada leitura
+  // soma uma embalagem e o leitor continua aberto.
+  async function lerCodigo(codigo: string, continuo: boolean): Promise<RetornoLeitura> {
+    const r = await lerCodigoNoCatalogo(codigo);
+    if (r.tipo !== 'achou') return { ok: false, ...mensagemDaLeitura(r) };
+    const feito = incluirLido(linhasRef.current, r.produto, r.embalagem, condicoesAtuais, exigeCodigoErp);
+    if ('erro' in feito) return { ok: false, titulo: r.produto.descricao, texto: `Não pode entrar no pedido: ${feito.erro}.` };
+    linhasRef.current = feito.linhas;
+    mudar(() => feito.linhas);
+    const emb = embalagemCurta(feito.linha.embalagens.find((e) => e.codigo_barras === feito.linha.embalagem));
+    if (!continuo) {
+      setLeitorAberto(false);
+      // O leitor fecha antes de o detalhe abrir (dois Modal juntos no Android).
+      setTimeout(() => setDetalhe({ linha: feito.linha, existe: true, focar: true }), 350);
+    }
+    return { ok: true, titulo: feito.linha.descricao, texto: `${feito.linha.quantidade} × ${emb} no pedido${feito.nova ? '' : ' (somou 1)'}` };
+  }
+
   function trocarEmbalagemDaLinha(produtoId: string, embalagem: EmbalagemProduto) {
     mudar((atual) => atual.map((l) => (l.produtoId === produtoId ? comEmbalagem(l, embalagem, regras) : l)));
   }
@@ -521,7 +591,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
 
   // "Revisar e enviar": com pontos, passa pelo painel; sem nenhum, envia direto como antes.
   function revisarEEnviar() {
-    if (!validar()) return;
+    if (!validar() || faltaAssinatura()) return;
     if (contagemAlertas.total > 0) {
       setResolvidos([]);
       setPainelAlertas(true);
@@ -652,6 +722,9 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
       numero_pedido_cliente: numeroPedidoCliente.trim() || null,
       previsao_entrega: dataDigitadaParaIso(previsaoEntrega),
       observacao_entrega: observacaoEntrega.trim() || null,
+      // Só com o parâmetro ligado: app sem o campo (ou parâmetro desligado) não mexe no que o pedido tem.
+      ...(fechamento?.enderecoEntrega ? { endereco_entrega_uuid: enderecoEntregaId } : {}),
+      ...(assinaturaNova ? { assinatura: assinaturaNova === 'remover' ? null : assinaturaNova } : {}),
     };
   }
 
@@ -772,8 +845,16 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
     setResultado('fila');
   }
 
+  // Assinatura obrigatória (PEDIDO_VENDA_ASSINATURA): o app pede antes de enviar; o servidor confere de novo.
+  function faltaAssinatura(): boolean {
+    if (!assinaturaPendente(fechamento?.assinatura, temAssinatura, soOrcamento || !!orcamentoDoPedido)) return false;
+    setErro('Sua empresa exige a assinatura do comprador: toque em "Colher assinatura do comprador".');
+    setAba('fechar');
+    return true;
+  }
+
   function enviar() {
-    if (!validar()) return;
+    if (!validar() || faltaAssinatura()) return;
     if (impede) {
       setErro('Resolva os pontos em vermelho antes de enviar.');
       setAba('fechar');
@@ -1127,6 +1208,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
             onPedidoPorFoto={pedidoPorFotoLigado ? () => void abrirPedidoPorFoto() : null}
             onSugestao={sugestaoLigada ? abrirSugestao : null}
             onCatalogoDoAparelho={(em) => setCatalogoDoAparelho(em !== null)}
+            onLerCodigo={leitorLigado ? () => setLeitorAberto(true) : null}
             campanhas={flexCampanhas.campanhasLigadas ? { infoCard: flexCampanhas.infoCard, porProduto: resumoCF?.porProduto ?? null } : null}
           />
         )}
@@ -1142,6 +1224,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
             onAbrir={abrirProduto}
             onRepetir={itensUltima.length ? repetirUltimaCompra : null}
             onCatalogoDoAparelho={(em) => setCatalogoDoAparelho(em !== null)}
+            onLerCodigo={leitorLigado ? () => setLeitorAberto(true) : null}
           />
         )}
         {abaAtual === 'itens' && (
@@ -1205,6 +1288,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
             rascunhoDesabilitado={salvando || (!!pedidoId && !alterado)}
             outrasAcoes={acoesFechar.filter((a) => a.rotulo !== 'Salvar rascunho')}
             comissao={vendedor ? comissaoPrevista : null}
+            fechamentoVisita={blocoFechamento}
           />
         )}
         {abaAtual === 'fechar' && !vendedor && (
@@ -1227,6 +1311,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
             }}
             historico={pedido?.historico ?? []}
             acoes={acoesFechar}
+            fechamentoVisita={blocoFechamento}
           />
         )}
       </View>
@@ -1273,10 +1358,21 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
         />
       )}
 
+      {leitorLigado && (
+        <LeitorCodigoBarras
+          visivel={leitorAberto}
+          permiteContinuo
+          ajuda="Aponte para o código da embalagem: a caixa entra como caixa."
+          onLido={lerCodigo}
+          onFechar={() => setLeitorAberto(false)}
+        />
+      )}
+
       {detalhe && (
         <DetalheItem
           linha={detalhe.linha}
           existe={detalhe.existe}
+          focarQuantidade={!!detalhe.focar}
           editavel={editavel}
           regras={regras}
           mostrarEstoque={mostrarEstoque}

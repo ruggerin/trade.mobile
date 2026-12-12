@@ -2,6 +2,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { BotaoLerCodigo } from '../../components/BotaoLerCodigo';
 import { buscarProdutosParaPedido } from '../../lib/api/produtosAuditoria';
 import { comEmbalagemBipada, embalagemInicial } from '../../lib/condicoesVenda';
 import { formatarMoeda, haQuantoTempo, mensagemErroPedido, paraCampo } from '../../lib/pedidoVenda';
@@ -29,6 +30,7 @@ export function AbaProdutos({
   onAbrir,
   onRepetir,
   onCatalogoDoAparelho,
+  onLerCodigo = null,
 }: {
   condicoes: CondicoesDoItem;
   linhas: LinhaItem[];
@@ -41,6 +43,8 @@ export function AbaProdutos({
   onAbrir: (produto: ProdutoCatalogo) => void;
   onRepetir: (() => void) | null;
   onCatalogoDoAparelho: (atualizadoEm: string | null) => void;
+  // Leitor pela câmera (docs/170): null = parâmetro desligado ou app sem o módulo nativo.
+  onLerCodigo?: (() => void) | null;
 }) {
   const [busca, setBusca] = useState('');
   const [filtro, setFiltro] = useState<Filtro>('todos');
@@ -93,6 +97,7 @@ export function AbaProdutos({
             </Pressable>
           )}
         </View>
+        {!!onLerCodigo && <BotaoLerCodigo onPress={onLerCodigo} />}
         {filtros.length > 1 && (
           <View style={s.filtros}>
             {filtros.map(([id, rotulo]) => (

@@ -44,6 +44,7 @@ export function AbaFecharVendedor({
   rascunhoDesabilitado,
   outrasAcoes,
   comissao = null,
+  fechamentoVisita = null,
 }: {
   situacao: ReactNode;
   editavel: boolean;
@@ -68,6 +69,8 @@ export function AbaFecharVendedor({
   outrasAcoes: AcaoFechar[];
   // Comissão prevista (docs/163): null = PEDIDO_VENDA_COMISSAO desligado, a linha não aparece.
   comissao?: { valor: string; sub: string } | null;
+  // Endereço de entrega e assinatura do comprador (docs/170); null = parâmetros desligados.
+  fechamentoVisita?: ReactNode;
 }) {
   const grupos: GrupoAlerta[] = ['impede', 'atencao', 'autorizacao'];
   // Com o saldo flex no pedido, a comissão prevista vira o cartão ao lado do "Saldo flex", como no
@@ -191,6 +194,8 @@ export function AbaFecharVendedor({
           <Text style={s.leitura}>{observacaoEntrega || '—'}</Text>
         )}
       </Grupo>
+
+      {fechamentoVisita}
 
       {(onSalvarOrcamento || onSalvarRascunho) && (
         <View style={s.linhaBotoes}>

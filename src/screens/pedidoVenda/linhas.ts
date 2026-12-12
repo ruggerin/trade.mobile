@@ -299,3 +299,31 @@ export function paraResumo(l: LinhaItem): LinhaResumo {
     piso: l.piso,
   };
 }
+
+/**
+ * Item lido pela câmera (docs/170, #440): entra na embalagem do código lido. Produto que já está no
+ * pedido soma uma embalagem (se a linha estava em outra embalagem, passa para a lida, com as
+ * unidades acompanhando, e soma uma). Produto que não pode ser vendido devolve o motivo.
+ */
+export function incluirLido(
+  atual: LinhaItem[],
+  produto: ProdutoCatalogo,
+  embalagem: EmbalagemProduto | null,
+  c: CondicoesDoItem,
+  exigeCodigoErp: boolean,
+): { linhas: LinhaItem[]; linha: LinhaItem; nova: boolean } | { erro: string } {
+  const bloqueio = bloqueioDoProduto(produto, c, exigeCodigoErp);
+  const existente = atual.find((l) => l.produtoId === produto.id);
+  if (existente) {
+    const base = embalagem && embalagem.codigo_barras !== existente.embalagem ? comEmbalagem(existente, embalagem, c.regras) : existente;
+    const linha = { ...base, quantidade: paraCampo(somarPasso(base, 1, c.regras)) };
+    return { linhas: atual.map((l) => (l.produtoId === produto.id ? linha : l)), linha, nova: false };
+  }
+  if (bloqueio) return { erro: bloqueio };
+  const nova = novaLinha(produto, c);
+  if (!nova) return { erro: 'Sem preço' };
+  const linha = embalagem && embalagem.codigo_barras !== nova.embalagem ? comEmbalagem(nova, embalagem, c.regras) : nova;
+  // comEmbalagem arredonda as unidades da linha nova para a embalagem lida: sempre 1 passo dela.
+  const umPasso = { ...linha, quantidade: paraCampo(passoDaLinha(linha, c.regras)) };
+  return { linhas: [...atual, umPasso], linha: umPasso, nova: true };
+}

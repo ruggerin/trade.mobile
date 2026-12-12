@@ -42,7 +42,12 @@ export interface PedidoLocal {
   servidorId: string | null;
 }
 
-export type CabecalhoPedidoLocal = Pick<PagamentoPedidoPayload, 'filial_uuid' | 'tipo_venda_uuid' | 'numero_pedido_cliente' | 'previsao_entrega' | 'observacao_entrega'>;
+// Endereço e assinatura (docs/170) vão no mesmo JSON do pedido da fila: o reenvio pelo uuid_aparelho
+// leva os dois juntos, sem fila de arquivo à parte. Pedido antigo na fila não tem: segue igual.
+export type CabecalhoPedidoLocal = Pick<
+  PagamentoPedidoPayload,
+  'filial_uuid' | 'tipo_venda_uuid' | 'numero_pedido_cliente' | 'previsao_entrega' | 'observacao_entrega' | 'endereco_entrega_uuid' | 'assinatura'
+>;
 
 type Dados = Pick<PedidoLocal, 'pontoVenda' | 'visitaServidorId' | 'visitaLocalId' | 'observacao' | 'itens' | 'total' | 'planoPagamentoId' | 'cobrancaId' | 'cabecalho' | 'orcamento' | 'flex'>;
 

@@ -8,6 +8,8 @@ let mockModoVendedor = true;
 let mockPorFoto = false;
 let mockOrcamento = false;
 let mockPendente: unknown = null;
+let mockFechamento = { leitorCamera: false, enderecoEntrega: false, assinatura: 'DESLIGADA' };
+let mockPropsFechar: { fechamentoVisita?: { props: Record<string, (...a: unknown[]) => void> } } = {};
 
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
@@ -40,6 +42,8 @@ jest.mock('../../lib/api/parametros', () => ({
   // docs/160: saldo flex e campanhas desligados (a tela fica como antes).
   buscarPoliticaSaldoFlex: jest.fn(async () => ({ habilitado: false, credito_pct: 100, limite_negativo: 0, sem_saldo: 'AUTORIZA' })),
   buscarCampanhasVendaLigadas: jest.fn(async () => false),
+  // docs/170: leitor, endereço e assinatura (padrão: tudo desligado).
+  buscarConfigFechamentoPedido: jest.fn(async () => mockFechamento),
 }));
 jest.mock('../../lib/api/clientesNovos', () => ({ useCadastroPendenteDaLoja: () => mockPendente }));
 jest.mock('../../lib/api/pedidoVendedor', () => ({ buscarAlertasPedido: jest.fn(), buscarMixCliente: jest.fn(async () => ({ dias: 180, produtos: [] })) }));
@@ -77,13 +81,19 @@ jest.mock('./vendedor/AbaProdutosVendedor', () => {
 });
 jest.mock('./vendedor/AbaFecharVendedor', () => {
   const { Text } = jest.requireActual('react-native');
-  return { AbaFecharVendedor: () => <Text>stub:AbaFecharVendedor</Text> };
+  return {
+    AbaFecharVendedor: (p: typeof mockPropsFechar) => {
+      mockPropsFechar = p;
+      return <Text>stub:AbaFecharVendedor</Text>;
+    },
+  };
 });
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { PedidoVendaScreen } from '../PedidoVendaScreen';
+import { criarPedidoVenda } from '../../lib/api/pedidosVenda';
 
 jest.setTimeout(30_000);
 
@@ -99,6 +109,8 @@ beforeEach(() => {
   mockPorFoto = false;
   mockOrcamento = false;
   mockPendente = null;
+  mockFechamento = { leitorCamera: false, enderecoEntrega: false, assinatura: 'DESLIGADA' };
+  mockPropsFechar = {};
   qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
 });
 
@@ -208,5 +220,47 @@ describe('PedidoVendaScreen por modo', () => {
   it('sem o parâmetro do pedido por foto, abrirPorFoto não abre nada', async () => {
     await montar({ pontoVenda: CLIENTE, abrirPorFoto: true });
     expect(mockPorFotoAbrir).not.toHaveBeenCalled();
+  });
+
+  it('assinatura OBRIGATORIA (docs/170): sem assinatura não envia; com ela, vai no corpo do pedido', async () => {
+    mockFechamento = { leitorCamera: false, enderecoEntrega: true, assinatura: 'OBRIGATORIA' };
+    (criarPedidoVenda as jest.Mock).mockRejectedValue(new Error('parou aqui'));
+    await montar({ pontoVenda: CLIENTE });
+    const itens = [{ produto: { id: 'pr', descricao: 'Arroz 5 kg', codigo_barras: null, codigo_externo: '1', preco_tabela: 10, desconto_maximo_pct: null }, quantidade: 2 }];
+    await act(async () => {
+      tela.update(elemento({ pontoVenda: CLIENTE, incluirNoPedido: { chave: 'k1', origem: 'ULTIMA_COMPRA', itens } }));
+    });
+    await esperar();
+    await irPara('Fechar');
+    expect(mockPropsFechar.fechamentoVisita).toBeTruthy();
+
+    const enviar = () => tela.root.findAll((n) => typeof n.props.onPress === 'function' && n.findAllByType(Text).some((t) => t.props.children === 'Revisar e enviar'))[0];
+    await act(async () => enviar().props.onPress());
+    await esperar();
+    expect(criarPedidoVenda).not.toHaveBeenCalled();
+    expect(textos().some((t) => t.includes('exige a assinatura do comprador'))).toBe(true);
+
+    const assinatura = { nome: 'Maria', proporcao: 3, tracos: [[[0.1, 0.5], [0.2, 0.4], [0.3, 0.6]]], assinado_em: '2026-12-12T15:00:00.000Z' };
+    await act(async () => mockPropsFechar.fechamentoVisita!.props.onAssinar(assinatura));
+    await act(async () => enviar().props.onPress());
+    await esperar();
+    expect(criarPedidoVenda).toHaveBeenCalledWith(expect.objectContaining({ assinatura, endereco_entrega_uuid: null, uuid_aparelho: 'uuid-local' }));
+  });
+
+  it('com os parâmetros desligados, o pedido não leva endereço nem assinatura (como antes)', async () => {
+    (criarPedidoVenda as jest.Mock).mockRejectedValue(new Error('parou aqui'));
+    await montar({ pontoVenda: CLIENTE });
+    const itens = [{ produto: { id: 'pr', descricao: 'Arroz 5 kg', codigo_barras: null, codigo_externo: '1', preco_tabela: 10, desconto_maximo_pct: null }, quantidade: 2 }];
+    await act(async () => {
+      tela.update(elemento({ pontoVenda: CLIENTE, incluirNoPedido: { chave: 'k1', origem: 'ULTIMA_COMPRA', itens } }));
+    });
+    await esperar();
+    await irPara('Fechar');
+    const enviar = tela.root.findAll((n) => typeof n.props.onPress === 'function' && n.findAllByType(Text).some((t) => t.props.children === 'Revisar e enviar'))[0];
+    await act(async () => enviar.props.onPress());
+    await esperar();
+    const corpo = (criarPedidoVenda as jest.Mock).mock.calls[0][0];
+    expect(corpo).not.toHaveProperty('assinatura');
+    expect(corpo).not.toHaveProperty('endereco_entrega_uuid');
   });
 });

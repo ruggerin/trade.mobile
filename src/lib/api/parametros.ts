@@ -149,6 +149,32 @@ export async function buscarPedidoPorFoto(): Promise<boolean> {
   return VALORES_VERDADEIROS.includes(parametro.valor.toLowerCase());
 }
 
+// Leitor pela câmera e fechamento na visita (docs/170): mesmo padrão de
+// App\Support\PedidoVendaFechamento — ausente, inativo ou valor desconhecido = desligado. Vem do
+// cache sem internet, como os demais; o servidor confere a assinatura obrigatória no envio.
+export type ModoAssinaturaPedido = 'DESLIGADA' | 'OPCIONAL' | 'OBRIGATORIA';
+
+export interface ConfigFechamentoPedido {
+  leitorCamera: boolean;
+  enderecoEntrega: boolean;
+  assinatura: ModoAssinaturaPedido;
+}
+
+export function configFechamentoDe(parametros: ParametroApi[]): ConfigFechamentoPedido {
+  const valor = (chave: string) => parametros.find((p) => p.chave === chave && p.ativo)?.valor?.trim() ?? '';
+  const ligado = (chave: string) => VALORES_VERDADEIROS.includes(valor(chave).toLowerCase());
+  const assinatura = valor('PEDIDO_VENDA_ASSINATURA').toUpperCase();
+  return {
+    leitorCamera: ligado('PEDIDO_VENDA_LEITOR_CAMERA'),
+    enderecoEntrega: ligado('PEDIDO_VENDA_ENDERECO_ENTREGA'),
+    assinatura: assinatura === 'OPCIONAL' || assinatura === 'OBRIGATORIA' ? assinatura : 'DESLIGADA',
+  };
+}
+
+export async function buscarConfigFechamentoPedido(): Promise<ConfigFechamentoPedido> {
+  return configFechamentoDe(await buscarParametros());
+}
+
 // Orçamento do pedido (docs/136, docs/140): PEDIDO_VENDA_ORCAMENTO liga o "Salvar como orçamento";
 // PEDIDO_VENDA_ORCAMENTO_VALIDADE_DIAS é a validade padrão (1 a 90, 7 sem a linha). Lido dos
 // parâmetros (e não do GET /pedidos-venda) porque vem do cache sem internet: o orçamento também é

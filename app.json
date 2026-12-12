@@ -19,7 +19,7 @@
       "bundleIdentifier": "com.prossigatec.horus",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "Usamos sua localização pra confirmar que você está no ponto de venda na hora do check-in.",
-        "NSCameraUsageDescription": "Usamos a câmera pra registrar fotos dos produtos durante a visita.",
+        "NSCameraUsageDescription": "Usamos a câmera pra registrar fotos dos produtos e ler códigos de barras durante a visita.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "Usamos sua localização, mesmo com o app fechado, pra que seu gestor acompanhe sua rota durante o expediente.",
         "UIBackgroundModes": [
           "location"
@@ -48,7 +48,8 @@
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_LOCATION",
         "android.permission.USE_BIOMETRIC",
-        "android.permission.USE_FINGERPRINT"
+        "android.permission.USE_FINGERPRINT",
+        "android.permission.VIBRATE"
       ],
       "config": {
         "googleMaps": {
@@ -76,6 +77,14 @@
           "cameraPermission": "Usamos a câmera pra registrar fotos dos produtos durante a visita."
         }
       ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Usamos a câmera pra registrar fotos dos produtos e ler códigos de barras durante a visita.",
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": true
+        }
+      ],
       "expo-status-bar",
       "expo-sqlite",
       [
@@ -85,7 +94,7 @@
             "enableProguardInReleaseBuilds": true,
             "enableShrinkResourcesInReleaseBuilds": true,
             "enableMinifyInReleaseBuilds": true,
-            "extraProguardRules": "-keep class expo.modules.adapters.react.apploader.** { *; }\n-keep class expo.modules.apploader.** { *; }\n-keep class expo.modules.taskManager.** { *; }\n-keep class expo.modules.location.** { *; }"
+            "extraProguardRules": "-keep class expo.modules.adapters.react.apploader.** { *; }\n-keep class expo.modules.apploader.** { *; }\n-keep class expo.modules.taskManager.** { *; }\n-keep class expo.modules.location.** { *; }\n-keep class expo.modules.camera.** { *; }"
           }
         }
       ],

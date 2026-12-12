@@ -2,7 +2,13 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { BotaoLerCodigo } from '../components/BotaoLerCodigo';
+import { LeitorCodigoBarras, type RetornoLeitura } from '../components/LeitorCodigoBarras';
 import { buscarCondicoesPagamento } from '../lib/api/condicoesPagamento';
+import { lerCodigoNoCatalogo } from '../lib/api/leituraCodigoBarras';
+import { buscarConfigFechamentoPedido } from '../lib/api/parametros';
+import { cameraNativaDisponivel } from '../lib/camera';
+import { mensagemDaLeitura, termoDeBusca } from '../lib/leitorCodigoBarras';
 import { buscarProdutosParaPedido } from '../lib/api/produtosAuditoria';
 import { produtoNaFilial, resolverPreco } from '../lib/condicoesVenda';
 import { formatarMoeda, haQuantoTempo, mensagemErroPedido, paraCampo } from '../lib/pedidoVenda';
@@ -12,7 +18,8 @@ import type { ProdutoCatalogo } from '../types/api';
 
 // Consulta de produtos do vendedor (docs/120): preço de tabela (coluna 1, tabela geral), embalagens,
 // múltiplo e estoque — sem precisar abrir um pedido. O preço do cliente (região e plano) aparece
-// dentro do pedido. Sem internet, usa o catálogo salvo no aparelho.
+// dentro do pedido. Sem internet, usa o catálogo salvo no aparelho. Com PEDIDO_VENDA_LEITOR_CAMERA
+// (docs/170), "Ler código de barras" busca pelo código lido e abre o produto.
 export function ProdutosConsultaScreen() {
   const [busca, setBusca] = useState('');
   const [aberto, setAberto] = useState<string | null>(null);
@@ -21,6 +28,18 @@ export function ProdutosConsultaScreen() {
   const regras = condicoesQuery.data?.regras;
   const filiais = condicoesQuery.data?.filiais ?? [];
   const mostrarEstoque = !regras || regras.mostrar_estoque;
+  const fechamentoQuery = useQuery({ queryKey: ['pedido-venda-fechamento'], queryFn: buscarConfigFechamentoPedido });
+  const leitorLigado = !!fechamentoQuery.data?.leitorCamera && cameraNativaDisponivel();
+  const [leitorAberto, setLeitorAberto] = useState(false);
+
+  async function lerCodigo(codigo: string): Promise<RetornoLeitura> {
+    const r = await lerCodigoNoCatalogo(codigo);
+    if (r.tipo !== 'achou') return { ok: false, ...mensagemDaLeitura(r) };
+    setBusca(termoDeBusca(r.codigo));
+    setAberto(r.produto.id);
+    setLeitorAberto(false);
+    return { ok: true, titulo: r.produto.descricao };
+  }
 
   const query = useInfiniteQuery({
     queryKey: ['produtos-catalogo', 'consulta', termo],
@@ -52,6 +71,7 @@ export function ProdutosConsultaScreen() {
             </Pressable>
           )}
         </View>
+        {leitorLigado && <BotaoLerCodigo onPress={() => setLeitorAberto(true)} />}
         <Text style={s.legenda}>
           {doCache ? `Catálogo do aparelho${atualizadoEm ? `, de ${haQuantoTempo(atualizadoEm)}` : ''}. ` : ''}Preço de tabela; o do cliente aparece no pedido.
         </Text>
@@ -84,6 +104,16 @@ export function ProdutosConsultaScreen() {
               filiais={filiais.length > 1 ? filiais : []}
             />
           )}
+        />
+      )}
+
+      {leitorLigado && (
+        <LeitorCodigoBarras
+          visivel={leitorAberto}
+          permiteContinuo={false}
+          ajuda="Aponte para o código de barras do produto ou da caixa."
+          onLido={lerCodigo}
+          onFechar={() => setLeitorAberto(false)}
         />
       )}
     </View>

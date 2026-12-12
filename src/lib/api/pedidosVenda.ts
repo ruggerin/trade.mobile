@@ -1,4 +1,4 @@
-import type { AcompanhamentoErpPedido, PaginatedMeta, PedidoVenda, StatusPedidoVenda } from '../../types/api';
+import type { AcompanhamentoErpPedido, AssinaturaPayload, PaginatedMeta, PedidoVenda, StatusPedidoVenda } from '../../types/api';
 import { consultaComCache } from '../db/consultasCache';
 import type { PoliticaFlex } from '../saldoFlex';
 import { apiClient } from './client';
@@ -115,6 +115,9 @@ export interface PagamentoPedidoPayload {
   numero_pedido_cliente?: string | null;
   previsao_entrega?: string | null;
   observacao_entrega?: string | null;
+  // Fechamento na visita (docs/170): ausente não mexe na edição; null limpa. Servidor antigo ignora.
+  endereco_entrega_uuid?: string | null;
+  assinatura?: AssinaturaPayload | null;
 }
 
 export async function criarPedidoVenda(payload: PagamentoPedidoPayload & {
