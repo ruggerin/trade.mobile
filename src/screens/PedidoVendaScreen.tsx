@@ -61,7 +61,7 @@ import type { AssinaturaPayload, Cobranca, EmbalagemProduto, PlanoPagamento, Pro
 import { AbaCabecalho, type CelulaCondicao } from './pedidoVenda/AbaCabecalho';
 import { AbaFechar } from './pedidoVenda/AbaFechar';
 import { FechamentoVisita } from './pedidoVenda/FechamentoVisita';
-import { assinaturaPendente } from '../lib/assinatura';
+import { assinaturaPendente, itensDaAssinatura } from '../lib/assinatura';
 import { AbaItens } from './pedidoVenda/AbaItens';
 import { AbaProdutos } from './pedidoVenda/AbaProdutos';
 import { AbasPedido, type AbaPedido } from './pedidoVenda/AbasPedido';
@@ -161,6 +161,9 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   // assinatura colhida nesta tela (null = nada novo; 'remover' = apagar a que o pedido tem).
   const [enderecoEntregaId, setEnderecoEntregaId] = useState<string | null>(null);
   const [assinaturaNova, setAssinaturaNova] = useState<AssinaturaPayload | 'remover' | null>(null);
+  // Itens que a assinatura cobre (itensDaAssinatura): os da tela quando foi colhida ou quando o
+  // pedido assinado veio do servidor. Mudou depois disso, a assinatura não vale mais.
+  const [itensAssinados, setItensAssinados] = useState<string | null>(null);
   // Pedido novo nasce com um uuid do aparelho (docs/120): se a rede cair no meio, a fila reenvia
   // o mesmo pedido e o servidor devolve o que já existe, sem duplicar.
   const uuidAparelho = useRef(params.pedidoId ? null : gerarUuidLocal()).current;
@@ -251,6 +254,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
       setObservacaoEntrega(pedido.observacao_entrega ?? '');
       setEnderecoEntregaId(pedido.endereco_entrega?.id ?? null);
       setAssinaturaNova(null);
+      setItensAssinados(pedido.assinatura ? itensDaAssinatura(itensParaEnvio(linhasDoPedido(pedido))) : null);
       if (pedido.ponto_venda) setPontoVenda({ id: pedido.ponto_venda.id, fantasia: pedido.ponto_venda.fantasia });
     }
   }, [pedido, alterado]);
@@ -436,8 +440,12 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   const alertas = alertasDoPedidoSalvo ?? alertasDaConferencia(conferencia, linhasDoAlerta);
   const contagemAlertas = contarAlertas(alertas);
   const orcamentoDoPedido = pedido && ehOrcamento(pedido) ? (pedido as PedidoComOrcamento) : null;
-  const assinaturaSalva = assinaturaNova === 'remover' ? null : (pedido?.assinatura ?? null);
-  const temAssinatura = (!!assinaturaNova && assinaturaNova !== 'remover') || !!assinaturaSalva?.nome;
+  const itensAgora = itensDaAssinatura(itensParaEnvio(linhas));
+  const assinaturaVencida = itensAssinados !== null && itensAgora !== itensAssinados
+    && ((!!assinaturaNova && assinaturaNova !== 'remover') || (assinaturaNova !== 'remover' && !!pedido?.assinatura?.nome));
+  const assinaturaSalva = assinaturaNova === 'remover' || assinaturaVencida ? null : (pedido?.assinatura ?? null);
+  const assinaturaColhida = assinaturaNova && assinaturaNova !== 'remover' && !assinaturaVencida ? assinaturaNova : null;
+  const temAssinatura = !!assinaturaColhida || !!assinaturaSalva?.nome;
   // Pedido novo abre no endereço de entrega padrão do ERP (uma vez; o vendedor pode trocar).
   const enderecoPadraoAplicado = useRef(false);
   const enderecoPadrao = !pedidoId && fechamento?.enderecoEntrega ? comercial?.enderecos_entrega?.find((e) => e.padrao) : undefined;
@@ -460,10 +468,12 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
         setAlterado(true);
       }}
       modoAssinatura={fechamento?.assinatura ?? 'DESLIGADA'}
-      assinaturaNova={assinaturaNova === 'remover' ? null : assinaturaNova}
+      assinaturaNova={assinaturaColhida}
       assinaturaSalva={assinaturaSalva}
+      assinaturaVencida={assinaturaVencida}
       onAssinar={(a) => {
         setAssinaturaNova(a);
+        setItensAssinados(itensAgora);
         setAlterado(true);
         setErro(null);
       }}
@@ -734,7 +744,10 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
       observacao_entrega: observacaoEntrega.trim() || null,
       // Só com o parâmetro ligado: app sem o campo (ou parâmetro desligado) não mexe no que o pedido tem.
       ...(fechamento?.enderecoEntrega ? { endereco_entrega_uuid: enderecoEntregaId } : {}),
-      ...(assinaturaNova ? { assinatura: assinaturaNova === 'remover' ? null : assinaturaNova } : {}),
+      // Itens mudaram depois de assinar: a assinatura não vai, e a que o pedido tem é apagada.
+      ...(assinaturaVencida
+        ? (pedido?.assinatura ? { assinatura: null } : {})
+        : assinaturaNova ? { assinatura: assinaturaNova === 'remover' ? null : assinaturaNova } : {}),
     };
   }
 
@@ -752,12 +765,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
 
   // Grava o que está na tela (se mudou) e devolve o id do pedido no servidor.
   async function salvar(orcamento?: { orcamento?: true; orcamento_validade?: string }): Promise<string> {
-    const itens = linhas.map((l) => ({
-      produto_uuid: l.produtoId,
-      quantidade: unidadesDaLinha(l),
-      preco: numeroDigitado(l.preco),
-      ...(l.embalagem ? { codigo_barras_embalagem: l.embalagem } : {}),
-    }));
+    const itens = itensParaEnvio(linhas);
     const pagamento = { plano_pagamento_uuid: planoId, cobranca_uuid: cobrancaId, ...cabecalho() };
     if (!pedidoId) {
       const data = await criarPedidoVenda({
@@ -1527,3 +1535,13 @@ const s = StyleSheet.create({
   lojaNome: { ...tipografia.destaque, color: cores.texto },
   lojaSub: { ...tipografia.corpoSecundario, color: cores.textoSecundario },
 });
+
+/** Itens no formato da API: quantidade em unidade e preço por unidade. */
+function itensParaEnvio(linhas: LinhaItem[]) {
+  return linhas.map((l) => ({
+    produto_uuid: l.produtoId,
+    quantidade: unidadesDaLinha(l),
+    preco: numeroDigitado(l.preco),
+    ...(l.embalagem ? { codigo_barras_embalagem: l.embalagem } : {}),
+  }));
+}

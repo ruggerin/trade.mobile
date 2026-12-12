@@ -84,20 +84,32 @@ export function avaliarLeitura(bruto: string, produtos: ProdutoCatalogo[]): Resu
   return { tipo: 'nao_encontrado', codigo };
 }
 
+/** Códigos que a câmera está vendo (chave do código → último quadro em que apareceu, em ms). */
+export type CodigosVistos = Record<string, number>;
+
 /**
- * A câmera avisa o mesmo código várias vezes por segundo enquanto ele está na frente dela. No modo
- * contínuo, o mesmo código só conta de novo depois de `intervaloMs` (o vendedor tira e põe a caixa
- * de volta); código diferente conta na hora.
+ * Um quadro da câmera com `codigo`. A câmera avisa o mesmo código várias vezes por segundo enquanto
+ * ele está na frente dela, então um código só conta de novo depois de sumir da câmera por
+ * `intervaloMs` (o vendedor tira a caixa e põe de volta): cada quadro em que ele aparece renova o
+ * horário, mesmo quando não conta. Vale também para o código fora do catálogo (não vibra de novo) e
+ * para dois códigos na frente da câmera ao mesmo tempo (cada um conta uma vez). Código novo
+ * enquanto a leitura anterior ainda está sendo processada (`ocupado`) não é marcado: conta no
+ * primeiro quadro depois dela.
  */
-export function deveProcessar(
+export function avaliarQuadro(
   codigo: string,
   agora: number,
-  ultimo: { codigo: string; em: number } | null,
+  vistos: CodigosVistos,
+  ocupado: boolean,
   intervaloMs = 1500,
-): boolean {
-  if (!codigo) return false;
-  if (!ultimo || !mesmoCodigo(ultimo.codigo, codigo)) return true;
-  return agora - ultimo.em >= intervaloMs;
+): { processar: boolean; vistos: CodigosVistos } {
+  const recentes: CodigosVistos = {};
+  for (const [chave, em] of Object.entries(vistos)) if (agora - em < intervaloMs) recentes[chave] = em;
+  if (!codigo) return { processar: false, vistos: recentes };
+  const chave = chaveDoCodigo(codigo);
+  if (chave in recentes) return { processar: false, vistos: { ...recentes, [chave]: agora } };
+  if (ocupado) return { processar: false, vistos: recentes };
+  return { processar: true, vistos: { ...recentes, [chave]: agora } };
 }
 
 /** Texto do aviso para o vendedor. */

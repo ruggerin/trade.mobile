@@ -101,3 +101,16 @@ export function enderecoEscolhido(
   if (!escolhidoId) return null;
   return enderecos.find((e) => e.id === escolhidoId) ?? null;
 }
+
+/**
+ * O que a assinatura cobre: produto, unidades e preço de cada item (docs/170). Os itens mudaram
+ * depois de assinar = a assinatura não vale mais: o app pede de novo e o servidor apaga a antiga.
+ */
+export function itensDaAssinatura(itens: { produto_uuid: string; quantidade: number; preco: number }[]): string {
+  const n = (v: number) => (Number.isFinite(v) ? String(Math.round(v * 1000) / 1000) : '0');
+  return itens
+    .filter((i) => Number.isFinite(i.quantidade) && i.quantidade > 0)
+    .map((i) => `${i.produto_uuid}|${n(i.quantidade)}|${Number.isFinite(i.preco) ? (Math.round(i.preco * 100) / 100).toFixed(2) : '0'}`)
+    .sort()
+    .join(';');
+}

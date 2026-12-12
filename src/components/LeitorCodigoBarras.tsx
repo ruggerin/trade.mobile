@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Modal, Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { carregarCamera } from '../lib/camera';
-import { deveProcessar, normalizarCodigoLido, TIPOS_LIDOS } from '../lib/leitorCodigoBarras';
+import { avaliarQuadro, chaveDoCodigo, normalizarCodigoLido, TIPOS_LIDOS, type CodigosVistos } from '../lib/leitorCodigoBarras';
 import { cores, espaco, raio, tipografia } from '../theme';
 
 // Leitor de código de barras pela câmera (docs/170, Praxis #440): tela cheia com a câmera, a moldura
@@ -42,7 +42,7 @@ export function LeitorCodigoBarras({
   const [aviso, setAviso] = useState<RetornoLeitura | null>(null);
   const [lidos, setLidos] = useState(0);
   const [lendo, setLendo] = useState(false);
-  const ultimo = useRef<{ codigo: string; em: number } | null>(null);
+  const vistos = useRef<CodigosVistos>({});
   const ocupado = useRef(false);
 
   async function pedirPermissao() {
@@ -62,14 +62,17 @@ export function LeitorCodigoBarras({
     setAviso(null);
     setLidos(0);
     setLanterna(false);
-    ultimo.current = null;
+    vistos.current = {};
     void pedirPermissao();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visivel]);
 
   async function aoLer(dados: { data: string }) {
     const codigo = normalizarCodigoLido(dados.data);
-    if (ocupado.current || !deveProcessar(codigo, Date.now(), ultimo.current)) return;
+    // Todo quadro renova o código visto, mesmo sem contar: parado na frente da câmera, conta uma vez.
+    const quadro = avaliarQuadro(codigo, Date.now(), vistos.current, ocupado.current);
+    vistos.current = quadro.vistos;
+    if (!quadro.processar) return;
     ocupado.current = true;
     setLendo(true);
     try {
@@ -78,7 +81,7 @@ export function LeitorCodigoBarras({
       setAviso(r);
       if (r.ok) setLidos((n) => n + 1);
     } finally {
-      ultimo.current = { codigo, em: Date.now() };
+      vistos.current = { ...vistos.current, [chaveDoCodigo(codigo)]: Date.now() };
       ocupado.current = false;
       setLendo(false);
     }

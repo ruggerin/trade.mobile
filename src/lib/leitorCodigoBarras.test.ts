@@ -4,13 +4,14 @@ jest.mock('./api/client', () => ({ apiClient: { get: jest.fn() } }));
 jest.mock('./redeComPrazo', () => ({ redeComPrazo: jest.fn() }));
 
 import type { ProdutoCatalogo } from '../types/api';
-import { incluirLido, novaLinha } from '../screens/pedidoVenda/linhas';
+import { incluirLido, novaLinha, unidadesDaLinha, type LinhaItem } from '../screens/pedidoVenda/linhas';
 import { configFechamentoDe } from './api/parametros';
 import {
   acharNoCatalogo,
   avaliarLeitura,
+  avaliarQuadro,
   chaveDoCodigo,
-  deveProcessar,
+  type CodigosVistos,
   digitoVerificadorOk,
   mensagemDaLeitura,
   mesmoCodigo,
@@ -88,13 +89,58 @@ describe('leitor de código de barras (docs/170)', () => {
     expect(mensagemDaLeitura({ tipo: 'invalido', codigo: '1' }).titulo).toBe('Não deu para ler');
   });
 
-  it('modo contínuo: o mesmo código só conta de novo depois do intervalo', () => {
-    expect(deveProcessar(EAN_UN, 1000, null)).toBe(true);
-    expect(deveProcessar(EAN_UN, 1500, { codigo: EAN_UN, em: 1000 })).toBe(false);
-    expect(deveProcessar(`0${EAN_UN}`, 1500, { codigo: EAN_UN, em: 1000 })).toBe(false);
-    expect(deveProcessar(EAN_UN, 2600, { codigo: EAN_UN, em: 1000 })).toBe(true);
-    expect(deveProcessar(DUN_CX, 1100, { codigo: EAN_UN, em: 1000 })).toBe(true);
-    expect(deveProcessar('', 5000, null)).toBe(false);
+  it('modo contínuo: o mesmo código só conta de novo depois de sumir da câmera pelo intervalo', () => {
+    const r1 = avaliarQuadro(EAN_UN, 1000, {}, false);
+    expect(r1.processar).toBe(true);
+    // Parado na frente da câmera: não conta, mas renova o horário.
+    const r2 = avaliarQuadro(`0${EAN_UN}`, 1500, r1.vistos, false);
+    expect(r2.processar).toBe(false);
+    const r3 = avaliarQuadro(EAN_UN, 2600, r2.vistos, false);
+    expect(r3.processar).toBe(false);
+    // Sumiu por 1,5 s e voltou: conta.
+    expect(avaliarQuadro(EAN_UN, 4100, r3.vistos, false).processar).toBe(true);
+    // Outro código conta na hora; com a leitura anterior em andamento, só no quadro seguinte a ela.
+    expect(avaliarQuadro(DUN_CX, 1100, r1.vistos, false).processar).toBe(true);
+    const ocupado = avaliarQuadro(DUN_CX, 1100, r1.vistos, true);
+    expect(ocupado.processar).toBe(false);
+    expect(avaliarQuadro(DUN_CX, 1200, ocupado.vistos, false).processar).toBe(true);
+    expect(avaliarQuadro('', 5000, {}, false).processar).toBe(false);
+  });
+
+  // Laço do componente: quadro a cada 100 ms, cada leitura leva 200 ms e renova o código no fim.
+  function simularCamera(quadros: (t: number) => string | null, duracaoMs: number): string[] {
+    let vistos: CodigosVistos = {};
+    let ocupadoAte = -1;
+    let emAndamento: string | null = null;
+    const contados: string[] = [];
+    for (let t = 0; t <= duracaoMs; t += 100) {
+      if (emAndamento && t >= ocupadoAte) {
+        vistos = { ...vistos, [chaveDoCodigo(emAndamento)]: ocupadoAte };
+        emAndamento = null;
+      }
+      const codigo = quadros(t);
+      if (codigo === null) continue;
+      const r = avaliarQuadro(codigo, t, vistos, emAndamento !== null);
+      vistos = r.vistos;
+      if (r.processar) {
+        contados.push(codigo);
+        emAndamento = codigo;
+        ocupadoAte = t + 200;
+      }
+    }
+    return contados;
+  }
+
+  it('caixa parada na frente da câmera por 6 s conta uma vez só', () => {
+    expect(simularCamera(() => DUN_CX, 6000)).toEqual([DUN_CX]);
+  });
+
+  it('tira a caixa por 2 s e põe de volta: conta de novo', () => {
+    expect(simularCamera((t) => (t >= 1000 && t < 3000 ? null : DUN_CX), 6000)).toEqual([DUN_CX, DUN_CX]);
+  });
+
+  it('dois códigos se alternando na câmera: cada um conta uma vez', () => {
+    expect(simularCamera((t) => ((t / 100) % 2 === 0 ? DUN_CX : EAN_UN), 6000)).toEqual([DUN_CX, EAN_UN]);
   });
 });
 
@@ -119,6 +165,32 @@ describe('item lido entra no pedido (docs/170)', () => {
     // 24 unidades = 2 caixas; leu a caixa: 3.
     expect(caixa.linha).toMatchObject({ embalagem: DUN_CX, quantidade: '3' });
     expect(caixa.nova).toBe(false);
+  });
+
+  it('leu a unidade e depois a caixa: soma em unidades sem quebrar a caixa', () => {
+    const arroz = produto();
+    let linhas: LinhaItem[] = [];
+    for (let i = 0; i < 5; i++) {
+      const r = incluirLido(linhas, arroz, arroz.embalagens![0], condicoes, false);
+      if ('erro' in r) throw new Error(r.erro);
+      linhas = r.linhas;
+    }
+    const caixa = incluirLido(linhas, arroz, arroz.embalagens![1], condicoes, false);
+    if ('erro' in caixa) throw new Error(caixa.erro);
+    // 5 UN + 1 CX de 12 = 17 UN (não "1,417 CX").
+    expect(caixa.linha).toMatchObject({ embalagem: EAN_UN, fator: 1, quantidade: '17' });
+    expect(unidadesDaLinha(caixa.linha)).toBe(17);
+    const unidade = incluirLido(caixa.linhas, arroz, arroz.embalagens![0], condicoes, false);
+    if ('erro' in unidade) throw new Error(unidade.erro);
+    expect(unidade.linha).toMatchObject({ embalagem: EAN_UN, quantidade: '18' });
+  });
+
+  it('linha em caixa e leu a unidade: passa para unidade com as caixas somadas', () => {
+    const arroz = produto();
+    const linha = { ...novaLinha(arroz, condicoes)!, embalagem: DUN_CX, fator: 12, quantidade: '2' };
+    const r = incluirLido([linha], arroz, arroz.embalagens![0], condicoes, false);
+    if ('erro' in r) throw new Error(r.erro);
+    expect(r.linha).toMatchObject({ embalagem: EAN_UN, fator: 1, quantidade: '25' });
   });
 
   it('produto sem preço ou sem código do ERP não entra e diz por quê', () => {

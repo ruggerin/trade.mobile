@@ -27,6 +27,8 @@ export interface PropsFechamentoVisita {
   assinaturaNova: AssinaturaPayload | null;
   /** Assinatura que o pedido já tem no servidor. */
   assinaturaSalva: { nome: string; assinado_em: string | null } | null;
+  /** Os itens mudaram depois da assinatura: ela não vale mais e precisa ser colhida de novo. */
+  assinaturaVencida?: boolean;
   onAssinar: (assinatura: AssinaturaPayload) => void;
   onRemoverAssinatura: () => void;
   /** Orçamento não pede assinatura obrigatória. */
@@ -42,7 +44,7 @@ function dataHora(iso: string | null | undefined): string {
 }
 
 export function FechamentoVisita(props: PropsFechamentoVisita) {
-  const { editavel, enderecos, enderecoId, enderecoDoPedido, onEndereco, modoAssinatura, assinaturaNova, assinaturaSalva, onAssinar, onRemoverAssinatura, orcamento } = props;
+  const { editavel, enderecos, enderecoId, enderecoDoPedido, onEndereco, modoAssinatura, assinaturaNova, assinaturaSalva, assinaturaVencida, onAssinar, onRemoverAssinatura, orcamento } = props;
   const [escolhendo, setEscolhendo] = useState(false);
   const [assinando, setAssinando] = useState(false);
   const mostrarEndereco = enderecos !== null;
@@ -103,12 +105,16 @@ export function FechamentoVisita(props: PropsFechamentoVisita) {
               <MaterialCommunityIcons name="draw" size={20} color={cores.primaria} />
               <View style={{ flex: 1 }}>
                 <Text style={s.assinarTexto}>Colher assinatura do comprador</Text>
-                <Text style={s.legenda}>{obrigatoria ? 'Sua empresa exige a assinatura para enviar o pedido.' : 'Opcional. Aparece no espelho do pedido.'}</Text>
+                {assinaturaVencida ? (
+                  <Text style={[s.legenda, { color: cores.acentoTexto }]}>Os itens mudaram depois da assinatura. Colha de novo com o comprador.</Text>
+                ) : (
+                  <Text style={s.legenda}>{obrigatoria ? 'Sua empresa exige a assinatura para enviar o pedido.' : 'Opcional. Aparece no espelho do pedido.'}</Text>
+                )}
               </View>
               <MaterialCommunityIcons name="chevron-right" size={20} color={cores.textoTerciario} />
             </Pressable>
           ) : (
-            <Celula primeira rotulo="Sem assinatura" />
+            <Celula primeira rotulo="Sem assinatura" sub={assinaturaVencida ? 'Os itens mudaram depois da assinatura.' : undefined} />
           )}
         </Grupo>
       )}

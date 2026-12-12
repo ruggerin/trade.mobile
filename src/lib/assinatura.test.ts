@@ -1,4 +1,4 @@
-import { assinaturaPendente, enderecoEscolhido, faltaNaAssinatura, MAX_PONTOS, MAX_TRACOS, montarAssinatura, novoTraco, pontoNormalizado, rotuloEndereco, segmentos, somarPonto, type Ponto } from './assinatura';
+import { assinaturaPendente, enderecoEscolhido, itensDaAssinatura, faltaNaAssinatura, MAX_PONTOS, MAX_TRACOS, montarAssinatura, novoTraco, pontoNormalizado, rotuloEndereco, segmentos, somarPonto, type Ponto } from './assinatura';
 import type { EnderecoEntrega } from '../types/api';
 
 // Assinatura do comprador e endereço de entrega (docs/170, Praxis #456).
@@ -82,5 +82,21 @@ describe('endereço de entrega', () => {
     expect(enderecoEscolhido(lista, '1')?.descricao).toBe('Depósito');
     expect(enderecoEscolhido(lista, null)).toBeNull();
     expect(enderecoEscolhido(lista, 'x')).toBeNull();
+  });
+});
+
+describe('itens que a assinatura cobre', () => {
+  const itens = [
+    { produto_uuid: 'arroz', quantidade: 10, preco: 24.9 },
+    { produto_uuid: 'feijao', quantidade: 12, preco: 8.5 },
+  ];
+  it('mesma lista em outra ordem é a mesma; quantidade, preço ou item diferente não', () => {
+    const base = itensDaAssinatura(itens);
+    expect(itensDaAssinatura([...itens].reverse())).toBe(base);
+    expect(itensDaAssinatura([{ ...itens[0], quantidade: 30 }, itens[1]])).not.toBe(base);
+    expect(itensDaAssinatura([{ ...itens[0], preco: 23.9 }, itens[1]])).not.toBe(base);
+    expect(itensDaAssinatura([itens[0]])).not.toBe(base);
+    // Item zerado não conta (é o mesmo que não estar).
+    expect(itensDaAssinatura([...itens, { produto_uuid: 'sal', quantidade: 0, preco: 2 }])).toBe(base);
   });
 });

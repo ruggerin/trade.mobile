@@ -302,8 +302,9 @@ export function paraResumo(l: LinhaItem): LinhaResumo {
 
 /**
  * Item lido pela câmera (docs/170, #440): entra na embalagem do código lido. Produto que já está no
- * pedido soma uma embalagem (se a linha estava em outra embalagem, passa para a lida, com as
- * unidades acompanhando, e soma uma). Produto que não pode ser vendido devolve o motivo.
+ * pedido soma uma embalagem da lida (um passo dela, em unidades). Se a linha estava em outra
+ * embalagem, a soma fica na lida quando fecha exata nela, senão na da linha, senão em unidade
+ * (5 UN + 1 CX de 12 = 17 UN, nunca "1,417 CX"). Produto que não pode ser vendido devolve o motivo.
  */
 export function incluirLido(
   atual: LinhaItem[],
@@ -315,8 +316,16 @@ export function incluirLido(
   const bloqueio = bloqueioDoProduto(produto, c, exigeCodigoErp);
   const existente = atual.find((l) => l.produtoId === produto.id);
   if (existente) {
-    const base = embalagem && embalagem.codigo_barras !== existente.embalagem ? comEmbalagem(existente, embalagem, c.regras) : existente;
-    const linha = { ...base, quantidade: paraCampo(somarPasso(base, 1, c.regras)) };
+    let linha: LinhaItem;
+    if (embalagem && embalagem.codigo_barras !== existente.embalagem) {
+      const lida = { embalagem: embalagem.codigo_barras, fator: embalagem.fator > 0 ? embalagem.fator : 1 };
+      const atuais = unidadesDaLinha(existente);
+      const soma = Math.round(((Number.isFinite(atuais) ? atuais : 0) + passoDaLinha({ ...existente, ...lida }, c.regras) * lida.fator) * 1000) / 1000;
+      const embalagens = existente.embalagens.length ? existente.embalagens : produto.embalagens ?? [];
+      linha = { ...existente, ...naEmbalagemExata(soma, [lida, existente], embalagens) };
+    } else {
+      linha = { ...existente, quantidade: paraCampo(somarPasso(existente, 1, c.regras)) };
+    }
     return { linhas: atual.map((l) => (l.produtoId === produto.id ? linha : l)), linha, nova: false };
   }
   if (bloqueio) return { erro: bloqueio };
