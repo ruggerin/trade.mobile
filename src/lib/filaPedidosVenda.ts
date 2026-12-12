@@ -72,6 +72,8 @@ export async function enviarPedidosVendaPendentes(
         ...(pedido.cobrancaId ? { cobranca_uuid: pedido.cobrancaId } : {}),
         ...(pedido.cabecalho ?? {}),
         ...(pedido.orcamento ? { orcamento: true, orcamento_validade: pedido.orcamento.validade } : {}),
+        // Rupturas do trade (docs/168); pedido antigo na fila não tem e sai como antes.
+        ...(pedido.rupturas?.length ? { rupturas: pedido.rupturas } : {}),
         uuid_aparelho: pedido.id,
         criado_offline_em: pedido.criadoEm,
       });

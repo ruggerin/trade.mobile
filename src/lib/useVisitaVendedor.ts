@@ -7,6 +7,7 @@ import { listarMeusPedidosVenda } from './api/pedidosVenda';
 import { consultaComCache } from './db/consultasCache';
 import { listarPedidosLocais } from './db/filaPedidosVenda';
 import { modoCiente, parametroLigado, pedidoDaVisita, type AlertaAberto, type ModoCiente, type PedidoDaVisita } from './encerramentoVisita';
+import { modoRupturaNaoIncluida, type ModoRupturaNaoIncluida } from './rupturasPedido';
 import { useRecarregarAoFocar } from './useRecarregarAoFocar';
 import type { MotivoNaoCompra } from '../types/api';
 
@@ -18,6 +19,8 @@ export interface ParametrosVisitaVendedor {
   alertasTrade: boolean;
   desfechoObrigatorio: boolean;
   modo: ModoCiente;
+  // PEDIDO_RUPTURA_NAO_INCLUIDA (docs/168): ruptura fora do pedido sem motivo na conferência.
+  rupturaNaoIncluida: ModoRupturaNaoIncluida;
 }
 
 export async function buscarParametrosVisitaVendedor(): Promise<ParametrosVisitaVendedor> {
@@ -26,6 +29,7 @@ export async function buscarParametrosVisitaVendedor(): Promise<ParametrosVisita
     alertasTrade: parametroLigado(parametros, 'PEDIDO_VENDA_ALERTAS_TRADE'),
     desfechoObrigatorio: parametroLigado(parametros, 'VISITA_DESFECHO_OBRIGATORIO'),
     modo: modoCiente(parametros),
+    rupturaNaoIncluida: modoRupturaNaoIncluida(parametros),
   };
 }
 
@@ -59,7 +63,7 @@ export function useVisitaVendedor(opc: {
 } {
   const { ativo, usuarioId, pontoVendaUuid, visitaLocalId, visitaServidorId } = opc;
   const parametrosQuery = useParametrosVisitaVendedor(ativo);
-  const parametros = parametrosQuery.data ?? { alertasTrade: false, desfechoObrigatorio: false, modo: 'DESLIGADO' as const };
+  const parametros = parametrosQuery.data ?? { alertasTrade: false, desfechoObrigatorio: false, modo: 'DESLIGADO' as const, rupturaNaoIncluida: 'NADA' as const };
   const precisaAlertas = parametros.alertasTrade || parametros.modo !== 'DESLIGADO';
   const alertasQuery = useAlertasDaLoja(pontoVendaUuid, ativo && precisaAlertas);
 

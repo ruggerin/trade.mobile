@@ -22,6 +22,18 @@ import { numeroParaMoeda } from '../lib/mascaraMoeda';
 import { ehOrcamento, textoValidade, type PedidoComOrcamento } from '../lib/orcamentoPedido';
 import { listarPontosVenda } from '../lib/api/pontosVenda';
 import { AbaTradePedido } from './pedidoVenda/vendedor/AbaTradePedido';
+import { RupturasDoTrade } from './pedidoVenda/vendedor/RupturasDoTrade';
+import { listarMotivosRuptura } from '../lib/api/motivosRuptura';
+import {
+  comMotivo,
+  escolhasDoServidor,
+  motivosDisponiveis,
+  pontoRupturas,
+  resumoRupturas,
+  rupturasDoPedido,
+  rupturasParaEnvio,
+  type EscolhasRuptura,
+} from '../lib/rupturasPedido';
 import { useAlertasDaLoja, useParametrosVisitaVendedor } from '../lib/useVisitaVendedor';
 import { produtosEmRuptura, rupturaVendavel, type AlertaAberto } from '../lib/encerramentoVisita';
 import { produtosDaLeitura } from '../lib/api/leiturasPedido';
@@ -214,6 +226,12 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   const tradeQuery = useAlertasDaLoja(pontoVenda?.id, mostrarTrade);
   const alertasTrade = tradeQuery.data?.alertas ?? [];
   const [incluindoTrade, setIncluindoTrade] = useState<string | null>(null);
+  // Rupturas do trade na aba Fechar (docs/168): o motivo de cada uma que ficou fora, por produto.
+  const [escolhasRuptura, setEscolhasRuptura] = useState<EscolhasRuptura>({});
+  const motivosRupturaQuery = useQuery({ queryKey: ['motivos-ruptura-pedido'], queryFn: listarMotivosRuptura, enabled: mostrarTrade, retry: false });
+  const motivosRuptura = motivosDisponiveis(motivosRupturaQuery.data);
+  const modoRuptura = parametrosVisitaQuery.data?.rupturaNaoIncluida ?? 'NADA';
+  const rupturasSalvas = query.data?.rupturas;
   const alertasQuery = useQuery({
     queryKey: ['pedido-venda-alertas', pedidoId, query.dataUpdatedAt],
     queryFn: () => buscarAlertasPedido(pedidoId!),
@@ -234,9 +252,10 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
       setNumeroPedidoCliente(pedido.numero_pedido_cliente ?? '');
       setPrevisaoEntrega(isoParaDataDigitada(pedido.previsao_entrega));
       setObservacaoEntrega(pedido.observacao_entrega ?? '');
+      setEscolhasRuptura(escolhasDoServidor(rupturasSalvas));
       if (pedido.ponto_venda) setPontoVenda({ id: pedido.ponto_venda.id, fantasia: pedido.ponto_venda.fantasia });
     }
-  }, [pedido, alterado]);
+  }, [pedido, alterado, rupturasSalvas]);
 
   // ——— Condições efetivas do pedido ———
   const lojaCarteira = pontoVenda ? carteiraQuery.data?.pontos_venda.find((p) => p.id === pontoVenda.id) : undefined;
@@ -377,6 +396,9 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
     fora: bonificacao || soOrcamento || (!!pedido && ehOrcamento(pedido)),
   });
 
+  // Rupturas vendáveis da loja × o que está na tela (docs/168); só com a aba Trade ligada.
+  const rupturasNaTela = mostrarTrade ? rupturasDoPedido(alertasTrade, new Set(linhas.map((l) => l.produtoId)), escolhasRuptura) : [];
+  const pontoDasRupturas = pontoRupturas(modoRuptura, resumoRupturas(rupturasNaTela));
   const minimos = [plano, cobranca].filter((c): c is PlanoPagamento | Cobranca => !!c?.valor_minimo);
   const maiorMinimo = minimos.sort((a, b) => (b.valor_minimo ?? 0) - (a.valor_minimo ?? 0))[0] ?? null;
   const contexto = {
@@ -392,6 +414,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
     filialVendeSemEstoque: filial?.aceita_venda_sem_estoque ?? false,
     faltaPlano: !!regras?.exige_plano && !plano && (condicoes?.planos_pagamento.length ?? 0) > 0,
     tipoVenda,
+    rupturas: pontoDasRupturas,
     flex: flexDoPedido
       ? { coberto: flexDoPedido.coberto, semSaldo: flexCampanhas.politica.sem_saldo, liquido: flexDoPedido.liquido, disponivel: flexDoPedido.disponivel, saldoConhecido: flexDoPedido.saldoConhecido }
       : null,
@@ -414,7 +437,10 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
     return { produtoId: l.produtoId, descricao: l.descricao, piso: a ? a.pisoEfetivo : l.piso, preco: a ? a.precoAplicado : numeroDigitado(l.preco) };
   });
   const alertasDoPedidoSalvo = vendedor && pedidoId && !alterado && alertasQuery.data ? alertasDoServidor(alertasQuery.data, linhasDoAlerta) : null;
-  const alertas = alertasDoPedidoSalvo ?? alertasDaConferencia(conferencia, linhasDoAlerta);
+  // A ruptura fora do pedido é conferida só no aparelho: entra também quando o painel vem do servidor.
+  const alertas = alertasDoPedidoSalvo
+    ? [...alertasDoPedidoSalvo, ...alertasDaConferencia(conferencia.filter((c) => c.tipo === 'ruptura_nao_incluida'), linhasDoAlerta)]
+    : alertasDaConferencia(conferencia, linhasDoAlerta);
   const contagemAlertas = contarAlertas(alertas);
   const orcamentoDoPedido = pedido && ehOrcamento(pedido) ? (pedido as PedidoComOrcamento) : null;
 
@@ -560,7 +586,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
 
   function irPara(alvo: AlvoConferencia) {
     if (typeof alvo === 'object') return abrirItem(alvo.produtoId);
-    setAba(alvo === 'cabecalho' ? 'cabecalho' : 'produtos');
+    setAba(alvo === 'cabecalho' ? 'cabecalho' : alvo === 'fechar' ? 'fechar' : 'produtos');
   }
 
   // Pedido novo vindo de "Repetir este pedido": entra uma vez, com a tela ainda vazia.
@@ -645,6 +671,12 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   }
 
   // ——— Gravar e enviar ———
+  // `rupturas[]` do corpo (docs/168): sem ruptura na tela, o campo não vai e o servidor não mexe.
+  function rupturasDoCorpo() {
+    const lista = rupturasParaEnvio(rupturasNaTela, gerarUuidLocal);
+    return lista ? { rupturas: lista } : {};
+  }
+
   function cabecalho() {
     return {
       filial_uuid: filialId,
@@ -660,6 +692,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
     void queryClient.invalidateQueries({ queryKey: ['pedidos-venda-lista'] });
     setLinhas(linhasDoPedido(data.pedido_venda));
     setObservacao(data.pedido_venda.observacao ?? '');
+    setEscolhasRuptura(escolhasDoServidor(data.rupturas));
     setAlterado(false);
     if (!pedidoId) {
       setPedidoId(data.pedido_venda.id);
@@ -675,7 +708,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
       preco: numeroDigitado(l.preco),
       ...(l.embalagem ? { codigo_barras_embalagem: l.embalagem } : {}),
     }));
-    const pagamento = { plano_pagamento_uuid: planoId, cobranca_uuid: cobrancaId, ...cabecalho() };
+    const pagamento = { plano_pagamento_uuid: planoId, cobranca_uuid: cobrancaId, ...cabecalho(), ...rupturasDoCorpo() };
     if (!pedidoId) {
       const data = await criarPedidoVenda({
         ponto_venda_uuid: pontoVenda!.id,
@@ -757,6 +790,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
       planoPagamentoId: planoId,
       cobrancaId,
       cabecalho: cabecalho(),
+      ...rupturasDoCorpo(),
       ...(orcamento ? { orcamento } : {}),
       // O saldo mostrado desconta a fila até o servidor lançar no envio (docs/160).
       ...(!orcamento && flexDoPedido ? { flex: { liquido: flexDoPedido.liquido } } : {}),
@@ -1164,6 +1198,20 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
         )}
         {abaAtual === 'fechar' && vendedor && (
           <AbaFecharVendedor
+            rupturas={
+              <RupturasDoTrade
+                rupturas={rupturasNaTela}
+                motivos={motivosRuptura}
+                modo={modoRuptura}
+                editavel={editavel}
+                incluindo={incluindoTrade}
+                onMotivo={(r, m) => {
+                  setEscolhasRuptura((atual) => comMotivo(atual, r.produtoId, m, gerarUuidLocal));
+                  setAlterado(true);
+                }}
+                onIncluir={(r) => void incluirOcorrencia(r.alerta)}
+              />
+            }
             situacao={situacao}
             editavel={editavel}
             contagem={contagemAlertas}
