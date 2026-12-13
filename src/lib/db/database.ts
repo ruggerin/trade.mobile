@@ -354,6 +354,20 @@ async function abrirEMigrar(): Promise<SQLite.SQLiteDatabase> {
       criado_em TEXT NOT NULL
     );
 
+    -- Etapa de plano de ação concluída, travada ou "não se aplica" no aparelho (docs/172). id =
+    -- uuid_aparelho (reenviar não movimenta de novo). Sai quando o servidor aceita ou recusa de vez;
+    -- ERRO = recusa de regra. As fotos ficam na pasta do app até sair. Ver lib/db/filaAcoesPlano.ts.
+    CREATE TABLE IF NOT EXISTS fila_acoes_plano (
+      id TEXT PRIMARY KEY NOT NULL,
+      usuario_id TEXT NOT NULL,
+      etapa_id TEXT NOT NULL,
+      dados_json TEXT NOT NULL,
+      status TEXT NOT NULL,
+      erro TEXT,
+      criado_em TEXT NOT NULL,
+      atualizado_em TEXT NOT NULL
+    );
+
     -- Planos de pagamento e cobranças (docs/120) — uma linha só, com o JSON da API. Cache de leitura.
     -- A mesma tabela guarda, com id 'motivos_nao_compra', os motivos do "não vendeu".
     CREATE TABLE IF NOT EXISTS condicoes_pagamento (

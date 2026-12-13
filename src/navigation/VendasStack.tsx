@@ -45,11 +45,15 @@ import { CortesEquipeScreen } from '../screens/supervisor/CortesEquipeScreen';
 import { EquipeScreen } from '../screens/supervisor/EquipeScreen';
 import { InicioSupervisorScreen } from '../screens/supervisor/InicioSupervisorScreen';
 import type { RotasSupervisorParamList } from './rotasSupervisor';
+import { PrioridadesScreen, type PrioridadesParams } from '../screens/PrioridadesScreen';
+import { AcaoDetalheScreen } from '../screens/acoes/AcaoDetalheScreen';
+import { MinhasAcoesScreen } from '../screens/acoes/MinhasAcoesScreen';
+import type { RotasAcoesParamList } from './rotasAcoes';
 
 // Modo vendas (docs/120): a home do vendedor é o ponto de partida (sem barra de abas) e abre a
 // carteira, os produtos e o desempenho. Check-in, visita e pedido são as mesmas telas do app de
 // trade — por isso as mesmas rotas do PontosVendaStack.
-export type VendasStackParamList = Omit<PontosVendaStackParamList, 'PontosVendaLista'> & RotasPosVendaParamList & RotasClienteNovoParamList & RotasSupervisorParamList & {
+export type VendasStackParamList = Omit<PontosVendaStackParamList, 'PontosVendaLista'> & RotasPosVendaParamList & RotasClienteNovoParamList & RotasSupervisorParamList & RotasAcoesParamList & {
   Inicio: undefined;
   Carteira: undefined;
   Produtos: undefined;
@@ -78,6 +82,8 @@ export type VendasStackParamList = Omit<PontosVendaStackParamList, 'PontosVendaL
   MinhaPontuacao: undefined;
   // docs/171: assistente de IA do vendedor (cartão do Início e aba da ficha do cliente).
   Assistente: AssistenteParams | undefined;
+  // docs/172: "Prioridades de hoje" (carteira priorizada) aberta pelo bloco do Início.
+  Prioridades: PrioridadesParams;
 };
 
 const Stack = createNativeStackNavigator<VendasStackParamList>();
@@ -104,6 +110,10 @@ export function VendasStack() {
       <Stack.Screen name="MapaClientes" component={MapaClientesScreen} options={{ title: 'Clientes no mapa' }} />
       <Stack.Screen name="CorrigirLocalizacao" component={CorrigirLocalizacaoScreen} options={{ title: 'Corrigir localização' }} />
       <Stack.Screen name="Assistente" component={AssistenteScreen} options={{ headerShown: false }} />
+      {/* docs/172: Prioridades de hoje e Minhas ações (cabeçalho próprio, como no protótipo). */}
+      <Stack.Screen name="Prioridades" component={PrioridadesScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="MinhasAcoes" component={MinhasAcoesScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="AcaoDetalhe" component={AcaoDetalheScreen} options={{ headerShown: false }} />
       <Stack.Screen name="DoTrade" component={DoTradeScreen} options={{ title: 'Do trade na sua carteira' }} />
       <Stack.Screen name="NaoVenda" component={NaoVendaScreen} options={{ title: 'Não vendeu' }} />
       <Stack.Screen name="PedidoVenda" component={PedidoVendaScreen} options={{ title: 'Pedido' }} />

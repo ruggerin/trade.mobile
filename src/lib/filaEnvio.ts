@@ -31,6 +31,8 @@ import { marcarOsConcluidaLocal } from './db/osConcluidasLocal';
 import type { Visita } from '../types/api';
 import { contarPedidosLocaisPendentes, listarPedidosLocais } from './db/filaPedidosVenda';
 import { enviarNaoVendasPendentes } from './filaNaoVendas';
+import { enviarAcoesPlanoPendentes } from './filaAcoesPlano';
+import { contarMovimentosPendentes } from './db/filaAcoesPlano';
 import { contarAcoesComunicadosPendentes, enviarAcoesComunicadosPendentes } from './filaComunicados';
 import { contarClientesNovosLocaisPendentes } from './db/filaClientesNovos';
 import { enviarClientesNovosPendentes } from './filaClientesNovos';
@@ -95,6 +97,9 @@ export interface ResultadoFilaEnvio {
   // "Não vendeu" feito sem internet (lib/filaNaoVendas.ts).
   naoVendasEnviadas: number;
   naoVendasComErro: number;
+  // Etapa de plano de ação movimentada no aparelho (docs/172, lib/filaAcoesPlano.ts).
+  acoesPlanoEnviadas: number;
+  acoesPlanoComErro: number;
 }
 
 const RESULTADO_VAZIO: ResultadoFilaEnvio = {
@@ -107,6 +112,8 @@ const RESULTADO_VAZIO: ResultadoFilaEnvio = {
   pedidosComErro: 0,
   naoVendasEnviadas: 0,
   naoVendasComErro: 0,
+  acoesPlanoEnviadas: 0,
+  acoesPlanoComErro: 0,
 };
 
 // Uma passada por vez (ex.: reconexão e volta de background quase juntas) — evita duplicar upload
@@ -167,6 +174,14 @@ export async function processarFilaEnvio(usuarioId: string): Promise<ResultadoFi
     const naoVendas = await enviarNaoVendasPendentes(usuarioId);
     resultado.naoVendasEnviadas += naoVendas.enviadas;
     resultado.naoVendasComErro += naoVendas.comErro;
+    // Etapa de plano de ação concluída/travada no aparelho (docs/172): depois das visitas e dos
+    // pedidos, que ela referencia. Falha aqui não segura o resto da fila.
+    // Conta no progresso: sem isso o SERVIDOR_MUDOU não saía numa passada que só mandou ações, e
+    // "Minhas ações" relia a fila (já sem o movimento) sobre a resposta antiga do servidor, com a
+    // etapa de volta em "Abertas".
+    const acoesPlano = await enviarAcoesPlanoPendentes(usuarioId).catch(() => ({ enviadas: 0, comErro: 0 }));
+    resultado.acoesPlanoEnviadas += acoesPlano.enviadas;
+    resultado.acoesPlanoComErro += acoesPlano.comErro;
     // Cliente novo cadastrado sem internet (docs/147): falha aqui não segura o resto da fila.
     await enviarClientesNovosPendentes(usuarioId).catch(() => undefined);
     // Correção de localização feita sem internet (docs/151): não muda nada na visita, só vai ao gestor.
@@ -206,7 +221,15 @@ export async function processarFilaEnvio(usuarioId: string): Promise<ResultadoFi
 }
 
 function houveProgresso(resultado: ResultadoFilaEnvio): boolean {
-  return resultado.visitasEnviadas + resultado.registrosEnviados + resultado.checkoutsConfirmados + resultado.pedidosEnviados + resultado.naoVendasEnviadas > 0;
+  return (
+    resultado.visitasEnviadas +
+      resultado.registrosEnviados +
+      resultado.checkoutsConfirmados +
+      resultado.pedidosEnviados +
+      resultado.naoVendasEnviadas +
+      resultado.acoesPlanoEnviadas >
+    0
+  );
 }
 
 // ——— Retentativa periódica (docs/51 §3.2 / Fase 1) ———
@@ -278,7 +301,7 @@ export async function contarPendenciasEnvio(usuarioId: string): Promise<number> 
     const registros = await listarRegistrosLocais(visita.id);
     if (registros.some((r) => r.status === 'PENDENTE')) total += 1;
   }
-  return total + (await contarPedidosLocaisPendentes(usuarioId)) + (await contarNaoVendasLocaisPendentes(usuarioId)) + (await contarClientesNovosLocaisPendentes(usuarioId).catch(() => 0)) + (await contarCorrecoesLocaisPendentes(usuarioId)) + (await contarAcoesComunicadosPendentes(usuarioId).catch(() => 0));
+  return total + (await contarPedidosLocaisPendentes(usuarioId)) + (await contarNaoVendasLocaisPendentes(usuarioId)) + (await contarClientesNovosLocaisPendentes(usuarioId).catch(() => 0)) + (await contarCorrecoesLocaisPendentes(usuarioId)) + (await contarAcoesComunicadosPendentes(usuarioId).catch(() => 0)) + (await contarMovimentosPendentes(usuarioId).catch(() => 0));
 }
 
 async function processarVisita(

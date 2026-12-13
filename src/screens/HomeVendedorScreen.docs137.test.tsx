@@ -21,6 +21,9 @@ jest.mock('../lib/api/pedidosVenda', () => ({
 }));
 jest.mock('../components/PedidosNaFila', () => ({ usePedidosNaFila: () => ({ pedidos: [], recarregar: jest.fn() }) }));
 jest.mock('../components/NaoVendasRecusadas', () => ({ NaoVendasRecusadas: () => null }));
+// docs/172: Prioridades e Minhas ações têm testes próprios (lib/prioridades.test.ts, lib/minhasAcoes.test.ts).
+jest.mock('../components/inicio/BlocoPrioridades', () => ({ BlocoPrioridades: () => null }));
+jest.mock('../components/inicio/BlocoMinhasAcoes', () => ({ BlocoMinhasAcoes: () => null }));
 jest.mock('../lib/filaEnvio', () => ({ processarFilaEnvio: jest.fn() }));
 jest.mock('../lib/network', () => ({ useEstaOnline: () => true }));
 jest.mock('../lib/useFilaEnvioAtualizada', () => ({ usePendenciasEnvio: () => ({ pendentes: 0, ultimaTentativaEm: null }) }));

@@ -24,6 +24,7 @@ import { buscarVisitaEmAndamento } from '../lib/visitaLocal';
 import { aplicarConclusoesLocais, useOsConcluidasLocal } from '../lib/osConcluida';
 import { useSelosEnvio, visitaParaAbrirDoCompromisso, type SeloEnvio } from '../lib/statusEnvioVisita';
 import { SeloEnvioVisita } from '../components/SeloEnvioVisita';
+import { BlocoMinhasAcoes } from '../components/inicio/BlocoMinhasAcoes';
 import type { AgendaStackParamList } from '../navigation/AgendaStack';
 import type { MainTabsParamList } from '../navigation/MainTabs';
 import type { OrdemServico, StatusOrdemServico } from '../types/api';
@@ -387,6 +388,13 @@ export function AgendaScreen({ navigation }: Props) {
                 )
               )}
 
+              {/* docs/172: etapas de plano de ação com o promotor (some com PLANO_ACAO_NO_APP desligado). */}
+              <BlocoMinhasAcoes
+                estilo={styles.blocoAcoes}
+                onAbrir={(acao) => navigation.navigate('AcaoDetalhe', { etapaId: acao.id })}
+                onVerTodas={() => navigation.navigate('MinhasAcoes')}
+              />
+
               {totalHoje > 0 && (
                 <View style={styles.progressoCard}>
                   <View style={styles.progressoTopo}>
@@ -691,6 +699,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: cores.fundo,
   },
+  blocoAcoes: { marginHorizontal: espaco.lg, marginTop: espaco.md },
   listaConteudo: {
     paddingBottom: espaco.xl,
   },
