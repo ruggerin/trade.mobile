@@ -94,6 +94,9 @@ import { useDescarteVisita } from '../lib/useDescarteVisita';
 import { useReenvioAutorizado } from '../lib/useReenvioAutorizado';
 import { avisoPedidoInicial, paramsPedidoDaVisita } from '../lib/navegacaoVendedor';
 import { IconeTipoRegistro } from '../components/IconeTipoRegistro';
+import { ReposicaoVisita } from '../components/reposicao/ReposicaoVisita';
+import { daVisita, obrigatoriasDaReposicao } from '../lib/reposicao';
+import { useReposicoes } from '../lib/useReposicoes';
 import { amber, cores, espaco, indigo, neutro, raio, sombraCard, sombraFlutuante, tipografia, verde, vermelho } from '../theme';
 
 type Props = NativeStackScreenProps<PontosVendaStackParamList, 'VisitaAndamento'>;
@@ -635,14 +638,26 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
     () => (ordemServicoQuery.data?.formularios ?? []).filter((f) => f.obrigatorio),
     [ordemServicoQuery.data],
   );
-  const totalObrigatorias = acoesPendentes.length + formulariosObrigatoriosOS.length;
+  // Reposição depois da entrega (docs/173 §2): a aberta da loja fica no topo da visita e conta como
+  // obrigatória; a feita hoje continua ali como "Reposição feita".
+  const reposicoes = useReposicoes(usuario);
+  const reposicoesDaVisita = useMemo(() => (pontoVendaUuid ? daVisita(reposicoes.lista, pontoVendaUuid) : []), [reposicoes.lista, pontoVendaUuid]);
+  const obrigatoriasReposicao = obrigatoriasDaReposicao(reposicoesDaVisita);
+  const reposicoesAbertas = useMemo(() => reposicoesDaVisita.filter((r) => r.status === 'ABERTA'), [reposicoesDaVisita]);
+  const totalObrigatorias = acoesPendentes.length + formulariosObrigatoriosOS.length + obrigatoriasReposicao.total;
   const feitasObrigatorias =
+    obrigatoriasReposicao.feitas +
     acoesPendentes.filter((a) => acaoConcluida(a, registrosPorTipoRegistro.get(a.id) ?? [], sortimentoQuery.data)).length +
     formulariosObrigatoriosOS.filter((f) => f.respondido_em || (registrosPorTipoRegistro.get(f.tipo_registro.id)?.length ?? 0) > 0)
       .length;
 
   const abasDaVisita: AbaLoja<Aba>[] = [
-    { chave: 'ACOES', rotulo: 'Ações', icone: 'clipboard-check-outline', selo: acoesPendentes.length + formulariosPendentesOS.length + acompanhamentosPendentes.length },
+    {
+      chave: 'ACOES',
+      rotulo: 'Ações',
+      icone: 'clipboard-check-outline',
+      selo: acoesPendentes.length + formulariosPendentesOS.length + acompanhamentosPendentes.length + reposicoesAbertas.length,
+    },
     // Aba Trade do vendedor (PEDIDO_VENDA_ALERTAS_TRADE, docs/161): ocorrências que faltam resolver.
     ...(vendedor && vv.parametros.alertasTrade
       ? [{ chave: 'TRADE' as const, rotulo: 'Trade', icone: 'alert-decagram-outline' as const, selo: progressoCiente(vv.alertas, vv.pedido.produtosNoPedido, ciencias).faltam }]
@@ -1176,6 +1191,7 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
   );
   const faltandoFinalizar = useMemo(
     () => [
+      ...reposicoesAbertas.map((r) => (r.continuacao ? 'Repor o que ficou da última visita' : 'Repor o que chegou')),
       ...acoesPendentes
         .filter((a) => !acaoConcluida(a, registrosPorTipoRegistro.get(a.id) ?? [], sortimentoQuery.data))
         .map((a) => {
@@ -1188,7 +1204,7 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
       ...produtosChaveFaltando.map((nome) => `${nome} (produto-chave)`),
       ...acompanhamentosPendentes.map((c) => `Conferir: ${c.acompanhamento.tipo_registro.descricao}`),
     ],
-    [acoesPendentes, formulariosObrigatoriosPendentes, bloqueiaCheckout, registrosPorTipoRegistro, sortimentoQuery.data, produtosChaveFaltando, acompanhamentosPendentes],
+    [reposicoesAbertas, acoesPendentes, formulariosObrigatoriosPendentes, bloqueiaCheckout, registrosPorTipoRegistro, sortimentoQuery.data, produtosChaveFaltando, acompanhamentosPendentes],
   );
   // Mesma regra do servidor (VisitaController::checkout): com DIRECIONAMENTO_BLOQUEIA_CHECKOUT, o
   // check-out seria recusado depois, com o promotor já fora da loja — então trava aqui.
@@ -1556,6 +1572,15 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
         </ScrollView>
       ) : aba === 'ACOES' ? (
         <ScrollView contentContainerStyle={styles.lista}>
+          {reposicoesDaVisita.map((r) => (
+            <View key={r.id} style={styles.secao}>
+              <ReposicaoVisita
+                reposicao={r}
+                motivos={reposicoes.motivos}
+                onConcluir={(marcas, foto) => reposicoes.concluir(r, marcas, foto, visitaLocalId)}
+              />
+            </View>
+          ))}
           <View style={styles.secao}>
             <Text style={styles.secaoTitulo}>Ações</Text>
             <Text style={styles.secaoSubtitulo}>Tarefas obrigatórias desta visita — toque pra registrar.</Text>

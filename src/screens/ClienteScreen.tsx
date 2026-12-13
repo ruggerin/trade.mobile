@@ -24,6 +24,9 @@ import { textoDoTituloParaCliente } from '../lib/financeiroCliente';
 import { ehErroDeRede } from '../lib/db/database';
 import { avisoDoCliente, chipsDoCliente, DIAS_SEM_COMPRA_PADRAO, resumoComercial, textoUltimaCompra } from '../lib/carteiraVendedor';
 import { diaMes } from '../lib/pedidoLoja';
+import { seloReposicaoDoPedido } from '../lib/reposicao';
+import { apiClient } from '../lib/api/client';
+import { ImagemAutenticada } from '../components/ImagemAutenticada';
 import { formatarMoeda, paraCampo, seloErp, STATUS_PEDIDO_VENDA } from '../lib/pedidoVenda';
 import { indicadoresDoCliente } from '../lib/resumoVendedor';
 import { useRecarregarAoFocar } from '../lib/useRecarregarAoFocar';
@@ -650,6 +653,7 @@ function PedidoErp({ pedido: p, aberto, onAlternar, primeiro }: { pedido: Pedido
         </View>
         <Etiqueta nivel={p.status === 'ENTREGUE' ? 'info' : p.status === 'ATRASADO' ? 'impede' : 'avisa'}>{STATUS_ERP[p.status]}</Etiqueta>
       </Pressable>
+      {!!p.reposicao && <ReposicaoDoPedido reposicao={p.reposicao} aberto={aberto} />}
       {aberto && (
         <View style={s.itens}>
           {p.itens.map((i) => (
@@ -666,7 +670,32 @@ function PedidoErp({ pedido: p, aberto, onAlternar, primeiro }: { pedido: Pedido
   );
 }
 
+// Reposição do promotor depois da entrega (docs/173 §2, protótipo tela 12): o vendedor vê se a
+// mercadoria chegou à gôndola. Aberto, mostra a foto e o que não deu para repor.
+function ReposicaoDoPedido({ reposicao: r, aberto }: { reposicao: NonNullable<PedidoLoja['reposicao']>; aberto: boolean }) {
+  const selo = seloReposicaoDoPedido(r);
+  const base = String(apiClient.defaults.baseURL ?? '').replace(/\/$/, '');
+  return (
+    <View style={s.reposicao}>
+      <View style={s.chips}>
+        <Etiqueta nivel={selo.nivel}>{selo.texto}</Etiqueta>
+        {r.status === 'CONCLUIDA' && r.total > 0 && <Text style={s.pedidoSub}>{`${r.repostos} de ${r.total} repostos`}</Text>}
+      </View>
+      {aberto && r.tem_foto && <ImagemAutenticada uri={`${base}/reposicoes/${r.id}/foto`} style={s.reposicaoFoto} />}
+      {aberto &&
+        r.nao_repostos.map((i) => (
+          <Text key={i.descricao} style={s.reposicaoNaoDeu}>
+            {i.descricao}: não deu, {i.motivo.toLowerCase()}
+          </Text>
+        ))}
+    </View>
+  );
+}
+
 const s = StyleSheet.create({
+  reposicao: { paddingHorizontal: espaco.lg, paddingBottom: espaco.sm, gap: espaco.xs },
+  reposicaoFoto: { width: 120, height: 120, borderRadius: raio.md },
+  reposicaoNaoDeu: { ...tipografia.corpoSecundario, fontSize: 12, color: cores.erroTexto },
   tela: { flex: 1, backgroundColor: cores.fundo },
   topo: { backgroundColor: cores.primaria, paddingHorizontal: espaco.lg, paddingBottom: espaco.md, gap: espaco.sm },
   barra: { flexDirection: 'row', alignItems: 'center', gap: espaco.xs, marginLeft: -espaco.sm },

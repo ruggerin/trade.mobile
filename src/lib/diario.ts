@@ -38,6 +38,8 @@ export type MotivoApagarFoto =
   | 'rascunho_descartado_pelo_promotor'
   | `rascunho_apagado_com_visita:${string}`
   | `coleta_apagada_com_visita:${string}`
+  // Reposição apagada no servidor (pedido removido do ERP, docs/173): a foto não tem mais destino.
+  | 'reposicao_removida_no_servidor'
   | 'enviada_ao_servidor';
 
 const DIAS_GUARDADOS = 7;
