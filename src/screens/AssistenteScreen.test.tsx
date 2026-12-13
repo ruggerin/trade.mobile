@@ -33,6 +33,9 @@ import { Text } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { AssistenteScreen } from './AssistenteScreen';
 
+// Tela inteira com react-query: na suíte completa (workers em paralelo) o 1º render passa de 5 s.
+jest.setTimeout(30_000);
+
 const textos = (t: ReactTestRenderer) => t.root.findAllByType(Text).map((n) => [n.props.children].flat().join(''));
 function tocar(t: ReactTestRenderer, rotulo: string) {
   const alvo = t.root.findAll((n: ReactTestInstance) => typeof n.props.onPress === 'function' && n.findAllByType(Text).some((x) => [x.props.children].flat().join('') === rotulo)).pop();
