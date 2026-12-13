@@ -120,6 +120,8 @@ export type PedidoVendaParams = {
   // "Repetir este pedido" da ficha do cliente: o pedido novo já nasce com estes itens (o servidor
   // confere o preço de novo no envio).
   repetirItens?: UltimaCompra['itens'];
+  // Os itens de repetirItens vieram do assistente de IA (docs/171): a aba Itens avisa que é rascunho.
+  doAssistente?: boolean;
   // "Pedido por foto" da carteira ou da ficha do cliente (docs/138): o pedido novo já abre a foto.
   abrirPorFoto?: boolean;
   // Volta da tela "Sugestão de pedido" (docs/139): itens escolhidos que entram no pedido em edição.
@@ -1177,6 +1179,11 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
             onRepetir={itensUltima.length ? repetirUltimaCompra : null}
             onCatalogoDoAparelho={(em) => setCatalogoDoAparelho(em !== null)}
           />
+        )}
+        {abaAtual === 'itens' && params.doAssistente && !params.pedidoId && linhas.length > 0 && (
+          <Aviso nivel="info" icone="robot-outline">
+            Itens sugeridos pelo assistente, com a quantidade de costume do cliente. Confira e mude o que precisar: nada foi enviado. O pedido só sai quando você tocar em Enviar no fechamento.
+          </Aviso>
         )}
         {abaAtual === 'itens' && (
           <AbaItens

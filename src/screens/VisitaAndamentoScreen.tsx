@@ -91,6 +91,7 @@ import { useAoAtualizarFilaEnvio } from '../lib/useFilaEnvioAtualizada';
 import { descreverEmbalagem } from '../lib/embalagem';
 import { useDescarteVisita } from '../lib/useDescarteVisita';
 import { useReenvioAutorizado } from '../lib/useReenvioAutorizado';
+import { avisoPedidoInicial, paramsPedidoDaVisita } from '../lib/navegacaoVendedor';
 import { IconeTipoRegistro } from '../components/IconeTipoRegistro';
 import { amber, cores, espaco, indigo, neutro, raio, sombraCard, sombraFlutuante, tipografia, verde, vermelho } from '../theme';
 
@@ -180,7 +181,7 @@ function textosSaida(saiuEmISO: string, inicioISO: string) {
 }
 
 export function VisitaAndamentoScreen({ route, navigation }: Props) {
-  const { visitaLocalId } = route.params;
+  const { visitaLocalId, pedidoInicial } = route.params;
   const { usuario } = useAuth();
   const queryClient = useQueryClient();
   const online = useEstaOnline();
@@ -951,13 +952,19 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
       Alert.alert('Pedido na fila', 'O pedido desta visita está guardado no celular e é enviado sozinho quando a internet voltar.');
       return;
     }
-    navigation.navigate('PedidoVenda', {
-      ...(p.uuid && (p.estado === 'RASCUNHO' || p.estado === 'ENVIADO') ? { pedidoId: p.uuid } : {}),
-      pontoVenda: { id: pontoVenda.id, fantasia: pontoVenda.fantasia },
-      visitaServidorId: visita.servidorId ?? null,
-      visitaLocalId: visita.id,
-      ...(abaPedido ? { abrirAba: abaPedido } : {}),
-    });
+    // Itens que vieram de fora (rascunho do assistente, repetir pedido) entram só no pedido novo.
+    navigation.navigate(
+      'PedidoVenda',
+      paramsPedidoDaVisita({
+        pedidoUuid: p.uuid,
+        estado: p.estado,
+        pontoVenda: { id: pontoVenda.id, fantasia: pontoVenda.fantasia },
+        visitaServidorId: visita.servidorId ?? null,
+        visitaLocalId: visita.id,
+        abrirAba: abaPedido,
+        pedidoInicial,
+      }),
+    );
   }
 
   function abrirModalGeral() {
@@ -1484,7 +1491,7 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
         {/* Vendedor (docs/161): o pedido fica sempre dentro da visita — "Continuar pedido · N itens · R$",
             "Iniciar pedido" ou "Ver pedido". Nunca no Início. */}
         {vendedor && !!pontoVenda && visita.status !== 'REJEITADA' && visita.status !== 'FINALIZADA_LOCAL' && (
-          <CartaoPedidoDaVisita pedido={vv.pedido} onAbrir={() => abrirPedidoDaVisita(null)} />
+          <CartaoPedidoDaVisita pedido={vv.pedido} onAbrir={() => abrirPedidoDaVisita(null)} aviso={avisoPedidoInicial(pedidoInicial, vv.pedido.estado)} />
         )}
         {!vendedor && podeTirarPedido(usuario) && !!pontoVenda && visita.status !== 'REJEITADA' && (
           <Pressable

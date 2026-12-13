@@ -8,6 +8,7 @@ import { PedidoVendaScreen, type PedidoVendaParams } from '../screens/PedidoVend
 import { PedidoDetalheScreen, type PedidoDetalheParams } from '../screens/PedidoDetalheScreen';
 import { VisitaDetalheScreen, type VisitaDetalheParams } from '../screens/VisitaDetalheScreen';
 import type { OrdemServico, PontoVenda } from '../types/api';
+import type { PedidoInicialRota } from '../lib/navegacaoVendedor';
 
 // docs/05-APP-MOBILE-UX.md §2 — "Visita em Andamento" é uma pilha aberta a partir de Pontos
 // de Venda, por isso essa aba vira sua própria stack em vez de uma tela solta na tab bar.
@@ -19,14 +20,15 @@ export type PontosVendaStackParamList = {
   // ordemServicoEscolhida: veio do card da Agenda — o check-in usa exatamente essa OS (docs/07).
   // `foraDaVez`: o perfil segue a sequência do dia e este compromisso não é o da vez (docs/74) — a
   // mensagem de quem vem antes; a tela abre pra consulta, sem iniciar.
-  PontoVendaCheckin: { pontoVenda: PontoVenda; ordemServico?: OrdemServico; ordemServicoEscolhida?: boolean; foraDaVez?: string };
+  PontoVendaCheckin: { pontoVenda: PontoVenda; ordemServico?: OrdemServico; ordemServicoEscolhida?: boolean; foraDaVez?: string; pedidoInicial?: PedidoInicialRota };
   // Aberto a partir das ações do compromisso dentro da tela da loja (AcoesCompromisso).
   ReagendarCompromisso: { ordemServico: OrdemServico };
   // Só o id local (fila_visitas) — a visita nasce e vive na fila de envio até o checkout ser
   // confirmado pelo servidor, nunca chega aqui como um objeto Visita "de servidor" (ver
   // lib/visitaLocal.ts e docs/04-APP-MOBILE.md "Fila offline de envio").
   // `abrirFinalizar`: veio do push "visita ainda aberta" (docs/92) — já abre o "Finalizar visita".
-  VisitaAndamento: { visitaLocalId: string; abrirFinalizar?: boolean };
+  // pedidoInicial: itens que o pedido novo da visita já traz (assistente, repetir pedido; docs/171).
+  VisitaAndamento: { visitaLocalId: string; abrirFinalizar?: boolean; pedidoInicial?: PedidoInicialRota };
   // Mesma tela de VisitaDetalheScreen, registrada aqui também (e em AgendaStack) além de
   // HistoricoStack — "Últimas visitas" (HistoricoLojaPanel) abre isso a partir do check-in/da
   // visita em andamento, e sem a tela existir NESTA stack o "voltar" pulava pro índice do

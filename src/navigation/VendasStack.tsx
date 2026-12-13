@@ -1,6 +1,7 @@
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { BotaoNotificacoes } from '../components/BotaoNotificacoes';
 import { AlertasPedidoScreen, type AlertasPedidoParams } from '../screens/AlertasPedidoScreen';
+import { AssistenteScreen, type AssistenteParams } from '../screens/AssistenteScreen';
 import { CarteiraScreen } from '../screens/CarteiraScreen';
 import { ComissaoScreen } from '../screens/ComissaoScreen';
 import { DesempenhoScreen } from '../screens/DesempenhoScreen';
@@ -75,6 +76,8 @@ export type VendasStackParamList = Omit<PontosVendaStackParamList, 'PontosVendaL
   DoTrade: undefined;
   // docs/162: pontos do vendedor (só com XP_VENDEDOR = LIGADO).
   MinhaPontuacao: undefined;
+  // docs/171: assistente de IA do vendedor (cartão do Início e aba da ficha do cliente).
+  Assistente: AssistenteParams | undefined;
 };
 
 const Stack = createNativeStackNavigator<VendasStackParamList>();
@@ -100,6 +103,7 @@ export function VendasStack() {
       <Stack.Screen name="LimiteAumento" component={LimiteAumentoScreen} options={{ title: 'Pedir aumento de limite' }} />
       <Stack.Screen name="MapaClientes" component={MapaClientesScreen} options={{ title: 'Clientes no mapa' }} />
       <Stack.Screen name="CorrigirLocalizacao" component={CorrigirLocalizacaoScreen} options={{ title: 'Corrigir localização' }} />
+      <Stack.Screen name="Assistente" component={AssistenteScreen} options={{ headerShown: false }} />
       <Stack.Screen name="DoTrade" component={DoTradeScreen} options={{ title: 'Do trade na sua carteira' }} />
       <Stack.Screen name="NaoVenda" component={NaoVendaScreen} options={{ title: 'Não vendeu' }} />
       <Stack.Screen name="PedidoVenda" component={PedidoVendaScreen} options={{ title: 'Pedido' }} />

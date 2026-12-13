@@ -30,6 +30,8 @@ import { useRecarregarAoFocar } from '../lib/useRecarregarAoFocar';
 import type { VendasStackParamList } from '../navigation/VendasStack';
 import { cores, espaco, raio, tipografia } from '../theme';
 import type { OrdemServico, PedidoVenda, PontoVenda } from '../types/api';
+import { useAssistenteDisponivel } from '../components/inicio/CartaoAssistente';
+import { AbaAssistente } from './cliente/AbaAssistente';
 import { AbaFinanceiro } from './cliente/AbaFinanceiro';
 import { AbaMix } from './cliente/AbaMix';
 import { AbaTrade, podeIncluir } from './cliente/AbaTrade';
@@ -45,7 +47,7 @@ export type ClienteParams = {
   produtoSugeridoId?: string | null;
 };
 type Props = NativeStackScreenProps<VendasStackParamList, 'Cliente'>;
-type Aba = 'resumo' | 'financeiro' | 'pedidos' | 'mix' | 'trade';
+type Aba = 'resumo' | 'financeiro' | 'pedidos' | 'mix' | 'trade' | 'assistente';
 type FiltroPedidos = 'todos' | 'app' | 'erp';
 
 const STATUS_ERP: Record<PedidoLoja['status'], string> = { A_CAMINHO: 'A caminho', ATRASADO: 'Atrasado', ENTREGUE: 'Entregue', PENDENTE: 'A caminho' };
@@ -64,6 +66,8 @@ export function ClienteScreen({ navigation, route }: Props) {
   const { usuario } = useAuth();
   const acoes = useAcoesCliente(cliente, ordemServico);
   const comTrade = usuario?.empresa?.trade_habilitado !== false;
+  // Assistente de IA (docs/171): aba própria, com este cliente como assunto.
+  const comAssistente = useAssistenteDisponivel();
   // A aba Trade só existe para quem emite pedido numa empresa com trade (lista de abas abaixo).
   const [aba, setAba] = useState<Aba>(abrirAba === 'trade' && acoes.emitePedido && comTrade ? 'trade' : 'resumo');
   // O aviso do push só diz "não está mais aberta" com a lista que chegou do servidor depois disto.
@@ -246,6 +250,7 @@ export function ClienteScreen({ navigation, route }: Props) {
     ['pedidos', 'Pedidos'],
     ...(acoes.emitePedido ? ([['mix', 'Mix']] as [Aba, string][]) : []),
     ...(acoes.emitePedido && comTrade ? ([['trade', qtdTrade ? `Trade (${qtdTrade})` : 'Trade']] as [Aba, string][]) : []),
+    ...(acoes.emitePedido && comAssistente ? ([['assistente', 'Assistente']] as [Aba, string][]) : []),
   ];
 
   return (
@@ -484,6 +489,7 @@ export function ClienteScreen({ navigation, route }: Props) {
             onEmitirReposicao={acoes.emitePedido ? emitirReposicao : null}
           />
         )}
+        {aba === 'assistente' && <AbaAssistente fantasia={cliente.fantasia} onPerguntar={(pergunta) => navigation.navigate('Assistente', { cliente, pergunta })} />}
       </ScrollView>
 
       <View style={[s.rodape, { paddingBottom: Math.max(insets.bottom, espaco.md) }]}>
