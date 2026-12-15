@@ -9,6 +9,9 @@ import { PedidoVendaScreen, type PedidoVendaParams } from '../screens/PedidoVend
 import { PedidoDetalheScreen, type PedidoDetalheParams } from '../screens/PedidoDetalheScreen';
 import { VisitaDetalheScreen, type VisitaDetalheParams } from '../screens/VisitaDetalheScreen';
 import type { OrdemServico, PontoVenda } from '../types/api';
+import type { PedidoInicialRota } from '../lib/navegacaoVendedor';
+import { AcaoDetalheScreen } from '../screens/acoes/AcaoDetalheScreen';
+import { MinhasAcoesScreen } from '../screens/acoes/MinhasAcoesScreen';
 
 // Reaproveita os mesmos componentes de tela de PontosVendaStack (PontoVendaCheckin,
 // VisitaAndamento) numa stack própria — mais simples que navegação cross-tab tipada, e as duas
@@ -21,10 +24,11 @@ export type AgendaStackParamList = {
   // ordemServicoEscolhida: veio do card da Agenda — o check-in usa exatamente essa OS (docs/07).
   // `foraDaVez`: o perfil segue a sequência do dia e este compromisso não é o da vez (docs/74) — a
   // mensagem de quem vem antes; a tela abre pra consulta, sem iniciar.
-  PontoVendaCheckin: { pontoVenda: PontoVenda; ordemServico?: OrdemServico; ordemServicoEscolhida?: boolean; foraDaVez?: string };
+  PontoVendaCheckin: { pontoVenda: PontoVenda; ordemServico?: OrdemServico; ordemServicoEscolhida?: boolean; foraDaVez?: string; pedidoInicial?: PedidoInicialRota };
   // Ver comentário equivalente em PontosVendaStack.tsx.
   // `abrirFinalizar`: veio do push "visita ainda aberta" (docs/92) — já abre o "Finalizar visita".
-  VisitaAndamento: { visitaLocalId: string; abrirFinalizar?: boolean };
+  // pedidoInicial: itens que o pedido novo da visita já traz (assistente, repetir pedido; docs/171).
+  VisitaAndamento: { visitaLocalId: string; abrirFinalizar?: boolean; pedidoInicial?: PedidoInicialRota };
   // Ver comentário equivalente em PontosVendaStack.tsx.
   VisitaDetalhe: VisitaDetalheParams;
   // Detalhe do pedido do ERP (docs/54) — aberto pelo cartão da loja ou pelo sino.
@@ -34,6 +38,9 @@ export type AgendaStackParamList = {
   // Pedido de Venda a partir da visita ("Emitir pedido") — mesma tela da aba Pedidos, ver
   // PedidosStack.tsx e docs/38-PEDIDO-VENDEDOR.md §8.
   PedidoVenda: PedidoVendaParams | undefined;
+  // docs/172: "Minhas ações" do promotor (etapas de plano de ação com ele), abertas pela Agenda.
+  MinhasAcoes: undefined;
+  AcaoDetalhe: { etapaId: string };
 };
 
 const Stack = createNativeStackNavigator<AgendaStackParamList>();
@@ -59,6 +66,8 @@ export function AgendaStack() {
       <Stack.Screen name="PedidoDetalhe" component={PedidoDetalheScreen} options={{ title: 'Pedido' }} />
       <Stack.Screen name="PontuacaoVisita" component={PontuacaoVisitaScreen} options={{ title: 'Pontuação da visita' }} />
       <Stack.Screen name="PedidoVenda" component={PedidoVendaScreen} options={{ title: 'Pedido' }} />
+      <Stack.Screen name="MinhasAcoes" component={MinhasAcoesScreen} options={{ headerShown: false }} />
+      <Stack.Screen name="AcaoDetalhe" component={AcaoDetalheScreen} options={{ headerShown: false }} />
     </Stack.Navigator>
   );
 }

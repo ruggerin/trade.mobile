@@ -4,6 +4,8 @@ import type * as NotificationsTipo from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { apiClient } from './api/client';
+import { listarPontosVenda } from './api/pontosVenda';
+import { destinoRuptura } from './rupturasPedido';
 import { contestarSaidaDetectada } from './api/visitas';
 import { lerVisitaLocalPorServidorId } from './db/filaVisitas';
 
@@ -28,6 +30,10 @@ const CANAIS: { id: string; nome: string; descricao: string }[] = [
   { id: 'agenda', nome: 'Agenda', descricao: 'Visita nova na sua agenda.' },
   // docs/159: o servidor só manda channelId 'comunicados' a quem avisou ter o canal (canaisCriados).
   { id: 'comunicados', nome: 'Comunicados', descricao: 'Comunicado novo do seu gestor.' },
+  // docs/168: ruptura numa loja da carteira do vendedor; mesmo esquema do canal de comunicados.
+  { id: 'rupturas', nome: 'Rupturas nas lojas', descricao: 'Produto em falta numa loja da sua carteira.' },
+  // docs/172: etapa de plano de ação com o usuário vencendo hoje ou atrasada.
+  { id: 'acoes', nome: 'Minhas ações', descricao: 'Etapa de plano de ação com você vencendo ou atrasada.' },
 ];
 
 /** Ids dos canais que este app cria — vão com o token, para o servidor saber o que pode usar. */
@@ -156,7 +162,28 @@ export async function esquecerPushLocal(): Promise<void> {
   await SecureStore.deleteItemAsync(CHAVE_TOKEN_ENVIADO).catch(() => {});
 }
 
-type DadosPush = { tipo?: string; visita_id?: string; registro_id?: string; pedido_id?: string; comunicado_id?: string };
+type DadosPush = {
+  tipo?: string;
+  visita_id?: string;
+  registro_id?: string;
+  pedido_id?: string;
+  comunicado_id?: string;
+  // Ruptura numa loja da carteira (docs/168): loja, produto e até quando o aviso vale.
+  ponto_venda_id?: string;
+  produto_id?: string;
+  expira_em?: string;
+  // Etapa de plano de ação com o usuário (docs/172).
+  etapa_id?: string;
+};
+
+async function abrirClienteDoPush(dados: DadosPush): Promise<void> {
+  // O cliente vem da carteira guardada no aparelho (funciona sem internet).
+  const carteira = await listarPontosVenda().catch(() => null);
+  const cliente = carteira?.pontos_venda.find((p) => p.id === dados.ponto_venda_id);
+  if (!cliente || !navegacaoRef.isReady()) return;
+  const navegar = navegacaoRef.navigate as (aba: string, params: object) => void;
+  navegar('Carteira', { screen: 'Cliente', params: { cliente, ...destinoRuptura(dados) } });
+}
 
 /**
  * Mesmo destino do sino (NotificacoesScreen): conversa do registro ou detalhe do pedido. Saída
@@ -166,6 +193,10 @@ type DadosPush = { tipo?: string; visita_id?: string; registro_id?: string; pedi
 function abrirDestino(dados: DadosPush, acao?: string): void {
   if ((dados.tipo === 'saida_detectada' || dados.tipo === 'visita_finalizada_automaticamente') && dados.visita_id) {
     void abrirVisitaDoPush(dados.tipo, dados.visita_id, acao);
+    return;
+  }
+  if (dados.tipo === 'ruptura_loja' && dados.ponto_venda_id) {
+    void abrirClienteDoPush(dados);
     return;
   }
   if (!navegacaoRef.isReady()) return;
@@ -178,6 +209,9 @@ function abrirDestino(dados: DadosPush, acao?: string): void {
   } else if (dados.tipo === 'comunicado' && dados.comunicado_id) {
     // docs/159: abre o comunicado (e marca como lido ao abrir).
     navegar('Historico', { screen: 'ComunicadoDetalhe', params: { comunicadoId: dados.comunicado_id } });
+  } else if (dados.tipo === 'acao_plano' && dados.etapa_id) {
+    // docs/172: o detalhe da etapa, na pilha do Início (Carteira no modo vendas, Agenda no promotor).
+    navegar(abaDasVisitas(), { screen: 'AcaoDetalhe', params: { etapaId: dados.etapa_id } });
   }
 }
 

@@ -23,6 +23,10 @@ export interface Empresa {
   comunicados_habilitado?: boolean;
   // "Do trade na sua carteira" no Início do vendedor (docs/159, ALERTAS_TRADE_VENDEDOR).
   alertas_trade_vendedor?: boolean;
+  // "Prioridades de hoje" no app do vendedor (docs/172 §2, CARTEIRA_PRIORIZADA).
+  carteira_priorizada?: boolean;
+  // "Minhas ações": etapas de plano de ação com o usuário (docs/172 §3, PLANO_ACAO_NO_APP).
+  plano_acao_no_app?: boolean;
   ativo: boolean;
 }
 

@@ -1,6 +1,7 @@
 import type { AcompanhamentoErpPedido, PaginatedMeta, PedidoVenda, StatusPedidoVenda } from '../../types/api';
 import { consultaComCache } from '../db/consultasCache';
 import type { PoliticaFlex } from '../saldoFlex';
+import type { RupturaDoServidor, RupturaPedidoPayload } from '../rupturasPedido';
 import { apiClient } from './client';
 
 // Pedido de Venda ("modo Vendedor") — ação online na v1, sem fila offline: preço mínimo e
@@ -63,6 +64,8 @@ export interface PedidoVendaDetailResponse {
   permissoes: PermissoesPedidoVenda;
   // Prévia do saldo flex (docs/153 §2.6): null com o flex desligado, em orçamento e bonificação.
   saldo_flex?: SaldoFlexDoPedido | null;
+  // Rupturas do trade vistas no pedido (docs/168). Ausente = servidor anterior.
+  rupturas?: RupturaDoServidor[];
 }
 
 export interface SaldoFlexDoPedido extends PoliticaFlex {
@@ -115,6 +118,8 @@ export interface PagamentoPedidoPayload {
   numero_pedido_cliente?: string | null;
   previsao_entrega?: string | null;
   observacao_entrega?: string | null;
+  // Rupturas do trade vistas no pedido (docs/168): a lista inteira; ausente = o servidor não mexe.
+  rupturas?: RupturaPedidoPayload[];
 }
 
 export async function criarPedidoVenda(payload: PagamentoPedidoPayload & {

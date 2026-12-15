@@ -58,7 +58,7 @@ const DIAS_SEMANA: { valor: number; rotulo: string }[] = [
 // (DadosCadastraisLoja), que já tem toda a lógica de download autenticado/upload e não devia
 // ser duplicada aqui só por uma miniatura. Ver docs/Trade.mobile app review-handoff.
 export function PontoVendaCheckinScreen({ route, navigation }: Props) {
-  const { pontoVenda, ordemServico: ordemServicoDaRota, ordemServicoEscolhida = false, foraDaVez } = route.params;
+  const { pontoVenda, ordemServico: ordemServicoDaRota, ordemServicoEscolhida = false, foraDaVez, pedidoInicial } = route.params;
   const { usuario } = useAuth();
   const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
@@ -310,7 +310,7 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
     },
     onSuccess: (visitaLocal) => {
       setErroCheckin(null);
-      navigation.replace('VisitaAndamento', { visitaLocalId: visitaLocal.id });
+      navigation.replace('VisitaAndamento', { visitaLocalId: visitaLocal.id, ...(pedidoInicial ? { pedidoInicial } : {}) });
     },
     onError: (err) => {
       if (err instanceof OsJaRealizadaError) {
@@ -367,7 +367,8 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
 
   function iniciarVisita() {
     if (visitaEmAndamento) {
-      navigation.replace('VisitaAndamento', { visitaLocalId: visitaEmAndamento.id });
+      // Os itens trazidos só entram na visita desta loja, nunca na que ficou aberta em outra.
+      navigation.replace('VisitaAndamento', { visitaLocalId: visitaEmAndamento.id, ...(pedidoInicial && emAndamentoNestaLoja ? { pedidoInicial } : {}) });
       return;
     }
     if (bloqueioRota) {

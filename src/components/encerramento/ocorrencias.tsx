@@ -97,7 +97,8 @@ export function OcorrenciasDaVisita({
 }
 
 /** O pedido fica sempre dentro da visita: "Continuar pedido · N itens · R$", "Iniciar pedido" ou "Ver pedido". */
-export function CartaoPedidoDaVisita({ pedido, onAbrir }: { pedido: PedidoDaVisita; onAbrir: () => void }) {
+// `aviso`: itens que o pedido novo já traz (rascunho do assistente, repetir pedido; docs/171 §5).
+export function CartaoPedidoDaVisita({ pedido, onAbrir, aviso }: { pedido: PedidoDaVisita; onAbrir: () => void; aviso?: string | null }) {
   const enviado = pedido.estado === 'ENVIADO';
   const recusado = avisoPedidoRecusado(pedido);
   return (
@@ -118,6 +119,12 @@ export function CartaoPedidoDaVisita({ pedido, onAbrir }: { pedido: PedidoDaVisi
               {pedido.estado === 'RASCUNHO' ? ' · ainda não enviado' : ''}
             </Text>
           </View>
+        </View>
+      )}
+      {!!aviso && (
+        <View style={s.pedidoTopo} testID="pedido-visita-aviso">
+          <MaterialCommunityIcons name="cart-arrow-down" size={18} color={cores.primaria} />
+          <Text style={[s.pedidoSub, { flex: 1 }]}>{aviso}</Text>
         </View>
       )}
       <Pressable

@@ -248,6 +248,8 @@ export interface PedidoDaVisita {
   total: number;
   /** Na fila do aparelho, ainda sem número. */
   naFila: boolean;
+  /** Id do pedido na fila (o uuid_aparelho dele): liga a etapa de plano de ação antes de subir (docs/172). */
+  uuidAparelho?: string | null;
   enviadoEm: string | null;
   /** Rascunho aberto mesmo quando já há pedido enviado (aviso do desfecho). */
   rascunho: { uuid: string; itens: number; total: number } | null;
@@ -298,7 +300,7 @@ export function pedidoDaVisita(servidor: PedidoVenda[], fila: PedidoLocal[], vis
   const local = naFila[0];
   if (local) {
     return {
-      estado: 'ENVIADO', uuid: local.servidorId, numero: null, itens: local.itens.length, total: local.total, naFila: true,
+      estado: 'ENVIADO', uuid: local.servidorId, uuidAparelho: local.id, numero: null, itens: local.itens.length, total: local.total, naFila: true,
       enviadoEm: local.criadoEm, rascunho, produtosNoPedido: produtos, recusado,
     };
   }

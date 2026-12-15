@@ -1,0 +1,71 @@
+// docs/171 (revisão): "Nova conversa" no meio da espera abre uma conversa limpa. A falha da pergunta
+// abortada ("Você cancelou a pergunta.") não pode cair nela nem ficar guardada no cache do dia.
+jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
+jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+jest.mock('../components/assistente/CartoesAssistente', () => ({ CartaoDaResposta: () => null }));
+jest.mock('../components/inicio/BlocoDoTrade', () => ({ lojaParaFicha: jest.fn() }));
+jest.mock('../lib/auth/AuthContext', () => ({ useAuth: () => ({ usuario: { id: 'u-1', nome: 'Carlos Lima' } }) }));
+const mockSalvar = jest.fn(async () => undefined);
+jest.mock('../lib/db/consultasCache', () => ({ lerConsultaCache: jest.fn(async () => null), salvarConsultaCache: (...a: unknown[]) => mockSalvar(...(a as [])) }));
+jest.mock('../lib/api/assistente', () => {
+  // Sem o módulo real: ele carrega o cliente HTTP do app, que deixa o jest preso no fim.
+  class ErroAssistente extends Error {
+    estado: string;
+    constructor(mockEstado: string, mockMensagem: string) {
+      super(mockMensagem);
+      this.estado = mockEstado;
+    }
+  }
+  return {
+    ErroAssistente,
+    avisarGestorAssistente: jest.fn(),
+    buscarSituacaoAgora: jest.fn(async () => ({ disponivel: true, estado: 'ok', mensagem: null, carteira: 10 })),
+    // Fica "pensando" até o app abortar; aí falha como o axios cancelado.
+    perguntarAssistente: jest.fn(
+      (_corpo: unknown, sinal?: AbortSignal) => new Promise((_ok, falha) => sinal?.addEventListener('abort', () => falha(new ErroAssistente('ok', 'Pergunta cancelada.')))),
+    ),
+  };
+});
+
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { Text } from 'react-native';
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+import { AssistenteScreen } from './AssistenteScreen';
+
+// Tela inteira com react-query: na suíte completa (workers em paralelo) o 1º render passa de 5 s.
+jest.setTimeout(30_000);
+
+const textos = (t: ReactTestRenderer) => t.root.findAllByType(Text).map((n) => [n.props.children].flat().join(''));
+function tocar(t: ReactTestRenderer, rotulo: string) {
+  const alvo = t.root.findAll((n: ReactTestInstance) => typeof n.props.onPress === 'function' && n.findAllByType(Text).some((x) => [x.props.children].flat().join('') === rotulo)).pop();
+  if (!alvo) throw new Error(`sem "${rotulo}": ${textos(t).join(' | ')}`);
+  return act(async () => alvo.props.onPress());
+}
+const esperar = async () => {
+  for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+};
+
+it('"Nova conversa" durante a espera não deixa a falha da pergunta cancelada na conversa nova', async () => {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  const navigation = { setOptions: jest.fn(), goBack: jest.fn(), navigate: jest.fn() };
+  let tela!: ReactTestRenderer;
+  await act(async () => {
+    tela = create(
+      <QueryClientProvider client={queryClient}>
+        <AssistenteScreen navigation={navigation as never} route={{ key: 'a', name: 'Assistente', params: { pergunta: 'Quanto falta para a meta?' } } as never} />
+      </QueryClientProvider>,
+    );
+  });
+  await esperar();
+  expect(textos(tela)).toContain('Quanto falta para a meta?');
+
+  await tocar(tela, 'Nova conversa');
+  await esperar();
+
+  expect(textos(tela)).not.toContain('Quanto falta para a meta?');
+  expect(textos(tela).join(' ')).not.toMatch(/cancelou a pergunta/);
+  const ultimoSalvo = (mockSalvar.mock.calls.at(-1) as unknown as [string, { mensagens: unknown[] }])[1];
+  expect(ultimoSalvo.mensagens).toEqual([]);
+  act(() => tela.unmount());
+});

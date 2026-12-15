@@ -88,6 +88,20 @@ describe('enviarPedidosVendaPendentes', () => {
     expect(mockCriar.mock.calls[0][0]).not.toHaveProperty('orcamento');
   });
 
+  it('rupturas do trade (docs/168) vão no corpo; pedido antigo da fila, sem o campo, não manda nada', async () => {
+    const rupturas = [
+      { uuid: 'ru-1', registro_id: 'reg-1' },
+      { uuid: 'ru-2', registro_id: 'reg-2', motivo: 'Sem estoque no CD' },
+    ];
+    mockListar.mockResolvedValue([pedidoLocal({ rupturas }), pedidoLocal({ id: 'uuid-2' })]);
+    mockCriar.mockResolvedValue(resposta('RASCUNHO'));
+    mockAcao.mockResolvedValue(resposta('APROVADO'));
+
+    await enviarPedidosVendaPendentes('u');
+    expect(mockCriar.mock.calls[0][0]).toEqual(expect.objectContaining({ uuid_aparelho: 'uuid-1', rupturas }));
+    expect(mockCriar.mock.calls[1][0]).not.toHaveProperty('rupturas');
+  });
+
   it('reenvio de um pedido que já chegou: não envia de novo, só tira da fila', async () => {
     mockListar.mockResolvedValue([pedidoLocal()]);
     mockCriar.mockResolvedValue(resposta('PENDENTE_AUTORIZACAO'));
