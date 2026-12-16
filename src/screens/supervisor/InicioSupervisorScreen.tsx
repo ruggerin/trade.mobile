@@ -51,7 +51,7 @@ export function InicioSupervisorScreen() {
   const dados = query.data;
   const primeiroNome = (usuario?.nome ?? '').split(' ')[0];
   const saudacao = agora.getHours() < 12 ? 'Bom dia' : agora.getHours() < 18 ? 'Boa tarde' : 'Boa noite';
-  const dias = dados ? diasUteis(dados.periodo, agora) : null;
+  const dias = dados ? diasUteis(dados.periodo, agora, dados.feriados) : null;
   const n = dados?.equipe.vendedores ?? 0;
   const semEquipe = !!dados && n === 0 && dados.contadores.autorizacoes === 0;
   const vende = podeTirarPedido(usuario);

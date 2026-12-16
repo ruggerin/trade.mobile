@@ -27,6 +27,8 @@ export interface MetasDoMes {
   periodo: string;
   vendedor: { uuid: string; codigo: string; nome: string } | null;
   metas: MetaDoVendedor[];
+  /** Feriados do mês para o ritmo (docs/177 §B); ausente em API antiga. */
+  feriados?: { data: string; nome: string }[];
 }
 
 /** Metas do próprio vendedor; `periodo` no formato AAAA-MM (padrão: mês atual na API). */

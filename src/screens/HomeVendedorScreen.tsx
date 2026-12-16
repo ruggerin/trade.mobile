@@ -111,7 +111,7 @@ export function HomeVendedorScreen({ navigation }: Props) {
 
   const pedidos = pedidosQuery.data ?? [];
   const metaValor = indicadorGeral(metasQuery.data?.metas ?? [], 'valor');
-  const dias = diasUteis(periodoDe(agora), agora);
+  const dias = diasUteis(periodoDe(agora), agora, metasQuery.data?.feriados);
   const noHoje = transmitido(pedidos, hoje, hoje);
   const noMes = transmitido(pedidos, inicioMes, hoje);
   const semanas = vendaPorSemana(pedidos, agora);
