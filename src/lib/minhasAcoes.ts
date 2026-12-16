@@ -43,6 +43,34 @@ export interface MinhaAcao {
   ponto_venda: { id: string; fantasia: string | null; codigo_externo: string | null; endereco: string | null; bairro: string | null; cidade: string | null; telefone: string | null } | null;
   origem: { tipo_registro: string | null; produto: string | null; observacao: string | null; promotor: string | null; registrado_em: string | null } | null;
   etapas: EtapaDoPlano[];
+  /**
+   * Etapa que veio da sugestão da IA aprovada pelo gestor (docs/175): selo e "Por que". O celular
+   * nunca chama a IA; só mostra o que o gestor aprovou. Ausente (API antiga) ou null = sem selo.
+   */
+  ia?: { aprovado_por: string | null; aprovado_em: string | null; porque: string | null } | null;
+}
+
+function primeiroNome(nome: string): string {
+  return nome.trim().split(/\s+/)[0] ?? nome;
+}
+
+function diaMes(iso: string): string {
+  const d = new Date(iso);
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+/** Selo do cartão: "Sugerido pela IA, aprovado por Carla". Null quando a etapa não veio da IA. */
+export function seloIa(acao: Pick<MinhaAcao, 'ia'>): string | null {
+  if (!acao.ia) return null;
+  return acao.ia.aprovado_por ? `Sugerido pela IA, aprovado por ${primeiroNome(acao.ia.aprovado_por)}` : 'Sugerido pela IA';
+}
+
+/** Cabeçalho do "Por que" no detalhe: "Por que · sugerido pela IA, aprovado por Carla Mendes em 15/12". */
+export function tituloPorQue(acao: Pick<MinhaAcao, 'ia'>): string | null {
+  if (!acao.ia) return null;
+  const quem = acao.ia.aprovado_por ? `, aprovado por ${acao.ia.aprovado_por}` : '';
+  const quando = acao.ia.aprovado_em ? ` em ${diaMes(acao.ia.aprovado_em)}` : '';
+  return `Por que · sugerido pela IA${quem}${quando}`;
 }
 
 export interface RespostaMinhasAcoes {

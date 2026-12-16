@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ConcluirEtapa } from '../../components/acoes/ConcluirEtapa';
+import { PorQueIa } from '../../components/acoes/SeloIa';
 import { lojaParaFicha } from '../../components/inicio/BlocoDoTrade';
 import { concluiForaDaVisita, paraConcluir, resumoConclusao, rotuloAtraso, rotuloPrazo, travadaPeloGestor, type EtapaDoPlano } from '../../lib/minhasAcoes';
 import { rotaExiste } from '../../lib/navegacaoVendedor';
@@ -129,6 +130,9 @@ export function AcaoDetalheScreen() {
           {!!acao.descricao && <Linha rotulo="Recado do gestor" valor={acao.descricao} />}
           {!!acao.plano?.criado_por && <Linha rotulo="Quem criou" valor={acao.plano.criado_por} />}
         </View>
+
+        {/* docs/175: etapa sugerida pela IA e aprovada pelo gestor. */}
+        <PorQueIa acao={acao} />
 
         {travada && peloGestor && (
           <View style={s.aviso}>

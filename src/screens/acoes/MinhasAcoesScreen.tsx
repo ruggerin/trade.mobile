@@ -6,6 +6,7 @@ import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, T
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { agruparPorPrazo, corDoPrazo, resumoConclusao, rotuloPrazo, textoProva, travadaPeloGestor, type AcaoNaTela } from '../../lib/minhasAcoes';
 import { useMinhasAcoes } from '../../lib/useMinhasAcoes';
+import { SeloIaCartao } from '../../components/acoes/SeloIa';
 import { useRecarregarAoFocar } from '../../lib/useRecarregarAoFocar';
 import type { RotasAcoesParamList } from '../../navigation/rotasAcoes';
 import { cores, espaco, raio, tipografia } from '../../theme';
@@ -123,6 +124,7 @@ export function CartaoAcao({ acao, hoje, onPress }: { acao: AcaoNaTela; hoje: st
         </Text>
       </View>
       <Text style={s.cartaoTitulo}>{acao.titulo}</Text>
+      <SeloIaCartao acao={acao} />
       {!!acao.ponto_venda?.fantasia && <Text style={s.loja}>{acao.ponto_venda.fantasia}</Text>}
       {!!acao.plano && <Text style={s.plano}>Plano: {acao.plano.titulo}</Text>}
       <View style={s.provaLinha}>
