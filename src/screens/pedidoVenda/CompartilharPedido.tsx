@@ -2,6 +2,8 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { abrirCompartilharPdf, baixarPdfParaCompartilhar, carregarSharing, compartilharArquivoDisponivel, nomeArquivoPedido } from '../../lib/anexoPdf';
+import { buscarPedidoPdfAnexo } from '../../lib/api/parametros';
 import { gerarLinkEspelho, type LinkEspelhoPedido } from '../../lib/api/pedidosVenda';
 import { abrirEspelhoNoCelular, ajudaVerEspelho, linkAindaValido, mensagemDoEspelho, mensagemErroEspelho } from '../../lib/espelhoPedido';
 import { useEstaOnline } from '../../lib/network';
@@ -15,9 +17,11 @@ type Opcao = 'espelho' | 'ver' | 'texto';
 // iOS: se o Modal não avisar o fim do fechamento (onDismiss), abre assim mesmo depois da animação.
 export const ESPERA_FECHAR_FOLHA_MS = 700;
 
+export const AVISO_FALHA_ANEXO = 'Não deu para baixar o PDF agora. Vai o link do espelho, como antes.';
+
 // "Enviar cópia ao cliente" (docs/135): folha de baixo, no padrão do EscolhaCondicao, com a escolha
-// explícita entre o espelho em PDF (link pelo compartilhar do celular), ver o espelho no navegador
-// e o resumo em texto de antes. Sem internet ou com mudanças não salvas, só o resumo em texto.
+// explícita entre o espelho em PDF (link pelo compartilhar do celular; com PEDIDO_VENDA_PDF_ANEXO, o
+// próprio arquivo — #585), ver o espelho no navegador e o resumo em texto de antes. Sem internet ou com mudanças não salvas, só o resumo em texto.
 export function CompartilharPedido({
   visivel,
   pedido,
@@ -43,6 +47,21 @@ export function CompartilharPedido({
   // Compartilhar/navegador só abrem depois que a folha terminou de fechar: no iOS, abrir por cima de um
   // Modal que ainda está saindo faz o compartilhar não aparecer e a promessa não voltar.
   const aposFechar = useRef<(() => Promise<unknown>) | null>(null);
+  // PEDIDO_VENDA_PDF_ANEXO (#585): manda o arquivo PDF em vez do link. Só vale com o módulo nativo do
+  // compartilhar no APK (Entrega 5); no APK antigo recebendo OTA segue o link, sem aviso.
+  const [anexoLigado, setAnexoLigado] = useState(false);
+  const anexar = anexoLigado && compartilharArquivoDisponivel();
+
+  useEffect(() => {
+    if (!visivel) return;
+    let vivo = true;
+    buscarPedidoPdfAnexo()
+      .then((v) => vivo && setAnexoLigado(v))
+      .catch(() => {});
+    return () => {
+      vivo = false;
+    };
+  }, [visivel]);
 
   function rodarAposFechar() {
     const acao = aposFechar.current;
@@ -99,10 +118,20 @@ export function CompartilharPedido({
       } else {
         // O link é gerado com a folha aberta (carregando); erro aqui aparece na própria folha.
         const dados = await obterLink(opcao);
-        aposFechar.current =
-          opcao === 'espelho'
-            ? () => Share.share({ message: mensagemDoEspelho(pedido, empresa, dados) })
-            : () => abrirEspelhoNoCelular(dados.url);
+        const enviarLink = () => Share.share({ message: mensagemDoEspelho(pedido, empresa, dados) });
+        if (opcao === 'ver') {
+          aposFechar.current = () => abrirEspelhoNoCelular(dados.url);
+        } else {
+          aposFechar.current = enviarLink;
+          const sharing = anexar ? carregarSharing() : null;
+          if (sharing) {
+            // Baixa com a folha aberta ("Baixando…"); o compartilhar do sistema abre depois que ela fecha.
+            const caminho = await baixarPdfParaCompartilhar(dados.url, nomeArquivoPedido(pedido));
+            aposFechar.current = caminho
+              ? () => abrirCompartilharPdf(caminho, 'Enviar espelho do pedido', sharing).catch(enviarLink)
+              : () => avisarEEnviarLink(enviarLink);
+          }
+        }
       }
       onFechar();
     } catch (e) {
@@ -113,11 +142,25 @@ export function CompartilharPedido({
     }
   }
 
+  // Download falhou (rede caiu, link recusado): avisa e manda o link, como antes do anexo.
+  function avisarEEnviarLink(enviarLink: () => Promise<unknown>): Promise<unknown> {
+    return new Promise<void>((pronto) =>
+      Alert.alert('Enviar cópia ao cliente', AVISO_FALHA_ANEXO, [{ text: 'Enviar o link', onPress: () => pronto() }], {
+        cancelable: false,
+      }),
+    ).then(enviarLink);
+  }
+
   const opcoes: { id: Opcao; rotulo: string; sub: string; icone: Icone }[] = [
     ...(motivo
       ? []
       : [
-          { id: 'espelho' as const, rotulo: 'Enviar espelho em PDF', sub: 'Manda um link do PDF pelo WhatsApp, e-mail ou SMS.', icone: 'file-pdf-box' as const },
+          {
+            id: 'espelho' as const,
+            rotulo: 'Enviar espelho em PDF',
+            sub: anexar ? 'Manda o arquivo PDF pelo WhatsApp, e-mail ou outro aplicativo.' : 'Manda um link do PDF pelo WhatsApp, e-mail ou SMS.',
+            icone: 'file-pdf-box' as const,
+          },
           { id: 'ver' as const, rotulo: 'Ver espelho', sub: ajudaVerEspelho(), icone: 'eye-outline' as const },
         ]),
     { id: 'texto', rotulo: 'Enviar resumo em texto', sub: 'Itens e total escritos na mensagem, sem PDF.', icone: 'text-box-outline' },
@@ -149,7 +192,7 @@ export function CompartilharPedido({
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={s.rotulo}>{o.rotulo}</Text>
-                  <Text style={s.sub}>{carregando ? 'Gerando o link do espelho…' : o.sub}</Text>
+                  <Text style={s.sub}>{carregando ? (o.id === 'espelho' && anexar ? 'Baixando o PDF do espelho…' : 'Gerando o link do espelho…') : o.sub}</Text>
                 </View>
                 <MaterialCommunityIcons name="chevron-right" size={20} color={cores.textoTerciario} />
               </Pressable>

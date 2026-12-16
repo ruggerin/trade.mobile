@@ -6,8 +6,8 @@ import { formatarMoeda, mensagemErroPedido } from './pedidoVenda';
 
 // Espelho do pedido em PDF (docs/135). O PDF é gerado no servidor; o app só pede um link assinado
 // (para o cliente: válido por PEDIDO_VENDA_ESPELHO_VALIDADE_DIAS; "Ver espelho": minutos, fora do
-// histórico) e manda pelo compartilhar do celular. Sem anexo:
-// anexar arquivo exige expo-sharing (APK novo), e esta entrega vai por OTA.
+// histórico) e manda pelo compartilhar do celular. Anexar o arquivo em vez do link (#585,
+// PEDIDO_VENDA_PDF_ANEXO) fica em lib/anexoPdf.ts: precisa do expo-sharing do APK da Entrega 5.
 
 /** "2026-12-13T15:00:00-03:00" → "13/12", no fuso do aparelho. Data inválida = null. */
 export function dataCurta(iso: string | null | undefined): string | null {

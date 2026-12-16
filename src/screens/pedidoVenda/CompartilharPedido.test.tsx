@@ -8,6 +8,21 @@ jest.mock('../../lib/network', () => ({ useEstaOnline: () => true }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
 jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn(async () => ({ type: 'dismiss' })) }));
+// #585: parâmetro do anexo e o módulo nativo do compartilhar (expo-sharing) sob controle do teste.
+const mockPdfAnexo = jest.fn(async () => false);
+jest.mock('../../lib/api/parametros', () => ({ buscarPedidoPdfAnexo: () => mockPdfAnexo() }));
+const mockModulo = { disponivel: false };
+const mockSharing = { shareAsync: jest.fn(async () => {}) };
+const mockBaixar = jest.fn(async (_url: string, _nome: string): Promise<string | null> => 'file:///cache/pdf-compartilhar/Pedido-554120-Mercado-Bom-Preco.pdf');
+jest.mock('../../lib/anexoPdf', () => {
+  const real = jest.requireActual('../../lib/anexoPdf');
+  return {
+    ...real,
+    compartilharArquivoDisponivel: () => mockModulo.disponivel,
+    carregarSharing: () => (mockModulo.disponivel ? mockSharing : null),
+    baixarPdfParaCompartilhar: (url: string, nome: string) => mockBaixar(url, nome),
+  };
+});
 
 import * as WebBrowser from 'expo-web-browser';
 import { Alert, Linking, Modal, Share, Text } from 'react-native';
@@ -15,7 +30,7 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import { gerarLinkEspelho } from '../../lib/api/pedidosVenda';
 import { abrirEspelhoNoCelular, ajudaVerEspelho } from '../../lib/espelhoPedido';
 import type { PedidoVenda } from '../../types/api';
-import { CompartilharPedido, ESPERA_FECHAR_FOLHA_MS } from './CompartilharPedido';
+import { AVISO_FALHA_ANEXO, CompartilharPedido, ESPERA_FECHAR_FOLHA_MS } from './CompartilharPedido';
 
 const gerar = gerarLinkEspelho as jest.Mock;
 const LINK = { url: 'https://api.exemplo.com.br/api/espelhos/pedido/p1?expires=1&signature=x', expira_em: '2099-12-13T15:00:00-03:00', validade_dias: 7, nome_arquivo: 'pedido-554120.pdf' };
@@ -214,5 +229,97 @@ describe('"Ver espelho" por plataforma', () => {
   it('texto de apoio avisa no Android que o arquivo pode ser baixado', () => {
     expect(ajudaVerEspelho('android')).toContain('aviso de download');
     expect(ajudaVerEspelho('ios')).toBe('Abre o PDF no navegador para conferir antes.');
+  });
+});
+
+describe('Anexo do PDF no compartilhar (#585, PEDIDO_VENDA_PDF_ANEXO)', () => {
+  const ARQUIVO = 'file:///cache/pdf-compartilhar/Pedido-554120-Mercado-Bom-Preco.pdf';
+
+  beforeEach(() => {
+    mockPdfAnexo.mockReset().mockResolvedValue(true);
+    mockModulo.disponivel = true;
+    mockSharing.shareAsync.mockClear();
+    mockBaixar.mockReset().mockResolvedValue(ARQUIVO);
+  });
+
+  async function montarComParametro() {
+    const t = montar();
+    await act(async () => {}); // parâmetro lido do cache/servidor
+    return t;
+  }
+
+  function textos(arvore: ReactTestRenderer): string[] {
+    return arvore.root.findAllByType(Text).map((n) => String(n.props.children));
+  }
+
+  it('ligado: baixa o PDF com nome legível e abre o compartilhar com o arquivo depois que a folha fecha', async () => {
+    const t = await montarComParametro();
+    expect(textos(t.arvore)).toContain('Manda o arquivo PDF pelo WhatsApp, e-mail ou outro aplicativo.');
+
+    await tocar(t.arvore, 'Enviar espelho em PDF');
+    expect(gerar).toHaveBeenCalledWith('p1', 'compartilhar');
+    expect(mockBaixar).toHaveBeenCalledWith(LINK.url, 'Pedido-554120-Mercado-Bom-Preco.pdf');
+    expect(mockSharing.shareAsync).not.toHaveBeenCalled();
+
+    t.setVisivel(false);
+    terminarDeFechar(t.arvore);
+    await act(async () => {});
+    expect(mockSharing.shareAsync).toHaveBeenCalledWith(ARQUIVO, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: 'Enviar espelho do pedido' });
+    expect(share).not.toHaveBeenCalled();
+  });
+
+  it('falha no download: avisa e manda o link como hoje', async () => {
+    mockBaixar.mockResolvedValue(null);
+    alerta.mockImplementation((_t, _m, botoes) => botoes?.[0]?.onPress?.());
+    const t = await montarComParametro();
+    await tocar(t.arvore, 'Enviar espelho em PDF');
+    t.setVisivel(false);
+    terminarDeFechar(t.arvore);
+    await act(async () => {});
+
+    expect(alerta).toHaveBeenCalledWith('Enviar cópia ao cliente', AVISO_FALHA_ANEXO, expect.any(Array), { cancelable: false });
+    expect(mockSharing.shareAsync).not.toHaveBeenCalled();
+    expect(share).toHaveBeenCalledTimes(1);
+    expect(share.mock.calls[0][0].message).toContain(LINK.url);
+  });
+
+  it('o compartilhar do sistema falha com o arquivo: cai no link', async () => {
+    mockSharing.shareAsync.mockRejectedValueOnce(new Error('nativo'));
+    const t = await montarComParametro();
+    await tocar(t.arvore, 'Enviar espelho em PDF');
+    t.setVisivel(false);
+    terminarDeFechar(t.arvore);
+    await act(async () => {});
+    expect(share).toHaveBeenCalledTimes(1);
+    expect(share.mock.calls[0][0].message).toContain(LINK.url);
+  });
+
+  it('parâmetro desligado (padrão): só o link, sem baixar', async () => {
+    mockPdfAnexo.mockResolvedValue(false);
+    const t = await montarComParametro();
+    expect(textos(t.arvore)).toContain('Manda um link do PDF pelo WhatsApp, e-mail ou SMS.');
+    await tocar(t.arvore, 'Enviar espelho em PDF');
+    t.setVisivel(false);
+    terminarDeFechar(t.arvore);
+    expect(mockBaixar).not.toHaveBeenCalled();
+    expect(share).toHaveBeenCalledTimes(1);
+  });
+
+  it('APK antigo sem o módulo nativo: ligado mas manda o link, sem aviso', async () => {
+    mockModulo.disponivel = false;
+    const t = await montarComParametro();
+    expect(textos(t.arvore)).toContain('Manda um link do PDF pelo WhatsApp, e-mail ou SMS.');
+    await tocar(t.arvore, 'Enviar espelho em PDF');
+    t.setVisivel(false);
+    terminarDeFechar(t.arvore);
+    expect(mockBaixar).not.toHaveBeenCalled();
+    expect(alerta).not.toHaveBeenCalled();
+    expect(share).toHaveBeenCalledTimes(1);
+  });
+
+  it('"Ver espelho" não baixa nada', async () => {
+    const t = await montarComParametro();
+    await tocar(t.arvore, 'Ver espelho');
+    expect(mockBaixar).not.toHaveBeenCalled();
   });
 });

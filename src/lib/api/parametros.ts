@@ -149,6 +149,16 @@ export async function buscarPedidoPorFoto(): Promise<boolean> {
   return VALORES_VERDADEIROS.includes(parametro.valor.toLowerCase());
 }
 
+// Anexo do PDF do pedido (PEDIDO_VENDA_PDF_ANEXO, Praxis #585, docs/170 "Anexo do PDF"): em "Enviar
+// espelho em PDF" o app baixa o PDF e manda o arquivo no compartilhar do celular. Ausente/inativo =
+// desligado: vai só o link, como antes. Mesmo ligado, sem o módulo nativo (APK antigo) vai o link.
+export async function buscarPedidoPdfAnexo(): Promise<boolean> {
+  const parametros = await buscarParametros();
+  const parametro = parametros.find((p) => p.chave === 'PEDIDO_VENDA_PDF_ANEXO');
+  if (!parametro || !parametro.ativo) return false;
+  return VALORES_VERDADEIROS.includes(parametro.valor.toLowerCase());
+}
+
 // Leitor pela câmera e fechamento na visita (docs/170): mesmo padrão de
 // App\Support\PedidoVendaFechamento — ausente, inativo ou valor desconhecido = desligado. Vem do
 // cache sem internet, como os demais; o servidor confere a assinatura obrigatória no envio.
