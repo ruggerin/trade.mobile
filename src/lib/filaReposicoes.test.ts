@@ -75,7 +75,7 @@ describe('enviarReposicoesPendentes (docs/173 §2)', () => {
     ]);
     mockConcluir
       .mockRejectedValueOnce(new AxiosError('Network Error'))
-      .mockRejectedValueOnce(erroHttp(404, 'Not found'))
+      .mockRejectedValueOnce(erroHttp(404, 'No query results for model [App\\Models\\Reposicao] rep-b'))
       .mockRejectedValueOnce(erroHttp(422, 'Falta a foto da gôndola depois de repor.'));
 
     expect(await enviarReposicoesPendentes('u')).toEqual({ enviadas: 0, comErro: 1 });
@@ -83,5 +83,26 @@ describe('enviarReposicoesPendentes (docs/173 §2)', () => {
     expect(excluirReposicaoLocal).toHaveBeenCalledTimes(1);
     expect(excluirReposicaoLocal).toHaveBeenCalledWith('b');
     expect(marcarReposicaoLocalComErro).toHaveBeenCalledWith('c', 'Falta a foto da gôndola depois de repor.');
+  });
+
+  it('404 de rota que a API ainda não tem (ou HTML de proxy) não apaga a reposição nem a foto: fica pendente', async () => {
+    mockListar.mockResolvedValue([local('a', { visitaLocalId: null }), local('b', { visitaLocalId: null })]);
+    const semJson = erroHttp(404, '');
+    (semJson.response as { data: unknown }).data = '<html>404 Not Found</html>';
+    mockConcluir
+      .mockRejectedValueOnce(erroHttp(404, 'The route api/reposicoes/rep-a/concluir could not be found.'))
+      .mockRejectedValueOnce(semJson);
+
+    expect(await enviarReposicoesPendentes('u')).toEqual({ enviadas: 0, comErro: 0 });
+    expect(excluirReposicaoLocal).not.toHaveBeenCalled();
+    expect(apagarImagemPersistente).not.toHaveBeenCalled();
+    expect(marcarReposicaoLocalComErro).not.toHaveBeenCalled();
+  });
+
+  it('uuid inválido no servidor ("Recurso não encontrado.") conta como reposição que sumiu', async () => {
+    mockListar.mockResolvedValue([local('a', { visitaLocalId: null })]);
+    mockConcluir.mockRejectedValueOnce(erroHttp(404, 'Recurso não encontrado.'));
+    await enviarReposicoesPendentes('u');
+    expect(excluirReposicaoLocal).toHaveBeenCalledWith('a');
   });
 });

@@ -34,14 +34,29 @@ export async function enviarReposicoesPendentes(usuarioId: string): Promise<Resu
     } catch (err) {
       if (ehErroTransitorio(err) || (axios.isAxiosError(err) && err.response?.status === 401)) continue;
       // A reposição sumiu do servidor (pedido apagado no ERP): não há o que repor, sai da fila.
-      if (axios.isAxiosError(err) && err.response?.status === 404) {
+      if (reposicaoSumiuDoServidor(err)) {
         await excluirReposicaoLocal(r.id);
         if (r.fotoUri) await apagarImagemPersistente(r.fotoUri, 'reposicao_removida_no_servidor');
         continue;
       }
+      // 404 sem ser do registro (rota que a API ainda não tem, proxy): fica para a próxima passada.
+      if (axios.isAxiosError(err) && err.response?.status === 404) continue;
       await marcarReposicaoLocalComErro(r.id, mensagemErroPedido(err, 'O servidor recusou a reposição.'));
       resultado.comErro++;
     }
   }
   return resultado;
+}
+
+/**
+ * 404 de "a reposição não existe": o Laravel responde "No query results for model [...]" (binding
+ * da rota) ou "Recurso não encontrado." (uuid inválido, bootstrap/app.php). Outro 404 (a API ainda
+ * não tem a rota /reposicoes — ordem de deploy entre os repositórios —, proxy, página HTML) não pode
+ * apagar a reposição concluída nem a foto do aparelho.
+ */
+export function reposicaoSumiuDoServidor(err: unknown): boolean {
+  if (!axios.isAxiosError(err) || err.response?.status !== 404) return false;
+  const dados = err.response.data as { message?: unknown } | undefined;
+  const mensagem = typeof dados?.message === 'string' ? dados.message : '';
+  return mensagem.startsWith('No query results for model') || mensagem === 'Recurso não encontrado.';
 }
