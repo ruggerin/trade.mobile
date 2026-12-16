@@ -5,6 +5,7 @@ import { AppState } from 'react-native';
 import * as authApi from '../api/auth';
 import { APP_DESATUALIZADO_EVENT, authEvents, SessaoEncerradaEvent, UNAUTHORIZED_EVENT } from '../api/client';
 import { buscarLoginOfflineHoras } from '../api/parametros';
+import { limparPdfsCompartilhados } from '../anexoPdf';
 import { limparCacheLocal } from '../db/database';
 import { lerUsuarioCache, salvarUsuarioCache } from '../db/usuarioCache';
 import { aoReconectar, estaOnline } from '../network';
@@ -377,6 +378,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setModoOffline(false);
     setBloqueadoPorBiometria(false);
     queryClient.clear();
+    // O último PDF compartilhado (#585) tem dados do cliente: não fica no cache depois de sair.
+    await limparPdfsCompartilhados();
     await encerrarRastreamentoNoLogout().catch(() => {});
   }
 
@@ -405,6 +408,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Aparelho pode ser compartilhado entre promotores (ex.: celular da loja): o próximo login não
     // pode herdar cache de outro. A fila de envio NÃO é apagada (database.ts).
     await limparCacheLocal();
+    await limparPdfsCompartilhados();
     // Sem isso a tarefa em segundo plano continuaria mandando posição depois do logout.
     await encerrarRastreamentoNoLogout().catch(() => {});
   }
