@@ -1,8 +1,7 @@
 import axios from 'axios';
 import { AcoesCompromisso } from '../components/AcoesCompromisso';
 import { AutorizacaoGestorModal } from '../components/AutorizacaoGestorModal';
-import { DadosCadastraisLoja } from '../components/DadosCadastraisLoja';
-import { HistoricoLojaPanel } from '../components/HistoricoLojaPanel';
+import { PainelLoja, type AbaPainelLoja } from '../components/PainelLoja';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -28,7 +27,6 @@ import { buscarVisitaEmAndamento, finalizarVisitaLocal, iniciarVisitaLocal, Rasc
 import { amber, cores, espaco, indigo, neutro, raio as raioUI, sombraCard, tipografia, verde } from '../theme';
 
 type Props = NativeStackScreenProps<PontosVendaStackParamList, 'PontoVendaCheckin'>;
-type Aba = 'DADOS' | 'HISTORICO';
 
 // Segunda a sábado, sem domingo (mesmo recorte do protótipo que motivou esta seção) — valor é o
 // `dia_semana` do backend (0=domingo…6=sábado, mesma convenção de AgendaVisita).
@@ -82,7 +80,7 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
   const [pedindoAutorizacao, setPedindoAutorizacao] = useState(false);
   const [enviandoAutorizacao, setEnviandoAutorizacao] = useState(false);
   const [erroAutorizacao, setErroAutorizacao] = useState<string | null>(null);
-  const [aba, setAba] = useState<Aba>('DADOS');
+  const [aba, setAba] = useState<AbaPainelLoja>('DADOS');
   const [mapaExpandido, setMapaExpandido] = useState(false);
 
   // Premissa: uma visita em andamento por vez. Nesta loja → o botão vira "Continuar visita" e vai
@@ -622,26 +620,7 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
 
         {ordemServico && <OrdemServicoCard ordemServico={ordemServico} />}
 
-        <View style={styles.segmentadoWrap}>
-          <View style={styles.segmentado}>
-            <Pressable
-              style={[styles.segmento, aba === 'DADOS' && styles.segmentoAtivo]}
-              onPress={() => setAba('DADOS')}
-            >
-              <Text style={[styles.segmentoTexto, aba === 'DADOS' && styles.segmentoTextoAtivo]}>Dados cadastrais</Text>
-            </Pressable>
-            <Pressable
-              style={[styles.segmento, aba === 'HISTORICO' && styles.segmentoAtivo]}
-              onPress={() => setAba('HISTORICO')}
-            >
-              <Text style={[styles.segmentoTexto, aba === 'HISTORICO' && styles.segmentoTextoAtivo]}>
-                Histórico da loja
-              </Text>
-            </Pressable>
-          </View>
-        </View>
-
-        {aba === 'DADOS' ? <DadosCadastraisLoja pontoVenda={pontoVenda} /> : <HistoricoLojaPanel pontoVendaUuid={pontoVenda.id} />}
+        <PainelLoja pontoVenda={pontoVenda} pontoVendaUuid={pontoVenda.id} aba={aba} onAba={setAba} />
 
         {/* Reagendar/Cancelar só faz sentido pra um compromisso que nasceu na agenda do
             promotor — uma OS de Direcionamento/campanha "encontrada" ao abrir a loja pela aba
@@ -1250,35 +1229,6 @@ const styles = StyleSheet.create({
   osTexto: {
     fontSize: 13,
     color: indigo[700],
-  },
-  segmentadoWrap: {
-    padding: espaco.lg,
-    paddingBottom: espaco.md,
-  },
-  segmentado: {
-    flexDirection: 'row',
-    backgroundColor: neutro[100],
-    borderRadius: raioUI.md,
-    padding: 3,
-  },
-  segmento: {
-    flex: 1,
-    height: 38,
-    borderRadius: raioUI.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  segmentoAtivo: {
-    backgroundColor: cores.fundoCard,
-    ...sombraCard,
-  },
-  segmentoTexto: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: cores.textoSecundario,
-  },
-  segmentoTextoAtivo: {
-    color: cores.texto,
   },
   acoesCompromissoWrap: {
     paddingHorizontal: espaco.lg,

@@ -259,6 +259,15 @@ function jornadaDeHoje(parametros: ParametroApi[], agora = new Date()): JornadaD
   }
 }
 
+// Compras da loja no app do promotor (App\Support\PromotorComprasLoja): abas Mix e Pedidos no
+// detalhe da loja. Ausente = ligado (servidor antigo ou empresa sem a linha); inativo ou falso =
+// desligado, e os pedidos voltam para dentro do histórico.
+export async function buscarPromotorVeComprasLoja(): Promise<boolean> {
+  const parametro = (await buscarParametros()).find((p) => p.chave === 'PROMOTOR_VE_COMPRAS_LOJA');
+  if (!parametro) return true;
+  return parametro.ativo && VALORES_VERDADEIROS.includes(parametro.valor.toLowerCase());
+}
+
 export async function buscarParametros(): Promise<ParametroApi[]> {
   return redeComPrazo({
     rede: async () => parametrosParaCache((await apiClient.get<RespostaParametros>('/parametros')).data),

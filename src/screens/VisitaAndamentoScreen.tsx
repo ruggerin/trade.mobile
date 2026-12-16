@@ -8,8 +8,7 @@ import { useEspacoInferior } from '../lib/useEspacoInferior';
 import { AdicionarProdutoSortimentoModal } from '../components/AdicionarProdutoSortimentoModal';
 import { AbasLoja, type AbaLoja } from '../components/AbasLoja';
 import { ComentariosRegistroModal } from '../components/ComentariosRegistroModal';
-import { DadosCadastraisLoja } from '../components/DadosCadastraisLoja';
-import { HistoricoLojaPanel } from '../components/HistoricoLojaPanel';
+import { PainelLoja, type AbaPainelLoja } from '../components/PainelLoja';
 import { ConfirmarRupturaModal } from '../components/ConfirmarRupturaModal';
 import { FinalizarVisitaModal } from '../components/FinalizarVisitaModal';
 import { ProdutoDetalheModal, type ProdutoDetalhe } from '../components/ProdutoDetalheModal';
@@ -218,6 +217,7 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
     vinculo: { tipoVinculo: 'SECAO' | 'DEPARTAMENTO' | 'MARCA'; uuid: string; descricao: string; marcaUuid: string | null } | null;
   } | null>(null);
   const [aba, setAba] = useState<Aba>('ACOES');
+  const [abaLoja, setAbaLoja] = useState<AbaPainelLoja>('DADOS');
   // Cronômetro do cabeçalho — só força um re-render por segundo (o texto em si é derivado de
   // `visita.inicioEm` mais abaixo), mesmo truque do protótipo. Sem `visita` ainda (tela carregando)
   // o efeito abaixo não agenda nada; ver o `useEffect` logo após a query da visita.
@@ -662,7 +662,7 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
     ...(vendedor && vv.parametros.alertasTrade
       ? [{ chave: 'TRADE' as const, rotulo: 'Trade', icone: 'alert-decagram-outline' as const, selo: progressoCiente(vv.alertas, vv.pedido.produtosNoPedido, ciencias).faltam }]
       : []),
-    { chave: 'PRODUTOS', rotulo: 'Mix', icone: 'package-variant-closed' },
+    { chave: 'PRODUTOS', rotulo: 'Gôndola', icone: 'package-variant-closed' },
     { chave: 'REGISTROS', rotulo: 'Registros', icone: 'format-list-checks' },
     { chave: 'LOJA', rotulo: 'Loja', icone: 'store-outline' },
   ];
@@ -1551,13 +1551,7 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
 
       {aba === 'LOJA' ? (
         <ScrollView>
-          {pontoVenda && <DadosCadastraisLoja pontoVenda={pontoVenda} />}
-          {!!pontoVendaUuid && (
-            <View style={styles.secaoHistoricoLoja}>
-              <Text style={styles.secaoTitulo}>Últimas visitas</Text>
-              <HistoricoLojaPanel pontoVendaUuid={pontoVendaUuid} />
-            </View>
-          )}
+          {!!pontoVendaUuid && <PainelLoja pontoVenda={pontoVenda} pontoVendaUuid={pontoVendaUuid} aba={abaLoja} onAba={setAbaLoja} />}
         </ScrollView>
       ) : aba === 'TRADE' ? (
         <ScrollView contentContainerStyle={styles.lista}>
@@ -2546,12 +2540,6 @@ const styles = StyleSheet.create({
   // dos outros do que os cards soltos com sombra que a gente usa aqui.
   secao: {
     gap: 6,
-  },
-  secaoHistoricoLoja: {
-    paddingHorizontal: espaco.lg,
-    paddingTop: espaco.md,
-    paddingBottom: espaco.xl,
-    gap: espaco.sm,
   },
   secaoTitulo: {
     ...tipografia.rotulo,
