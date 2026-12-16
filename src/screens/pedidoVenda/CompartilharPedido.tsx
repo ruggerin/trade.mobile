@@ -2,15 +2,18 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { buscarEmailCliente } from '../../lib/api/parametros';
 import { gerarLinkEspelho, type LinkEspelhoPedido } from '../../lib/api/pedidosVenda';
+import { podeEnviarPorEmail, SEM_INTERNET_EMAIL, type ConfigEmailCliente } from '../../lib/emailPedido';
 import { abrirEspelhoNoCelular, ajudaVerEspelho, linkAindaValido, mensagemDoEspelho, mensagemErroEspelho } from '../../lib/espelhoPedido';
 import { useEstaOnline } from '../../lib/network';
 import { textoDoPedidoParaCliente } from '../../lib/pedidoVenda';
 import { cores, espaco, raio, tipografia } from '../../theme';
 import type { PedidoVenda } from '../../types/api';
+import { EnviarEmailPedido } from './EnviarEmailPedido';
 import { Aviso, type Icone } from './ui';
 
-type Opcao = 'espelho' | 'ver' | 'texto';
+type Opcao = 'espelho' | 'ver' | 'texto' | 'email';
 
 // iOS: se o Modal não avisar o fim do fechamento (onDismiss), abre assim mesmo depois da animação.
 export const ESPERA_FECHAR_FOLHA_MS = 700;
@@ -36,6 +39,10 @@ export function CompartilharPedido({
   const online = useEstaOnline();
   const [ocupado, setOcupado] = useState<Opcao | null>(null);
   const [erro, setErro] = useState<string | null>(null);
+  // "Enviar por e-mail" (docs/176): a opção depende dos parâmetros da empresa; o formulário abre na
+  // própria folha (um segundo Modal por cima não abre direito no iOS).
+  const [configEmail, setConfigEmail] = useState<ConfigEmailCliente | null>(null);
+  const [etapa, setEtapa] = useState<'opcoes' | 'email'>('opcoes');
   // Link de envio ao cliente guardado por pedido enquanto valer: tocar duas vezes não gera dois links
   // no histórico. O de "Ver espelho" (minutos, fora do histórico) nunca é guardado nem reaproveitado
   // para enviar: senão o cliente receberia um link curto e o envio não ficaria registrado.
@@ -55,8 +62,15 @@ export function CompartilharPedido({
   useEffect(() => {
     if (visivel) {
       setErro(null);
+      setEtapa('opcoes');
       aposFechar.current = null;
-      return;
+      let vivo = true;
+      buscarEmailCliente()
+        .then((c) => vivo && setConfigEmail(c))
+        .catch(() => vivo && setConfigEmail(null));
+      return () => {
+        vivo = false;
+      };
     }
     if (!aposFechar.current) return;
     // Android não tem o problema (o compartilhar é outra tela do sistema): abre na hora.
@@ -92,6 +106,12 @@ export function CompartilharPedido({
   async function escolher(opcao: Opcao) {
     if (ocupado) return;
     setErro(null);
+    if (opcao === 'email') {
+      // Só com internet (docs/176 §5): sem rede, avisa e não guarda nada.
+      if (!online) setErro(SEM_INTERNET_EMAIL);
+      else setEtapa('email');
+      return;
+    }
     setOcupado(opcao);
     try {
       if (opcao === 'texto') {
@@ -113,13 +133,30 @@ export function CompartilharPedido({
     }
   }
 
+  const orcamento = !!pedido.orcamento;
   const opcoes: { id: Opcao; rotulo: string; sub: string; icone: Icone }[] = [
     ...(motivo
       ? []
       : [
-          { id: 'espelho' as const, rotulo: 'Enviar espelho em PDF', sub: 'Manda um link do PDF pelo WhatsApp, e-mail ou SMS.', icone: 'file-pdf-box' as const },
-          { id: 'ver' as const, rotulo: 'Ver espelho', sub: ajudaVerEspelho(), icone: 'eye-outline' as const },
+          {
+            id: 'espelho' as const,
+            rotulo: orcamento ? 'Enviar orçamento em PDF' : 'Enviar espelho em PDF',
+            sub: 'Manda um link do PDF pelo WhatsApp, e-mail ou SMS.',
+            icone: 'file-pdf-box' as const,
+          },
+          { id: 'ver' as const, rotulo: orcamento ? 'Ver orçamento' : 'Ver espelho', sub: ajudaVerEspelho(), icone: 'eye-outline' as const },
         ]),
+    // Com mudanças não salvas o PDF sairia com a versão anterior: sem e-mail, como sem o link.
+    ...(!semEspelhoMotivo && podeEnviarPorEmail(pedido, configEmail)
+      ? [
+          {
+            id: 'email' as const,
+            rotulo: 'Enviar por e-mail',
+            sub: online ? 'O servidor manda o PDF anexo para o e-mail do cliente, com cópia para você.' : 'Precisa de internet.',
+            icone: 'email-outline' as const,
+          },
+        ]
+      : []),
     { id: 'texto', rotulo: 'Enviar resumo em texto', sub: 'Itens e total escritos na mensagem, sem PDF.', icone: 'text-box-outline' },
   ];
 
@@ -128,37 +165,43 @@ export function CompartilharPedido({
       <Pressable style={s.fundo} onPress={onFechar} accessibilityLabel="Fechar" />
       <View style={[s.folha, { paddingBottom: insets.bottom + espaco.lg }]} accessibilityViewIsModal>
         <View style={s.alca} />
-        <Text style={s.titulo}>Enviar cópia ao cliente</Text>
-        <Text style={s.ajuda}>Escolha como o cliente recebe o pedido.</Text>
-        {!!motivo && <Aviso nivel="avisa">{motivo}</Aviso>}
-        {!!erro && <Aviso nivel="impede">{erro}</Aviso>}
-        <View style={{ gap: espaco.sm }}>
-          {opcoes.map((o) => {
-            const carregando = ocupado === o.id;
-            return (
-              <Pressable
-                key={o.id}
-                style={({ pressed }) => [s.opcao, !!ocupado && !carregando && { opacity: 0.45 }, pressed && { opacity: 0.8 }]}
-                onPress={() => void escolher(o.id)}
-                disabled={!!ocupado}
-                accessibilityRole="button"
-                accessibilityState={{ disabled: !!ocupado, busy: carregando }}
-              >
-                <View style={s.icone}>
-                  {carregando ? <ActivityIndicator color={cores.primaria} /> : <MaterialCommunityIcons name={o.icone} size={22} color={cores.primaria} />}
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.rotulo}>{o.rotulo}</Text>
-                  <Text style={s.sub}>{carregando ? 'Gerando o link do espelho…' : o.sub}</Text>
-                </View>
-                <MaterialCommunityIcons name="chevron-right" size={20} color={cores.textoTerciario} />
-              </Pressable>
-            );
-          })}
-        </View>
-        <Pressable style={s.voltar} onPress={onFechar} accessibilityRole="button">
-          <Text style={s.voltarTexto}>Voltar</Text>
-        </Pressable>
+        {etapa === 'email' ? (
+          <EnviarEmailPedido pedido={pedido} onVoltar={() => setEtapa('opcoes')} onFechar={onFechar} />
+        ) : (
+          <>
+            <Text style={s.titulo}>Enviar cópia ao cliente</Text>
+            <Text style={s.ajuda}>Escolha como o cliente recebe {orcamento ? 'o orçamento' : 'o pedido'}.</Text>
+            {!!motivo && <Aviso nivel="avisa">{motivo}</Aviso>}
+            {!!erro && <Aviso nivel="impede">{erro}</Aviso>}
+            <View style={{ gap: espaco.sm }}>
+              {opcoes.map((o) => {
+                const carregando = ocupado === o.id;
+                return (
+                  <Pressable
+                    key={o.id}
+                    style={({ pressed }) => [s.opcao, !!ocupado && !carregando && { opacity: 0.45 }, pressed && { opacity: 0.8 }]}
+                    onPress={() => void escolher(o.id)}
+                    disabled={!!ocupado}
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: !!ocupado, busy: carregando }}
+                  >
+                    <View style={s.icone}>
+                      {carregando ? <ActivityIndicator color={cores.primaria} /> : <MaterialCommunityIcons name={o.icone} size={22} color={cores.primaria} />}
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={s.rotulo}>{o.rotulo}</Text>
+                      <Text style={s.sub}>{carregando ? 'Gerando o link do espelho…' : o.sub}</Text>
+                    </View>
+                    <MaterialCommunityIcons name="chevron-right" size={20} color={cores.textoTerciario} />
+                  </Pressable>
+                );
+              })}
+            </View>
+            <Pressable style={s.voltar} onPress={onFechar} accessibilityRole="button">
+              <Text style={s.voltarTexto}>Voltar</Text>
+            </Pressable>
+          </>
+        )}
       </View>
     </Modal>
   );

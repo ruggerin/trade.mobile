@@ -164,6 +164,18 @@ export async function buscarConfigOrcamento(): Promise<{ habilitado: boolean; va
   };
 }
 
+// Enviar por e-mail ao cliente (docs/176): PEDIDO_EMAIL_CLIENTE no pedido emitido e
+// ORCAMENTO_EMAIL_CLIENTE no orçamento, independentes. Ausente/inativo = desligado (sem a opção, como
+// antes). O servidor recusa (403) de qualquer jeito com o parâmetro desligado.
+export async function buscarEmailCliente(): Promise<{ pedido: boolean; orcamento: boolean }> {
+  const parametros = await buscarParametros();
+  const ligado = (chave: string) => {
+    const p = parametros.find((x) => x.chave === chave);
+    return !!p?.ativo && VALORES_VERDADEIROS.includes(p.valor.toLowerCase());
+  };
+  return { pedido: ligado('PEDIDO_EMAIL_CLIENTE'), orcamento: ligado('ORCAMENTO_EMAIL_CLIENTE') };
+}
+
 // Se o pedido aprovado vai pra fila do ERP (App\Support\PedidoVendaIntegracaoErp, docs/118). Com
 // ela ligada, produto sem código do ERP não entra no pedido — o app bloqueia na busca, como faz com
 // produto sem preço; o backend recusa no envio de qualquer jeito.

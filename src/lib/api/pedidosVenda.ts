@@ -207,3 +207,48 @@ export async function gerarLinkEspelho(pedidoUuid: string, finalidade: Finalidad
   const { data } = await apiClient.post<LinkEspelhoPedido>(`/pedidos-venda/${pedidoUuid}/espelho/link`, { finalidade });
   return data;
 }
+
+// ---- Enviar por e-mail ao cliente, com o PDF anexo (docs/176) ----
+
+export type SituacaoEmailPedido = 'PENDENTE' | 'ENVIADO' | 'FALHOU';
+
+export interface EnvioEmailPedido {
+  id: string;
+  tipo: 'PEDIDO' | 'ORCAMENTO';
+  para: string;
+  copia_para: string | null;
+  situacao: SituacaoEmailPedido;
+  tentativas: number;
+  erro: string | null;
+  solicitado_por: { id: string; nome: string } | null;
+  created_at: string | null;
+  enviado_em: string | null;
+}
+
+export interface TelaEmailPedido {
+  habilitado: boolean;
+  motivo: string | null;
+  tipo: 'PEDIDO' | 'ORCAMENTO';
+  /** E-mail do cadastro do cliente (contato; sem ele, o da NF-e). */
+  para_sugerido: string | null;
+  /** Cópia para o vendedor do pedido; null = vai sem cópia. */
+  copia_para: string | null;
+  limite_dia: number;
+  /** null = sem limite. */
+  restantes_hoje: number | null;
+  envios: EnvioEmailPedido[];
+}
+
+export async function buscarEmailPedido(pedidoUuid: string): Promise<TelaEmailPedido> {
+  const { data } = await apiClient.get<TelaEmailPedido>(`/pedidos-venda/${pedidoUuid}/email`);
+  return data;
+}
+
+/** Põe o envio na fila do servidor (202). O mesmo `uuidAparelho` não manda duas vezes (toque duplo). */
+export async function enviarEmailPedido(pedidoUuid: string, para: string, uuidAparelho: string): Promise<EnvioEmailPedido> {
+  const { data } = await apiClient.post<{ envio: EnvioEmailPedido }>(`/pedidos-venda/${pedidoUuid}/email`, {
+    para,
+    uuid_aparelho: uuidAparelho,
+  });
+  return data.envio;
+}
