@@ -66,6 +66,26 @@ export async function buscarPedidosLoja(pontoVendaUuid: string): Promise<PedidoL
   );
 }
 
+export interface PaginaPedidosLoja {
+  pedidos: PedidoLoja[];
+  pagina: number;
+  ultimaPagina: number;
+  total: number;
+}
+
+// Aba Pedidos do detalhe da loja: a API pagina de 10 em 10. A primeira página fica guardada no
+// aparelho (abre sem internet com o que veio da última vez); as seguintes só com rede.
+export async function buscarPedidosLojaPagina(pontoVendaUuid: string, pagina: number): Promise<PaginaPedidosLoja> {
+  const buscar = async (): Promise<PaginaPedidosLoja> => {
+    const { data } = await apiClient.get<{
+      pedidos: PedidoLoja[];
+      meta: { current_page: number; last_page: number; total: number };
+    }>(`/pontos-venda/${pontoVendaUuid}/pedidos`, { params: { page: pagina } });
+    return { pedidos: data.pedidos, pagina: data.meta.current_page, ultimaPagina: data.meta.last_page, total: data.meta.total };
+  };
+  return pagina === 1 ? consultaComCache(`pedidos-loja-pagina:${pontoVendaUuid}`, buscar) : buscar();
+}
+
 /** Um pedido só — tela de detalhe (aberta pelo cartão da loja ou pelo sino). */
 export async function buscarPedido(pedidoUuid: string): Promise<PedidoLoja> {
   const { data } = await apiClient.get<{ pedido: PedidoLoja }>(`/pedidos/${pedidoUuid}`);

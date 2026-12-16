@@ -15,6 +15,7 @@ jest.mock('../components/AcoesCompromisso', () => ({ AcoesCompromisso: () => nul
 jest.mock('../components/AutorizacaoGestorModal', () => ({ AutorizacaoGestorModal: () => null }));
 jest.mock('../components/DadosCadastraisLoja', () => ({ DadosCadastraisLoja: () => null }));
 jest.mock('../components/HistoricoLojaPanel', () => ({ HistoricoLojaPanel: () => null }));
+jest.mock('../components/PainelLoja', () => ({ PainelLoja: () => null }));
 jest.mock('../lib/useEspacoInferior', () => ({ useEspacoInferior: () => 0 }));
 jest.mock('../lib/auth/AuthContext', () => ({ useAuth: () => ({ usuario: mockUsuario.current }) }));
 jest.mock('../lib/api/visitas', () => ({ buscarSaidaDetectada: jest.fn(), liberarVisita: jest.fn() }));

@@ -30,7 +30,7 @@ function duracaoMin(inicioISO: string, fimISO: string): string {
  * Aba "Histórico da loja" (docs/28 §4): pedidos do ERP, últimas rupturas/alertas e as últimas
  * visitas — só consulta. Online-only: sem rede mostra um aviso em vez de quebrar o fluxo de visita.
  */
-export function HistoricoLojaPanel({ pontoVendaUuid }: { pontoVendaUuid: string }) {
+export function HistoricoLojaPanel({ pontoVendaUuid, comPedidos = true }: { pontoVendaUuid: string; comPedidos?: boolean }) {
   const navigation = useNavigation<NavegacaoComVisitaDetalhe>();
   const historicoQuery = useQuery({
     queryKey: ['historico-loja', pontoVendaUuid],
@@ -43,9 +43,11 @@ export function HistoricoLojaPanel({ pontoVendaUuid }: { pontoVendaUuid: string 
     queryFn: () => buscarPedidosLoja(pontoVendaUuid),
     staleTime: 60_000,
     retry: false,
+    // Com a aba Pedidos no detalhe da loja (PainelLoja), os pedidos saem daqui.
+    enabled: comPedidos,
   });
 
-  if (historicoQuery.isLoading && pedidosQuery.isLoading) {
+  if (historicoQuery.isLoading && (!comPedidos || pedidosQuery.isLoading)) {
     return (
       <View style={styles.painel}>
         <ActivityIndicator color={cores.primaria} />
@@ -53,7 +55,7 @@ export function HistoricoLojaPanel({ pontoVendaUuid }: { pontoVendaUuid: string 
     );
   }
 
-  if (historicoQuery.isError && pedidosQuery.isError) {
+  if (historicoQuery.isError && (!comPedidos || pedidosQuery.isError)) {
     return (
       <View style={styles.painel}>
         <Text style={styles.vazio}>Não foi possível carregar o histórico agora. Ele precisa de conexão.</Text>
@@ -61,7 +63,7 @@ export function HistoricoLojaPanel({ pontoVendaUuid }: { pontoVendaUuid: string 
     );
   }
 
-  const pedidos = pedidosQuery.data ?? [];
+  const pedidos = comPedidos ? (pedidosQuery.data ?? []) : [];
   const rupturas = historicoQuery.data?.rupturas ?? [];
   const alertas = historicoQuery.data?.alertas ?? [];
   const visitas = historicoQuery.data?.visitas ?? [];
@@ -79,7 +81,7 @@ export function HistoricoLojaPanel({ pontoVendaUuid }: { pontoVendaUuid: string 
       {pedidos.length > 0 && (
         <Secao titulo="Pedidos">
           {pedidos.slice(0, 5).map((pedido) => (
-            <Pedido key={pedido.id} pedido={pedido} onAbrir={() => navigation.navigate('PedidoDetalhe', { pedidoId: pedido.id })} />
+            <PedidoLojaCartao key={pedido.id} pedido={pedido} onAbrir={() => navigation.navigate('PedidoDetalhe', { pedidoId: pedido.id })} />
           ))}
         </Secao>
       )}
@@ -142,7 +144,7 @@ function Secao({ titulo, children }: { titulo: string; children: React.ReactNode
 }
 
 // Toque abre o detalhe (docs/54 §5 Fase 2) — itens completos e linha do tempo das datas.
-function Pedido({ pedido, onAbrir }: { pedido: PedidoLoja; onAbrir: () => void }) {
+export function PedidoLojaCartao({ pedido, onAbrir }: { pedido: PedidoLoja; onAbrir: () => void }) {
   const extras = pedido.itens.length - MAX_ITENS_POR_PEDIDO;
   const status = statusDoPedido(pedido);
   return (
