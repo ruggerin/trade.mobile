@@ -48,6 +48,11 @@ const mockDoTrade = jest.fn();
 jest.mock('../lib/api/alertasCarteira', () => ({ buscarDoTrade: (...a: unknown[]) => mockDoTrade(...a) }));
 const mockLojaGuardada = { id: 'pv-1', fantasia: 'Mercantil Compensa', razao_social: 'Mercantil Compensa LTDA' };
 jest.mock('../lib/db/pontosVendaCache', () => ({ lerPontosVendaCache: jest.fn(async () => [mockLojaGuardada]) }));
+// docs/177 §D: cartões de ruptura (desligados por padrão) e a fila de pedidos do aparelho.
+let mockRupturas: unknown = { habilitado: false, cartoes: [] };
+jest.mock('../lib/api/rupturasAviso', () => ({ buscarCartoesRuptura: jest.fn(async () => mockRupturas) }));
+let mockFilaPedidos: unknown[] = [];
+jest.mock('../lib/db/filaPedidosVenda', () => ({ listarPedidosLocais: jest.fn(async () => mockFilaPedidos) }));
 
 // docs/160: cartão "Saldo flex" só com PEDIDO_VENDA_SALDO_FLEX ligado.
 let mockFlexLigado = false;
@@ -112,6 +117,8 @@ async function montar() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockRupturas = { habilitado: false, cartoes: [] };
+  mockFilaPedidos = [];
   mockMetas = { metas: [] };
   mockCadastroLigado = false;
   mockEmpresa = { nome_fantasia: 'Boa Mesa' };
@@ -168,6 +175,34 @@ it('docs/159: com comunicados o sino soma os não lidos e abre a caixa; com o tr
   const verTodas = arvore.root.findAll((n) => n.props.accessibilityLabel === '2 abertas. Ver todas' && typeof n.props.onPress === 'function')[0];
   await act(async () => verTodas.props.onPress());
   expect(navigation.navigate).toHaveBeenCalledWith('DoTrade');
+});
+
+it('docs/177 §D: cartão de ruptura no Início abre o cliente na aba Trade com o produto; some com o item na fila', async () => {
+  const cartao = (id: string, cliente: string, produto: string) => ({
+    id, cliente: { id: 'pv-1', fantasia: cliente, codigo_externo: '77' }, produto: { id: produto, descricao: 'Óleo de Soja 900 ml' },
+    registrado_em: new Date(Date.now() - 3_600_000).toISOString(), expira_em: new Date(Date.now() + 3_600_000).toISOString(),
+  });
+  // Desligado (modo PUSH, padrão): nada no Início.
+  const desligado = await montar();
+  expect(textos(desligado.arvore)).not.toContain('Rupturas nas suas lojas');
+
+  mockRupturas = { habilitado: true, modo: 'CARTAO', cartoes: [cartao('r1', 'Mercantil Compensa', 'p2')] };
+  const { arvore, navigation } = await montar();
+  const t = textos(arvore);
+  expect(t).toContain('Rupturas nas suas lojas');
+  expect(t).toContain('1 ruptura');
+  expect(t).toContain('Óleo de Soja 900 ml em falta na gôndola');
+  const linha = arvore.root.findAll((n) => typeof n.props.accessibilityLabel === 'string' && n.props.accessibilityLabel.startsWith('Ruptura em Mercantil Compensa') && typeof n.props.onPress === 'function')[0];
+  await act(async () => {
+    linha.props.onPress();
+    await new Promise((r) => setTimeout(r, 10));
+  });
+  expect(navigation.navigate).toHaveBeenCalledWith('Cliente', { cliente: mockLojaGuardada, abrirAba: 'trade', produtoSugeridoId: 'p2' });
+
+  // Pedido com o produto na fila do aparelho (sem internet): o cartão some.
+  mockFilaPedidos = [{ pontoVenda: { id: 'pv-1', fantasia: 'Mercantil Compensa' }, itens: [{ produto_uuid: 'p2' }], criadoEm: new Date().toISOString() }];
+  const comPedido = await montar();
+  expect(textos(comPedido.arvore)).not.toContain('Rupturas nas suas lojas');
 });
 
 it('docs/159 (revisão): puxar para atualizar relê a caixa do sino e o bloco "Do trade"; desligados, não chama', async () => {

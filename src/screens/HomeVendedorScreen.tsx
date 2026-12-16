@@ -10,6 +10,7 @@ import { CartaoComissao } from '../components/CartaoComissao';
 import { formatarIndicador, SeloSituacao, Trilho } from '../components/BarraMeta';
 import { NaoVendasRecusadas } from '../components/NaoVendasRecusadas';
 import { BlocoDoTrade } from '../components/inicio/BlocoDoTrade';
+import { BlocoRupturasDoAviso, CHAVE_CARTOES_RUPTURA } from '../components/inicio/BlocoRupturasDoAviso';
 import { CartaoAssistente, useAssistenteDisponivel } from '../components/inicio/CartaoAssistente';
 import { BlocoMinhasAcoes } from '../components/inicio/BlocoMinhasAcoes';
 import { BlocoPrioridades } from '../components/inicio/BlocoPrioridades';
@@ -97,7 +98,7 @@ export function HomeVendedorScreen({ navigation }: Props) {
   // voltar para o Início (revisão docs/159). Query desligada pelo parâmetro não é chamada.
   const recarregarSinoEDoTrade = () =>
     Promise.allSettled(
-      [CHAVE_CAIXA, ['alertas-carteira'], ['comentarios-nao-lidos'], ['avisos-pedido'], ['prioridades'], ['prioridades-fila'], ['minhas-acoes'], ['minhas-acoes-fila']].map((queryKey) => queryClient.refetchQueries({ queryKey: [...queryKey] })),
+      [CHAVE_CAIXA, ['alertas-carteira'], [CHAVE_CARTOES_RUPTURA], ['comentarios-nao-lidos'], ['avisos-pedido'], ['prioridades'], ['prioridades-fila'], ['minhas-acoes'], ['minhas-acoes-fila']].map((queryKey) => queryClient.refetchQueries({ queryKey: [...queryKey] })),
     );
   const { atualizando, puxarParaAtualizar } = useRecarregarAoFocar(
     clientesQuery.refetch,
@@ -192,6 +193,11 @@ export function HomeVendedorScreen({ navigation }: Props) {
     },
   ];
   const blocosDaCarteira: BlocoDoInicio[] = [
+    {
+      // Aviso de ruptura em cartão (docs/177 §D): só com RUPTURA_AVISO_VENDEDOR_MODO = CARTAO ou AMBOS.
+      chave: 'rupturas-aviso',
+      conteudo: <BlocoRupturasDoAviso onAbrirCliente={(cliente, destino) => navigation.navigate('Cliente', { cliente, ...destino })} />,
+    },
     {
       chave: 'do-trade',
       conteudo: <BlocoDoTrade onAbrirFicha={(cliente) => navigation.navigate('Cliente', { cliente })} onVerTodas={() => navigation.navigate('DoTrade')} />,
