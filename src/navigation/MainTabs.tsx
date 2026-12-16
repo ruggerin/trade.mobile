@@ -17,6 +17,7 @@ import { buscarPontuacaoHoje } from '../lib/api/xp';
 import { useAuth } from '../lib/auth/AuthContext';
 import { modoVendas, podeTirarPedido } from '../lib/pedidoVenda';
 import { modoSupervisor } from '../lib/modoSupervisor';
+import { planogramaLigado } from '../lib/planograma';
 import { listarVisitasLocaisPendentesOuRejeitadas } from '../lib/db/filaVisitas';
 import { desligarRetentativaAutomatica, ligarRetentativaAutomatica, processarFilaEnvio } from '../lib/filaEnvio';
 import { aoReconectar } from '../lib/network';
@@ -259,8 +260,8 @@ export function MainTabs() {
       {podeTirarPedido(usuario) && (
         <Tab.Screen name="Pedidos" component={PedidosStack} options={{ title: 'Pedidos', headerShown: false }} />
       )}
-      {/* Planograma é do trade — some no modo vendas. */}
-      {!vendas && (
+      {/* Planograma é do trade — some no modo vendas e com PLANOGRAMA_HABILITADO desligado (tarefa #603). */}
+      {!vendas && planogramaLigado(usuario) && (
         <Tab.Screen
           name="Planogramas"
           component={PlanogramasStack}

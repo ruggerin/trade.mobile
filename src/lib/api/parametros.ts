@@ -280,6 +280,34 @@ export async function buscarPromotorVeComprasLoja(): Promise<boolean> {
   return parametro.ativo && VALORES_VERDADEIROS.includes(parametro.valor.toLowerCase());
 }
 
+// Agenda de outros dias (App\Support\PromotorAgendaOutrosDias, tarefa #600): faixa da semana da
+// Agenda com os dias anteriores e o roteiro previsto. Ausente = ligado (servidor antigo ou empresa
+// sem a linha); inativo ou falso = a Agenda mostra só hoje. Para a faixa não aparecer e sumir ao
+// abrir, a tela começa pelo último valor lido nesta sessão (promotorVeAgendaOutrosDiasConhecido) ou
+// pelo cache do aparelho (lerPromotorVeAgendaOutrosDiasDoCache) enquanto a rede responde.
+let agendaOutrosDiasConhecido: boolean | undefined;
+
+function agendaOutrosDiasDe(parametros: ParametroApi[]): boolean {
+  const parametro = parametros.find((p) => p.chave === 'PROMOTOR_VE_AGENDA_OUTROS_DIAS');
+  if (!parametro) return true;
+  return parametro.ativo && VALORES_VERDADEIROS.includes(parametro.valor.trim().toLowerCase());
+}
+
+export function promotorVeAgendaOutrosDiasConhecido(): boolean | undefined {
+  return agendaOutrosDiasConhecido;
+}
+
+export async function buscarPromotorVeAgendaOutrosDias(): Promise<boolean> {
+  agendaOutrosDiasConhecido = agendaOutrosDiasDe(await buscarParametros());
+  return agendaOutrosDiasConhecido;
+}
+
+/** Só o cache do aparelho, sem rede; `null` quando nunca sincronizou. */
+export async function lerPromotorVeAgendaOutrosDiasDoCache(): Promise<boolean | null> {
+  const parametros = await lerParametrosCache().catch((): ParametroApi[] => []);
+  return parametros.length > 0 ? agendaOutrosDiasDe(parametros) : null;
+}
+
 export async function buscarParametros(): Promise<ParametroApi[]> {
   return redeComPrazo({
     rede: async () => parametrosParaCache((await apiClient.get<RespostaParametros>('/parametros')).data),

@@ -18,7 +18,12 @@ jest.mock('../components/SeloEnvioVisita', () => ({ SeloEnvioVisita: () => null 
 jest.mock('../components/inicio/BlocoMinhasAcoes', () => ({ BlocoMinhasAcoes: () => null }));
 jest.mock('../lib/db/database', () => ({ obterUltimaSincronizacao: jest.fn(async () => null) }));
 jest.mock('../lib/api/ordensServico', () => ({ listarOrdensServicoAgenda: (...a: unknown[]) => mockAgenda(...a) }));
-jest.mock('../lib/api/parametros', () => ({ buscarRoteiroPorSequencia: jest.fn(async () => false) }));
+jest.mock('../lib/api/parametros', () => ({
+  buscarRoteiroPorSequencia: jest.fn(async () => false),
+  buscarPromotorVeAgendaOutrosDias: jest.fn(async () => true),
+  promotorVeAgendaOutrosDiasConhecido: () => undefined,
+  lerPromotorVeAgendaOutrosDiasDoCache: jest.fn(async () => null),
+}));
 jest.mock('../lib/api/xp', () => ({ buscarPontuacaoHoje: jest.fn(async () => ({ visitas: [] })) }));
 jest.mock('../lib/api/pontosVenda', () => ({ buscarPontoVenda: jest.fn(), listarPontosVenda: jest.fn(async () => ({ pontos_venda: [] })) }));
 jest.mock('../lib/auth/AuthContext', () => ({

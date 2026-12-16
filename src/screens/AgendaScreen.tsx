@@ -2,20 +2,26 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { type NavigationProp, useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BotaoNotificacoes } from '../components/BotaoNotificacoes';
 import { FaixaSaidaDetectada } from '../components/FaixaSaidaDetectada';
 import { obterUltimaSincronizacao } from '../lib/db/database';
 import { listarOrdensServicoAgenda } from '../lib/api/ordensServico';
-import { buscarRoteiroPorSequencia } from '../lib/api/parametros';
+import {
+  buscarPromotorVeAgendaOutrosDias,
+  buscarRoteiroPorSequencia,
+  lerPromotorVeAgendaOutrosDiasDoCache,
+  promotorVeAgendaOutrosDiasConhecido,
+} from '../lib/api/parametros';
 import { janelaAgenda } from '../lib/prazoAgenda';
 import { buscarAgendaPrevista, type VisitaPrevista } from '../lib/api/agendaPrevista';
-import { ddmm, inicioDaSemana, ordensDoDia, somarDias, tipoDoDia, tituloDoDia } from '../lib/agendaDias';
+import { ddmm, inicioDaSemana, ordensDoDia, rotuloDoDia, somarDias, tipoDoDia } from '../lib/agendaDias';
 import { FaixaSemana, type MarcaDia } from '../components/FaixaSemana';
 import { buscarPontuacaoHoje } from '../lib/api/xp';
 import { formatarXp, xpVisivel } from '../lib/xp';
+import { planogramaLigado } from '../lib/planograma';
 import { buscarPontoVenda, listarPontosVenda } from '../lib/api/pontosVenda';
 import { useAuth } from '../lib/auth/AuthContext';
 import { useEstaOnline } from '../lib/network';
@@ -136,6 +142,26 @@ export function AgendaScreen({ navigation }: Props) {
   // Ordem do roteiro da empresa (ROTEIRO_ORDEM): por sequência ou, o padrão, por horário.
   const roteiroQuery = useQuery({ queryKey: ['parametros', 'roteiro-ordem'], queryFn: buscarRoteiroPorSequencia });
   const porSequencia = roteiroQuery.data ?? false;
+  // Agenda de outros dias (PROMOTOR_VE_AGENDA_OUTROS_DIAS, tarefa #600): desligado = só hoje, sem a
+  // faixa da semana. Enquanto a rede responde, vale o último valor lido nesta sessão ou o do cache do
+  // aparelho (milissegundos), para a faixa não aparecer e sumir; sem nenhum dos dois, o padrão (ligado).
+  const outrosDiasQuery = useQuery({
+    queryKey: ['parametros', 'agenda-outros-dias'],
+    queryFn: buscarPromotorVeAgendaOutrosDias,
+    placeholderData: promotorVeAgendaOutrosDiasConhecido,
+  });
+  const outrosDiasCacheQuery = useQuery({
+    queryKey: ['parametros', 'agenda-outros-dias', 'cache'],
+    queryFn: lerPromotorVeAgendaOutrosDiasDoCache,
+    staleTime: Infinity,
+  });
+  const outrosDiasSabido = outrosDiasQuery.data ?? outrosDiasCacheQuery.data ?? undefined;
+  const outrosDias = outrosDiasSabido ?? true;
+  // A semana e o roteiro previsto só são buscados quando já se sabe que estão ligados. Se o parâmetro
+  // não veio (sem rede e sem cache, ou erro do servidor), vale o padrão: a faixa aparece e busca.
+  const buscarOutrosDias = outrosDiasSabido === true || (outrosDiasSabido === undefined && outrosDiasQuery.isError);
+  const buscarOutrosDiasRef = useRef(buscarOutrosDias);
+  buscarOutrosDiasRef.current = buscarOutrosDias;
   const [ultimaSincronizacao, setUltimaSincronizacao] = useState<string | null>(null);
 
   // Recalculado a cada render: com o app aberto de um dia para o outro, "hoje" acompanha a data.
@@ -145,6 +171,8 @@ export function AgendaScreen({ navigation }: Props) {
   const [diaSel, setDiaSel] = useState(hoje);
   const [inicioSemana, setInicioSemana] = useState(() => inicioDaSemana(hoje));
   const fimSemana = somarDias(inicioSemana, 6);
+  // Com o parâmetro desligado (mesmo que mude com o app aberto em outro dia), tudo segue hoje.
+  const diaEfetivo = outrosDias ? diaSel : hoje;
 
   const agendaQuery = useQuery({
     queryKey: ['ordens-servico-agenda', janela],
@@ -168,13 +196,14 @@ export function AgendaScreen({ navigation }: Props) {
   const semanaQuery = useQuery({
     queryKey: ['ordens-servico-agenda', { prazoDe: inicioSemana, prazoAte: fimSemana }],
     queryFn: () => listarOrdensServicoAgenda({ prazoDe: inicioSemana, prazoAte: fimSemana }),
+    enabled: buscarOutrosDias,
   });
   const ordensSemana = useMemo(() => aplicarConclusoesLocais(semanaQuery.data ?? [], concluidasLocal.ids), [semanaQuery.data, concluidasLocal.ids]);
   const inicioPrevisto = inicioSemana > hoje ? inicioSemana : somarDias(hoje, 1);
   const previstaQuery = useQuery({
     queryKey: ['agenda-prevista', inicioPrevisto, fimSemana],
     queryFn: () => buscarAgendaPrevista(inicioPrevisto, fimSemana),
-    enabled: inicioPrevisto <= fimSemana,
+    enabled: buscarOutrosDias && inicioPrevisto <= fimSemana,
     retry: false,
   });
   const ordensDoDiaVisivel = useCallback(
@@ -220,7 +249,9 @@ export function AgendaScreen({ navigation }: Props) {
   useFocusEffect(
     useCallback(() => {
       void recarregarAgenda();
-      void recarregarSemana();
+      // Pela ref: saber o parâmetro depois de abrir não recarrega a agenda de novo (o enabled da
+      // semana já busca).
+      if (buscarOutrosDiasRef.current) void recarregarSemana();
       if (comXp) void recarregarXp();
       void obterUltimaSincronizacao().then(setUltimaSincronizacao);
     }, [recarregarAgenda, recarregarSemana, recarregarXp, comXp]),
@@ -278,11 +309,11 @@ export function AgendaScreen({ navigation }: Props) {
     });
   }
 
-  const tipoSel = tipoDoDia(diaSel, hoje);
-  const ordensSel = ordensDoDiaVisivel(diaSel);
+  const tipoSel = tipoDoDia(diaEfetivo, hoje);
+  const ordensSel = ordensDoDiaVisivel(diaEfetivo);
   const grupos = agrupar(ordensSel, porSequencia);
-  const previstasSel = previstasDoDia(diaSel, ordensSel);
-  const carregandoDia = diaSel !== hoje && semanaQuery.isLoading;
+  const previstasSel = previstasDoDia(diaEfetivo, ordensSel);
+  const carregandoDia = diaEfetivo !== hoje && semanaQuery.isLoading;
 
   // Dia passado é só consulta (tarefa #308): mostra o que aconteceu, sem abrir check-in.
   function mostrarPassada(os: OrdemServico) {
@@ -460,29 +491,37 @@ export function AgendaScreen({ navigation }: Props) {
                   onPress={() => navigation.navigate('NovoCompromisso')}
                 />
                 <AtalhoBotao icone="storefront-outline" label="Lojas" onPress={() => navegacaoAbas?.navigate('PontosVenda')} />
-                <AtalhoBotao
-                  icone="view-grid-outline"
-                  label="Planogramas"
-                  onPress={() => navegacaoAbas?.navigate('Planogramas')}
-                />
+                {/* Some com PLANOGRAMA_HABILITADO desligado (tarefa #603); os outros dois dividem a linha. */}
+                {planogramaLigado(usuario) && (
+                  <AtalhoBotao
+                    icone="view-grid-outline"
+                    label="Planogramas"
+                    onPress={() => navegacaoAbas?.navigate('Planogramas')}
+                  />
+                )}
               </View>
 
               <View style={styles.secaoTopo}>
-                <Text style={styles.secaoTituloGrande}>{tituloDoDia(diaSel, hoje)}</Text>
-                {diaSel !== hoje && (
+                <View style={styles.secaoTituloBloco}>
+                  <Text style={styles.secaoTituloGrande}>Agenda</Text>
+                  {diaEfetivo !== hoje && <Text style={styles.secaoSubtitulo}>{rotuloDoDia(diaEfetivo, hoje)}</Text>}
+                </View>
+                {diaEfetivo !== hoje && (
                   <Pressable style={styles.voltarHoje} onPress={() => selecionarDia(hoje)} accessibilityRole="button">
                     <Text style={styles.voltarHojeTexto}>Voltar para hoje</Text>
                   </Pressable>
                 )}
               </View>
-              <FaixaSemana
-                inicioSemana={inicioSemana}
-                hoje={hoje}
-                selecionado={diaSel}
-                marcas={marcas}
-                onSelecionar={selecionarDia}
-                onTrocarSemana={(d) => setInicioSemana(somarDias(inicioSemana, d * 7))}
-              />
+              {outrosDias && (
+                <FaixaSemana
+                  inicioSemana={inicioSemana}
+                  hoje={hoje}
+                  selecionado={diaEfetivo}
+                  marcas={marcas}
+                  onSelecionar={selecionarDia}
+                  onTrocarSemana={(d) => setInicioSemana(somarDias(inicioSemana, d * 7))}
+                />
+              )}
               {tipoSel === 'passado' && grupos.length > 0 && (
                 <Text style={styles.avisoDia}>
                   {grupos[0].itens.filter((os) => os.status === 'CONCLUIDA').length} de {grupos[0].itens.length} realizadas. Dias passados são só para consulta.
@@ -506,7 +545,7 @@ export function AgendaScreen({ navigation }: Props) {
                 </View>
               )}
 
-              {(diaSel === hoje ? agendaQuery.isSuccess : semanaQuery.isSuccess) && grupos.length === 0 && previstasSel.length === 0 && (
+              {(diaEfetivo === hoje ? agendaQuery.isSuccess : semanaQuery.isSuccess) && grupos.length === 0 && previstasSel.length === 0 && (
                 <Text style={styles.vazioTexto}>
                   {tipoSel === 'hoje' ? 'Nada mais agendado pra hoje.' : 'Nenhuma visita neste dia.'}
                 </Text>
@@ -1020,9 +1059,17 @@ const styles = StyleSheet.create({
     marginTop: espaco.xl,
     marginBottom: espaco.sm,
   },
+  secaoTituloBloco: {
+    flex: 1,
+  },
   secaoTituloGrande: {
     ...tipografia.subtitulo,
     color: cores.texto,
+  },
+  secaoSubtitulo: {
+    ...tipografia.corpoSecundario,
+    color: cores.textoSecundario,
+    marginTop: 2,
   },
   voltarHoje: {
     backgroundColor: cores.primaria,

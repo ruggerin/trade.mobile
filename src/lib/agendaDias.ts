@@ -65,11 +65,13 @@ export function ddmm(dia: string): string {
   return `${dia.slice(8, 10)}/${dia.slice(5, 7)}`;
 }
 
-/** "Agenda de hoje", "Agenda de ontem", "Agenda de amanhã" ou "Agenda de terça, 09/12". */
-export function tituloDoDia(dia: string, hoje: string): string {
+/**
+ * Subtítulo da Agenda com o dia escolhido (tarefa #600; o título é sempre "Agenda"):
+ * "Hoje · terça, 16/12", "Ontem · segunda, 15/12", "Amanhã · quarta, 17/12" ou "Quinta, 18/12".
+ */
+export function rotuloDoDia(dia: string, hoje: string): string {
   const d = diferencaDias(hoje, dia);
-  if (d === 0) return 'Agenda de hoje';
-  if (d === -1) return 'Agenda de ontem';
-  if (d === 1) return 'Agenda de amanhã';
-  return `Agenda de ${DIAS_SEMANA[paraData(dia).getDay()]}, ${ddmm(dia)}`;
+  const data = `${DIAS_SEMANA[paraData(dia).getDay()]}, ${ddmm(dia)}`;
+  const relativo = d === 0 ? 'Hoje' : d === -1 ? 'Ontem' : d === 1 ? 'Amanhã' : null;
+  return relativo ? `${relativo} · ${data}` : data.charAt(0).toUpperCase() + data.slice(1);
 }

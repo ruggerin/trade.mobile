@@ -27,6 +27,8 @@ export interface Empresa {
   carteira_priorizada?: boolean;
   // "Minhas ações": etapas de plano de ação com o usuário (docs/172 §3, PLANO_ACAO_NO_APP).
   plano_acao_no_app?: boolean;
+  // Planogramas (tarefa #603, PLANOGRAMA_HABILITADO): false = some a aba e o atalho da Agenda. Ausente = ligado.
+  planograma_habilitado?: boolean;
   ativo: boolean;
 }
 
