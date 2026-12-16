@@ -22,6 +22,7 @@ import {
   nomeArquivoPdf,
   nomeArquivoPedido,
   PASTA_PDF_COMPARTILHAR,
+  tituloCompartilharPdf,
 } from './anexoPdf';
 
 const fs = FileSystem as unknown as Record<'deleteAsync' | 'makeDirectoryAsync' | 'downloadAsync' | 'getInfoAsync', jest.Mock>;
@@ -55,6 +56,20 @@ describe('nome do arquivo', () => {
     const base = { id: 'abcdef12-3456', ponto_venda: { fantasia: 'Mercado Bom Preço' } };
     expect(nomeArquivoPedido({ ...base, erp: { numero_pedido: '554120' } } as unknown as PedidoVenda)).toBe('Pedido-554120-Mercado-Bom-Preco.pdf');
     expect(nomeArquivoPedido({ ...base, erp: null } as unknown as PedidoVenda)).toBe('Pedido-abcdef12-Mercado-Bom-Preco.pdf');
+  });
+
+  it('usa o número na empresa (o do próprio PDF) antes do ERP; número vazio cai no próximo', () => {
+    const base = { id: 'abcdef12-3456', ponto_venda: { fantasia: 'Mercado' } };
+    expect(nomeArquivoPedido({ ...base, numero: 1234, erp: null } as unknown as PedidoVenda)).toBe('Pedido-1234-Mercado.pdf');
+    expect(nomeArquivoPedido({ ...base, numero: 1234, erp: { numero_pedido: '554120' } } as unknown as PedidoVenda)).toBe('Pedido-1234-Mercado.pdf');
+    expect(nomeArquivoPedido({ ...base, numero: null, erp: { numero_pedido: '  ' } } as unknown as PedidoVenda)).toBe('Pedido-abcdef12-Mercado.pdf');
+  });
+
+  it('orçamento: "Orcamento-…" e título próprio', () => {
+    const orc = { id: 'abcdef12-3456', numero: null, orcamento: true, ponto_venda: { fantasia: 'Mercado' } } as unknown as PedidoVenda;
+    expect(nomeArquivoPedido(orc)).toBe('Orcamento-abcdef12-Mercado.pdf');
+    expect(tituloCompartilharPdf(orc)).toBe('Enviar espelho do orçamento');
+    expect(tituloCompartilharPdf({ ...orc, orcamento: false })).toBe('Enviar espelho do pedido');
   });
 });
 

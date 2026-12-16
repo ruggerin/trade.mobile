@@ -6,9 +6,9 @@ import type { PedidoVenda } from '../types/api';
 // saindo do servidor por link assinado (docs/135); aqui o app baixa esse link para o cache e abre o
 // compartilhar com o ARQUIVO (WhatsApp, e-mail…), em vez de mandar só o link.
 //
-// Genérico de propósito: recebe a URL assinada e o nome do arquivo. Hoje serve ao espelho do pedido;
-// quando a e5-nativo se juntar à homologacao (PDF do orçamento, docs/176), o orçamento chama a mesma
-// função com o link dele e `nomeArquivoPdf(['Orcamento', numero, cliente])`.
+// Genérico de propósito: recebe a URL assinada e o nome do arquivo. Serve ao espelho do pedido e ao do
+// orçamento (docs/136: o mesmo endpoint gera o PDF com o selo "Orçamento — válido até"); o nome do
+// arquivo e o título do compartilhar seguem o tipo, como o `nomeArquivoDe` da API.
 //
 // expo-sharing é módulo nativo novo: só existe no APK da Entrega 5. O pacote JS chama o módulo nativo
 // já no `import` e quebraria num APK antigo recebendo OTA; por isso é carregado só aqui, sob demanda,
@@ -83,10 +83,25 @@ export function nomeArquivoPdf(partes: (string | number | null | undefined)[]): 
   return `${limpo || 'documento'}.pdf`;
 }
 
-/** "Pedido-<número do ERP ou começo do id>-<cliente>.pdf". */
+/** Texto não vazio (sem espaços nas pontas) ou null. */
+function preenchido(v: string | number | null | undefined): string | null {
+  const t = v === null || v === undefined ? '' : String(v).trim();
+  return t.length > 0 ? t : null;
+}
+
+/**
+ * "Pedido-<número>-<cliente>.pdf" ("Orcamento-…" no orçamento). O número segue o do próprio PDF
+ * (EspelhoPedidoVenda::nomeArquivoDe): o número na empresa (docs/124); na API anterior, o do ERP; sem
+ * nenhum, o começo do id.
+ */
 export function nomeArquivoPedido(pedido: PedidoVenda): string {
-  const numero = pedido.erp?.numero_pedido ?? pedido.id.slice(0, 8);
-  return nomeArquivoPdf(['Pedido', numero, pedido.ponto_venda?.fantasia]);
+  const numero = preenchido(pedido.numero) ?? preenchido(pedido.erp?.numero_pedido) ?? pedido.id.slice(0, 8);
+  return nomeArquivoPdf([pedido.orcamento ? 'Orcamento' : 'Pedido', numero, pedido.ponto_venda?.fantasia]);
+}
+
+/** Título da folha de compartilhar do sistema (aparece no Android como cabeçalho). */
+export function tituloCompartilharPdf(pedido: PedidoVenda): string {
+  return pedido.orcamento ? 'Enviar espelho do orçamento' : 'Enviar espelho do pedido';
 }
 
 /** Apaga os PDFs baixados antes (só a pasta deste recurso). Nunca falha. */

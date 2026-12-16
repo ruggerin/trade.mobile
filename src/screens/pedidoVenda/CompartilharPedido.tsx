@@ -2,7 +2,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { abrirCompartilharPdf, baixarPdfParaCompartilhar, carregarSharing, compartilharArquivoDisponivel, nomeArquivoPedido } from '../../lib/anexoPdf';
+import { abrirCompartilharPdf, baixarPdfParaCompartilhar, carregarSharing, compartilharArquivoDisponivel, nomeArquivoPedido, tituloCompartilharPdf } from '../../lib/anexoPdf';
 import { buscarPedidoPdfAnexo } from '../../lib/api/parametros';
 import { gerarLinkEspelho, type LinkEspelhoPedido } from '../../lib/api/pedidosVenda';
 import { abrirEspelhoNoCelular, ajudaVerEspelho, linkAindaValido, mensagemDoEspelho, mensagemErroEspelho } from '../../lib/espelhoPedido';
@@ -18,6 +18,15 @@ type Opcao = 'espelho' | 'ver' | 'texto';
 export const ESPERA_FECHAR_FOLHA_MS = 700;
 
 export const AVISO_FALHA_ANEXO = 'Não deu para baixar o PDF agora. Vai o link do espelho, como antes.';
+
+// Último valor lido de PEDIDO_VENDA_PDF_ANEXO: a folha reaberta já começa com ele, sem esperar a
+// leitura dos parâmetros (que pode ir à rede) para o toque imediato mandar o arquivo.
+let ultimoAnexoLigado = false;
+
+/** Só para os testes: esquece o último valor do parâmetro. */
+export function _esquecerAnexoParaTeste(): void {
+  ultimoAnexoLigado = false;
+}
 
 // "Enviar cópia ao cliente" (docs/135): folha de baixo, no padrão do EscolhaCondicao, com a escolha
 // explícita entre o espelho em PDF (link pelo compartilhar do celular; com PEDIDO_VENDA_PDF_ANEXO, o
@@ -49,14 +58,23 @@ export function CompartilharPedido({
   const aposFechar = useRef<(() => Promise<unknown>) | null>(null);
   // PEDIDO_VENDA_PDF_ANEXO (#585): manda o arquivo PDF em vez do link. Só vale com o módulo nativo do
   // compartilhar no APK (Entrega 5); no APK antigo recebendo OTA segue o link, sem aviso.
-  const [anexoLigado, setAnexoLigado] = useState(false);
+  const [anexoLigado, setAnexoLigado] = useState(ultimoAnexoLigado);
   const anexar = anexoLigado && compartilharArquivoDisponivel();
+  // Cada abertura da folha é uma "rodada": o que ainda estava gerando o link ou baixando o PDF quando o
+  // vendedor desistiu (Voltar, toque fora) é descartado ao terminar — não fecha a folha reaberta nem
+  // abre o compartilhar de uma ação abandonada.
+  const rodada = useRef(0);
+  const visivelAgora = useRef(visivel);
+  visivelAgora.current = visivel;
 
   useEffect(() => {
     if (!visivel) return;
     let vivo = true;
     buscarPedidoPdfAnexo()
-      .then((v) => vivo && setAnexoLigado(v))
+      .then((v) => {
+        ultimoAnexoLigado = v;
+        if (vivo) setAnexoLigado(v);
+      })
       .catch(() => {});
     return () => {
       vivo = false;
@@ -73,7 +91,9 @@ export function CompartilharPedido({
 
   useEffect(() => {
     if (visivel) {
+      rodada.current += 1;
       setErro(null);
+      setOcupado(null);
       aposFechar.current = null;
       return;
     }
@@ -110,6 +130,9 @@ export function CompartilharPedido({
 
   async function escolher(opcao: Opcao) {
     if (ocupado) return;
+    const minha = rodada.current;
+    // A folha fechou (ou foi reaberta) enquanto esperava a rede: a ação foi abandonada.
+    const abandonada = () => minha !== rodada.current || !visivelAgora.current;
     setErro(null);
     setOcupado(opcao);
     try {
@@ -118,27 +141,32 @@ export function CompartilharPedido({
       } else {
         // O link é gerado com a folha aberta (carregando); erro aqui aparece na própria folha.
         const dados = await obterLink(opcao);
+        if (abandonada()) return;
         const enviarLink = () => Share.share({ message: mensagemDoEspelho(pedido, empresa, dados) });
         if (opcao === 'ver') {
           aposFechar.current = () => abrirEspelhoNoCelular(dados.url);
         } else {
-          aposFechar.current = enviarLink;
           const sharing = anexar ? carregarSharing() : null;
           if (sharing) {
             // Baixa com a folha aberta ("Baixando…"); o compartilhar do sistema abre depois que ela fecha.
+            // aposFechar só é marcado depois: fechar a folha durante o download não manda nada.
             const caminho = await baixarPdfParaCompartilhar(dados.url, nomeArquivoPedido(pedido));
+            if (abandonada()) return;
             aposFechar.current = caminho
-              ? () => abrirCompartilharPdf(caminho, 'Enviar espelho do pedido', sharing).catch(enviarLink)
+              ? () => abrirCompartilharPdf(caminho, tituloCompartilharPdf(pedido), sharing).catch(enviarLink)
               : () => avisarEEnviarLink(enviarLink);
+          } else {
+            aposFechar.current = enviarLink;
           }
         }
       }
       onFechar();
     } catch (e) {
-      setErro(mensagemErroEspelho(e));
+      if (!abandonada()) setErro(mensagemErroEspelho(e));
     } finally {
-      // Não espera o compartilhar voltar: se ele não voltar, a folha não fica travada.
-      setOcupado(null);
+      // Não espera o compartilhar voltar: se ele não voltar, a folha não fica travada. A rodada
+      // abandonada não mexe no estado da folha reaberta.
+      if (minha === rodada.current) setOcupado(null);
     }
   }
 

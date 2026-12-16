@@ -30,7 +30,7 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import { gerarLinkEspelho } from '../../lib/api/pedidosVenda';
 import { abrirEspelhoNoCelular, ajudaVerEspelho } from '../../lib/espelhoPedido';
 import type { PedidoVenda } from '../../types/api';
-import { AVISO_FALHA_ANEXO, CompartilharPedido, ESPERA_FECHAR_FOLHA_MS } from './CompartilharPedido';
+import { _esquecerAnexoParaTeste, AVISO_FALHA_ANEXO, CompartilharPedido, ESPERA_FECHAR_FOLHA_MS } from './CompartilharPedido';
 
 const gerar = gerarLinkEspelho as jest.Mock;
 const LINK = { url: 'https://api.exemplo.com.br/api/espelhos/pedido/p1?expires=1&signature=x', expira_em: '2099-12-13T15:00:00-03:00', validade_dias: 7, nome_arquivo: 'pedido-554120.pdf' };
@@ -63,11 +63,11 @@ afterEach(() => {
 });
 
 // A tela: abre e fecha a folha como o PedidoVendaScreen (estado "compartilhando").
-function montar() {
+function montar(doc: PedidoVenda = pedido) {
   const onFechar = jest.fn();
   let arvore!: ReactTestRenderer;
   const render = (visivel: boolean) => (
-    <CompartilharPedido visivel={visivel} pedido={pedido} empresa="Boa Mesa" onFechar={onFechar} />
+    <CompartilharPedido visivel={visivel} pedido={doc} empresa="Boa Mesa" onFechar={onFechar} />
   );
   act(() => {
     arvore = create(render(true));
@@ -236,14 +236,15 @@ describe('Anexo do PDF no compartilhar (#585, PEDIDO_VENDA_PDF_ANEXO)', () => {
   const ARQUIVO = 'file:///cache/pdf-compartilhar/Pedido-554120-Mercado-Bom-Preco.pdf';
 
   beforeEach(() => {
+    _esquecerAnexoParaTeste();
     mockPdfAnexo.mockReset().mockResolvedValue(true);
     mockModulo.disponivel = true;
     mockSharing.shareAsync.mockClear();
     mockBaixar.mockReset().mockResolvedValue(ARQUIVO);
   });
 
-  async function montarComParametro() {
-    const t = montar();
+  async function montarComParametro(doc: PedidoVenda = pedido) {
+    const t = montar(doc);
     await act(async () => {}); // parâmetro lido do cache/servidor
     return t;
   }
@@ -321,5 +322,48 @@ describe('Anexo do PDF no compartilhar (#585, PEDIDO_VENDA_PDF_ANEXO)', () => {
     const t = await montarComParametro();
     await tocar(t.arvore, 'Ver espelho');
     expect(mockBaixar).not.toHaveBeenCalled();
+  });
+  it('orçamento: arquivo "Orcamento-<número na empresa>-…" e título de orçamento, como o PDF da API', async () => {
+    const orcamento = { ...pedido, numero: 1234, orcamento: true, orcamento_validade: '2026-12-20', erp: null } as unknown as PedidoVenda;
+    const t = await montarComParametro(orcamento);
+    await tocar(t.arvore, 'Enviar espelho em PDF');
+    expect(mockBaixar).toHaveBeenCalledWith(LINK.url, 'Orcamento-1234-Mercado-Bom-Preco.pdf');
+    t.setVisivel(false);
+    terminarDeFechar(t.arvore);
+    await act(async () => {});
+    expect(mockSharing.shareAsync).toHaveBeenCalledWith(ARQUIVO, expect.objectContaining({ dialogTitle: 'Enviar espelho do orçamento' }));
+  });
+
+  it('desistiu durante o download: fechar não manda nada; a folha reaberta não fica travada nem fecha sozinha', async () => {
+    let terminar!: (v: string | null) => void;
+    mockBaixar.mockImplementation(() => new Promise((ok) => (terminar = ok)));
+    const t = await montarComParametro();
+    await tocar(t.arvore, 'Enviar espelho em PDF');
+    expect(botao(t.arvore, 'Enviar resumo em texto').props.disabled).toBe(true);
+
+    t.setVisivel(false); // Voltar durante o "Baixando…"
+    terminarDeFechar(t.arvore);
+    await act(async () => {});
+    expect(share).not.toHaveBeenCalled();
+
+    t.setVisivel(true); // reabre para mandar o resumo
+    expect(botao(t.arvore, 'Enviar resumo em texto').props.disabled).toBe(false);
+
+    await act(async () => terminar(ARQUIVO)); // o download abandonado termina
+    expect(t.onFechar).not.toHaveBeenCalled();
+    t.setVisivel(false);
+    terminarDeFechar(t.arvore);
+    await act(async () => {});
+    expect(mockSharing.shareAsync).not.toHaveBeenCalled();
+    expect(share).not.toHaveBeenCalled();
+  });
+
+  it('folha reaberta já começa com o último valor do parâmetro (toque antes da leitura manda o arquivo)', async () => {
+    const primeira = await montarComParametro();
+    act(() => primeira.arvore.unmount());
+    mockPdfAnexo.mockImplementation(() => new Promise(() => {})); // leitura lenta, ainda sem resposta
+    const t = montar();
+    await tocar(t.arvore, 'Enviar espelho em PDF');
+    expect(mockBaixar).toHaveBeenCalledTimes(1);
   });
 });
