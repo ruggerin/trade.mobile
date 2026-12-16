@@ -27,7 +27,7 @@ export function MetasScreen() {
   const query = useQuery({ queryKey: ['metas', periodo], queryFn: () => buscarMinhasMetas(periodo) });
   const { atualizando, puxarParaAtualizar } = useRecarregarAoFocar(query.refetch);
 
-  const dias = diasUteis(periodo, hoje);
+  const dias = diasUteis(periodo, hoje, query.data?.feriados);
   const metas = query.data?.metas ?? [];
   const valor = indicadorGeral(metas, 'valor');
   const outros = metas.find((m) => m.tipo === 'GERAL')?.indicadores.filter((i) => i.indicador !== 'valor') ?? [];

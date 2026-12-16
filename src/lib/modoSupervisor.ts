@@ -1,5 +1,5 @@
 import type { CorteDoItem, LinhaRanking, OcorrenciaCorte, PeriodoEquipe, RankingEquipe } from './api/equipeVendas';
-import { diaUtil, diasUteis } from './metas';
+import { diaUtil, diasUteis, type FeriadosDoMes } from './metas';
 import type { Usuario } from '../types/api';
 
 // Modo supervisor no app (docs/149, Praxis #444, decisão 4 do protótipo V2): quem tem
@@ -33,10 +33,10 @@ function chave(d: Date): string {
 }
 
 /** Dias úteis de `de` a `ate` (AAAA-MM-DD), os dois inclusive. */
-export function diasUteisEntre(de: string, ate: string): number {
+export function diasUteisEntre(de: string, ate: string, feriados?: FeriadosDoMes): number {
   let n = 0;
   for (let d = data(de); chave(d) <= ate; d.setDate(d.getDate() + 1)) {
-    if (diaUtil(d)) n++;
+    if (diaUtil(d, feriados)) n++;
   }
   return n;
 }
@@ -55,23 +55,23 @@ export interface RegraDoPeriodo {
  * os dias úteis de segunda a domingo dentro do mês (o servidor já corta no dia 1), esperado = os que
  * já passaram, contando hoje.
  */
-export function regraDoPeriodo(r: Pick<RankingEquipe, 'periodo' | 'mes' | 'inicio' | 'hoje'>): RegraDoPeriodo {
+export function regraDoPeriodo(r: Pick<RankingEquipe, 'periodo' | 'mes' | 'inicio' | 'hoje' | 'feriados'>): RegraDoPeriodo {
   const hoje = data(r.hoje);
-  const doMes = diasUteis(r.mes, hoje);
+  const doMes = diasUteis(r.mes, hoje, r.feriados);
   if (r.periodo === 'mes') {
     return { fracaoDaMeta: 1, esperado: Math.round(doMes.ritmo), texto: `esperado até hoje: ${Math.round(doMes.ritmo)}%` };
   }
   if (r.periodo === 'hoje') {
-    if (!diaUtil(hoje) || doMes.total === 0) return { fracaoDaMeta: null, esperado: 0, texto: 'hoje não é dia útil' };
+    if (!diaUtil(hoje, r.feriados) || doMes.total === 0) return { fracaoDaMeta: null, esperado: 0, texto: 'hoje não é dia útil' };
     return { fracaoDaMeta: 1 / doMes.total, esperado: 100, texto: 'meta do dia' };
   }
   const domingo = new Date(data(r.inicio));
   domingo.setDate(domingo.getDate() + ((7 - domingo.getDay()) % 7));
   const fimDoMes = new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0);
   const fim = chave(domingo < fimDoMes ? domingo : fimDoMes);
-  const daSemana = diasUteisEntre(r.inicio, fim);
+  const daSemana = diasUteisEntre(r.inicio, fim, r.feriados);
   if (daSemana === 0 || doMes.total === 0) return { fracaoDaMeta: null, esperado: 0, texto: 'semana sem dia útil' };
-  const passados = diasUteisEntre(r.inicio, r.hoje);
+  const passados = diasUteisEntre(r.inicio, r.hoje, r.feriados);
   const esperado = Math.round((passados / daSemana) * 100);
   return { fracaoDaMeta: daSemana / doMes.total, esperado, texto: `esperado até hoje: ${esperado}%` };
 }

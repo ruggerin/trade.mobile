@@ -23,7 +23,7 @@ import { situacaoDoCliente } from '../lib/carteira';
 import { textoDoTituloParaCliente } from '../lib/financeiroCliente';
 import { ehErroDeRede } from '../lib/db/database';
 import { avisoDoCliente, chipsDoCliente, DIAS_SEM_COMPRA_PADRAO, resumoComercial, textoUltimaCompra } from '../lib/carteiraVendedor';
-import { diaMes } from '../lib/pedidoLoja';
+import { diaMes, diaMesInstante } from '../lib/pedidoLoja';
 import { seloReposicaoDoPedido } from '../lib/reposicao';
 import { apiClient } from '../lib/api/client';
 import { ImagemAutenticada } from '../components/ImagemAutenticada';
@@ -648,7 +648,7 @@ function PedidoErp({ pedido: p, aberto, onAlternar, primeiro }: { pedido: Pedido
           <Text style={s.pedidoData}>{diaMes(p.data_pedido)}</Text>
           <Text style={s.pedidoSub} numberOfLines={1}>
             Faturado · {p.numero_nf ? `NF ${p.numero_nf}` : `pedido ${p.numero_pedido}`}
-            {p.entregue_em ? ` · entregue em ${diaMes(p.entregue_em.slice(0, 10))}` : ''}
+            {p.entregue_em ? ` · entregue em ${diaMesInstante(p.entregue_em)}` : ''}
           </Text>
         </View>
         <Etiqueta nivel={p.status === 'ENTREGUE' ? 'info' : p.status === 'ATRASADO' ? 'impede' : 'avisa'}>{STATUS_ERP[p.status]}</Etiqueta>

@@ -68,7 +68,7 @@ export function DesempenhoScreen({ navigation }: Props) {
             <Text style={s.linhaTexto}>Metas do mês</Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: espaco.sm }}>
               <Text style={s.sub}>{Math.round(metaValor.percentual ?? 0)}% da meta{metaValor.indicador === 'valor' ? ' de valor' : ''}</Text>
-              <SeloSituacao situacao={situacaoMeta(metaValor, diasUteis(periodo, new Date()))} />
+              <SeloSituacao situacao={situacaoMeta(metaValor, diasUteis(periodo, new Date(), metasQuery.data?.feriados))} />
             </View>
           </View>
           <MaterialCommunityIcons name="chevron-right" size={22} color={cores.textoTerciario} />
