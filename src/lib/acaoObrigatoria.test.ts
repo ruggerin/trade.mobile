@@ -1,5 +1,15 @@
 import type { SortimentoPontoVenda, TipoRegistro } from '../types/api';
-import { acaoConcluida, acaoValeNestaVisita, produtosDaListaGuiada, progressoLista, juntarUltimosRegistros, valeParaMim } from './acaoObrigatoria';
+import {
+  acaoConcluida,
+  acaoValeNestaVisita,
+  entraNasAcoes,
+  obrigatoriasQueTravam,
+  obrigatorioParaMim,
+  produtosDaListaGuiada,
+  progressoLista,
+  juntarUltimosRegistros,
+  valeParaMim,
+} from './acaoObrigatoria';
 
 // docs/40-ACAO-OBRIGATORIA-LOJA-REDE.md §4.
 const tipo = (over: Partial<TipoRegistro>) =>
@@ -245,5 +255,54 @@ describe('"para quem" do formulário (docs/145)', () => {
     expect(valeParaMim({ vale_para_mim: false })).toBe(false);
     expect(valeParaMim({ vale_para_mim: true })).toBe(true);
     expect(valeParaMim({})).toBe(true);
+  });
+});
+
+// Chamado #91 (docs/180): "Obrigatório para" — perfis/promotores para quem o formulário trava o fim.
+describe('obrigatório para a pessoa', () => {
+  const formulario = (over: Partial<TipoRegistro>) =>
+    ({ id: 'f1', descricao: 'Pesquisa de preço', acao_obrigatoria: false, escopo_acao: null, granularidade_padrao: null, ...over }) as TipoRegistro;
+
+  it('só true explícito vale; servidor ou cache antigo sem o campo = como antes', () => {
+    expect(obrigatorioParaMim(formulario({}))).toBe(false);
+    expect(obrigatorioParaMim(formulario({ obrigatorio_para_mim: false }))).toBe(false);
+    expect(obrigatorioParaMim(formulario({ obrigatorio_para_mim: true }))).toBe(true);
+  });
+
+  it('sem Ação: entra nas Ações de toda visita de quem está na lista, e de mais ninguém', () => {
+    expect(entraNasAcoes(formulario({ obrigatorio_para_mim: true }), pdv('l1', null), semCampanha)).toBe(true);
+    expect(entraNasAcoes(formulario({ obrigatorio_para_mim: false }), pdv('l1', null), semCampanha)).toBe(false);
+    expect(entraNasAcoes(formulario({}), pdv('l1', null), semCampanha)).toBe(false);
+  });
+
+  it('com Ação: continua com o escopo dela (só trava onde a Ação aparece)', () => {
+    const t = formulario({ acao_obrigatoria: true, escopo_acao: 'LOJA_REDE', redes_lojas_uuids: ['atacadao'], obrigatorio_para_mim: true });
+    expect(entraNasAcoes(t, pdv('l1', 'atacadao'), semCampanha)).toBe(true);
+    expect(entraNasAcoes(t, pdv('l2', 'mundial'), semCampanha)).toBe(false);
+    // Ação de sempre, sem "obrigatório para": entra como antes.
+    expect(entraNasAcoes(formulario({ acao_obrigatoria: true, escopo_acao: 'SEMPRE' }), pdv('l1', null), semCampanha)).toBe(true);
+  });
+
+  it('trava só o que é obrigatório para a pessoa e ainda não tem registro', () => {
+    const obrigatoria = formulario({ id: 'f1', obrigatorio_para_mim: true });
+    const feita = formulario({ id: 'f2', obrigatorio_para_mim: true });
+    const acaoComum = formulario({ id: 'f3', acao_obrigatoria: true, escopo_acao: 'SEMPRE' });
+    const registros = new Map([['f2', [{ produtoAuditoriaUuid: null }]]]);
+    expect(obrigatoriasQueTravam([obrigatoria, feita, acaoComum], registros).map((t) => t.id)).toEqual(['f1']);
+  });
+
+  it('com lista guiada, trava até a lista inteira estar feita', () => {
+    const lista = formulario({
+      id: 'f4',
+      obrigatorio_para_mim: true,
+      granularidade_padrao: 'PRODUTO',
+      lista_produtos_origem: 'FIXA',
+      produtos_predefinidos: [
+        { id: 'p1', descricao: 'A', codigo_barras: null, codigo_externo: null },
+        { id: 'p2', descricao: 'B', codigo_barras: null, codigo_externo: null },
+      ],
+    });
+    expect(obrigatoriasQueTravam([lista], new Map([['f4', [{ produtoAuditoriaUuid: 'p1' }]]])).map((t) => t.id)).toEqual(['f4']);
+    expect(obrigatoriasQueTravam([lista], new Map([['f4', [{ produtoAuditoriaUuid: 'p1' }, { produtoAuditoriaUuid: 'p2' }]]]))).toEqual([]);
   });
 });

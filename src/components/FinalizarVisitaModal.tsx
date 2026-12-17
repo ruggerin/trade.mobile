@@ -12,8 +12,11 @@ interface FinalizarVisitaModalProps {
   totalObrigatorias: number;
   nRupturas: number;
   faltando: string[];
-  /** Obrigatórios que travam o check-out (DIRECIONAMENTO_BLOQUEIA_CHECKOUT). Com algum, não dá pra finalizar. */
-  bloqueados?: string[];
+  /**
+   * Obrigatórios que travam o check-out (DIRECIONAMENTO_BLOQUEIA_CHECKOUT e "Obrigatório para",
+   * docs/180). Com algum, não dá pra finalizar. Item com `onPreencher` ganha o botão "Preencher".
+   */
+  bloqueados?: ItemBloqueado[];
   enviando: boolean;
   lojaNome?: string;
   /**
@@ -26,6 +29,12 @@ interface FinalizarVisitaModalProps {
   onCancelar: () => void;
   /** `usarSaida` = finalizar no horário da saída detectada. */
   onConfirmar: (usarSaida: boolean) => void;
+}
+
+export type ItemBloqueado = string | { rotulo: string; onPreencher?: () => void };
+
+function rotuloBloqueado(item: ItemBloqueado): string {
+  return typeof item === 'string' ? item : item.rotulo;
 }
 
 const TEMPO_SEGURAR_MS = 800;
@@ -188,13 +197,26 @@ export function FinalizarVisitaModal({
                 <MaterialCommunityIcons name="lock-outline" size={16} color={vermelho[800]} />
                 <Text style={styles.bloqueadoTitulo}>Obrigatório para finalizar</Text>
               </View>
-              <Text style={styles.bloqueadoTexto}>A empresa exige estes formulários antes do check-out:</Text>
-              {bloqueados.map((item) => (
-                <View key={item} style={styles.faltandoLinha}>
-                  <View style={[styles.faltandoPonto, { backgroundColor: vermelho[600] }]} />
-                  <Text style={[styles.faltandoTexto, { color: vermelho[800] }]}>{item}</Text>
-                </View>
-              ))}
+              <Text style={styles.bloqueadoTexto}>A empresa exige estes formulários antes de finalizar a visita:</Text>
+              {bloqueados.map((item) => {
+                const preencher = typeof item === 'string' ? undefined : item.onPreencher;
+                return (
+                  <View key={rotuloBloqueado(item)} style={styles.faltandoLinha}>
+                    <View style={[styles.faltandoPonto, { backgroundColor: vermelho[600] }]} />
+                    <Text style={[styles.faltandoTexto, { color: vermelho[800], flex: 1 }]}>{rotuloBloqueado(item)}</Text>
+                    {preencher && (
+                      <Pressable
+                        style={styles.botaoPreencher}
+                        onPress={preencher}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Preencher ${rotuloBloqueado(item)}`}
+                      >
+                        <Text style={styles.botaoPreencherTexto}>Preencher</Text>
+                      </Pressable>
+                    )}
+                  </View>
+                );
+              })}
             </View>
           )}
 
@@ -298,6 +320,17 @@ const styles = StyleSheet.create({
   bloqueadoCabecalho: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   bloqueadoTitulo: { fontSize: 14, fontWeight: '700', color: vermelho[800] },
   bloqueadoTexto: { fontSize: 13, color: vermelho[800] },
+  botaoPreencher: {
+    minHeight: 36,
+    paddingHorizontal: espaco.md,
+    borderRadius: raio.md,
+    borderWidth: 1,
+    borderColor: vermelho[200],
+    backgroundColor: cores.fundoCard,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  botaoPreencherTexto: { fontSize: 13, fontWeight: '700', color: vermelho[800] },
   botaoSegurar: {
     minHeight: 56,
     borderRadius: raio.lg,
