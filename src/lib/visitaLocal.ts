@@ -25,6 +25,7 @@ import {
   type VisitaLocal,
 } from './db/filaVisitas';
 import { processarFilaEnvio } from './filaEnvio';
+import { obrigatoriasPendentesDaVisita } from './obrigatoriasDaVisita';
 
 export type { VisitaLocal } from './db/filaVisitas';
 export type { RegistroLocal } from './db/filaRegistros';
@@ -164,6 +165,11 @@ export interface FinalizarVisitaLocalParams {
   usarSaidaDetectada?: boolean;
   /** Ciente nas ocorrências e desfecho da visita do vendedor (docs/161) — vão no check-out. */
   encerramento?: EncerramentoVisita | null;
+  /**
+   * A tela já travou o fim pelos formulários "obrigatório para" (chamado #91, docs/180) — é a tela da
+   * visita, que mostra a lista com "Preencher". Sem isto (qualquer outro caminho) a trava confere aqui.
+   */
+  obrigatoriasConferidas?: boolean;
 }
 
 /**
@@ -179,12 +185,34 @@ export class RascunhosPendentesError extends Error {
   }
 }
 
+/**
+ * Formulário "obrigatório para" a pessoa ainda sem preencher (chamado #91, docs/180): a visita não
+ * finaliza por nenhum caminho. Quem chama manda o promotor para a visita, onde ele preenche.
+ */
+export class ObrigatoriasPendentesError extends Error {
+  constructor(readonly formularios: string[]) {
+    super(
+      formularios.length === 1
+        ? `Falta preencher o formulário obrigatório "${formularios[0]}".`
+        : `Faltam ${formularios.length} formulários obrigatórios: ${formularios.join(', ')}.`,
+    );
+    this.name = 'ObrigatoriasPendentesError';
+  }
+}
+
 export async function finalizarVisitaLocal(params: FinalizarVisitaLocalParams): Promise<void> {
   const rascunhos = await listarRascunhosRegistro(params.visitaLocalId);
   if (rascunhos.length > 0) {
     const fotos = rascunhos.reduce((n, r) => n + r.dados.imagensUri.length, 0);
     registrarEvento('visita_finalizada', { bloqueada: 'rascunhos_pendentes', rascunhos: rascunhos.length, fotos }, params.visitaLocalId);
     throw new RascunhosPendentesError(rascunhos.length, fotos);
+  }
+  if (!params.obrigatoriasConferidas) {
+    const faltando = await obrigatoriasPendentesDaVisita(params.visitaLocalId);
+    if (faltando.length > 0) {
+      registrarEvento('visita_finalizada', { bloqueada: 'obrigatorias_pendentes', formularios: faltando.length }, params.visitaLocalId);
+      throw new ObrigatoriasPendentesError(faltando.map((t) => t.descricao));
+    }
   }
   console.log(`[fila] promotor tocou em Finalizar (visita ${params.visitaLocalId})`);
   registrarEvento('visita_finalizada', { saidaDetectada: params.usarSaidaDetectada ?? false }, params.visitaLocalId);

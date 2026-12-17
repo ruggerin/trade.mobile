@@ -23,7 +23,7 @@ import type { OrdemServico } from '../types/api';
 import { conferirOsAntesDoCheckin, OsJaRealizadaError } from '../lib/osConcluida';
 import { saidaParaOsEncerrada } from '../lib/visitaAvulsa';
 import { listarOsConcluidasLocal } from '../lib/db/osConcluidasLocal';
-import { buscarVisitaEmAndamento, finalizarVisitaLocal, iniciarVisitaLocal, RascunhosPendentesError, VisitaEmAndamentoError } from '../lib/visitaLocal';
+import { buscarVisitaEmAndamento, finalizarVisitaLocal, iniciarVisitaLocal, ObrigatoriasPendentesError, RascunhosPendentesError, VisitaEmAndamentoError } from '../lib/visitaLocal';
 import { amber, cores, espaco, indigo, neutro, raio as raioUI, sombraCard, tipografia, verde } from '../theme';
 
 type Props = NativeStackScreenProps<PontosVendaStackParamList, 'PontoVendaCheckin'>;
@@ -129,6 +129,22 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
         Alert.alert(
           'Formulário sem enviar',
           `${err.message} Termine ou descarte ${err.quantidade === 1 ? 'ele' : 'eles'} na visita da ${visitaEmAndamento?.pontoVenda.fantasia ?? 'outra loja'} antes de finalizar.`,
+          [
+            { text: 'Agora não', style: 'cancel' },
+            {
+              text: 'Abrir a visita',
+              onPress: () => visitaEmAndamento && navigation.navigate('VisitaAndamento', { visitaLocalId: visitaEmAndamento.id }),
+            },
+          ],
+        );
+        return;
+      }
+      if (err instanceof ObrigatoriasPendentesError) {
+        // Chamado #91 (docs/180): o "Obrigatório para" trava o fim também por aqui. Na visita fica a
+        // lista com "Preencher".
+        Alert.alert(
+          'Formulário obrigatório',
+          `${err.message} Preencha na visita da ${visitaEmAndamento?.pontoVenda.fantasia ?? 'outra loja'} antes de finalizar.`,
           [
             { text: 'Agora não', style: 'cancel' },
             {

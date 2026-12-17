@@ -859,6 +859,8 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
         latitude: coords.latitude,
         longitude: coords.longitude,
         obrigatorias: { feitas: feitasObrigatorias, total: totalObrigatorias },
+        // A trava do "Obrigatório para" (docs/180) já é a do FinalizarVisitaModal, com "Preencher".
+        obrigatoriasConferidas: true,
         usarSaidaDetectada,
         ...(encerramento ? { encerramento } : {}),
       });
