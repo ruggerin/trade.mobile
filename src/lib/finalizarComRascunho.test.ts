@@ -9,6 +9,7 @@ jest.mock('./db/filaAcompanhamentos', () => ({ criarRespostaLocal: jest.fn() }))
 jest.mock('./api/visitas', () => ({ cancelarRegistro: jest.fn(), cancelarVisita: jest.fn() }));
 jest.mock('./db/filaRegistros', () => ({}));
 jest.mock('./db/filaVisitas', () => ({ finalizarVisitaLocal: (...a: unknown[]) => mockFinalizarDb(...(a as [])) }));
+jest.mock('./obrigatoriasDaVisita', () => ({ obrigatoriasPendentesDaVisita: jest.fn(async () => []) }));
 jest.mock('./filaEnvio', () => ({ processarFilaEnvio: jest.fn(async () => ({})) }));
 
 import { finalizarVisitaLocal, RascunhosPendentesError } from './visitaLocal';

@@ -352,6 +352,9 @@ export interface TipoRegistro {
   // (formulário pedido em OS continua abrindo). Ausente (servidor/cache antigo) = vale.
   perfis_uuids?: string[];
   vale_para_mim?: boolean;
+  // "Obrigatório para" (chamado #91, docs/180): o servidor já resolve para quem pediu. true = este
+  // formulário trava o fim da visita (onde a Ação vale, se for Ação). Ausente (servidor/cache antigo) = não.
+  obrigatorio_para_mim?: boolean;
   // Intervalo entre cobranças da Ação, em dias (docs/80 §5.2) — 0/ausente = toda visita.
   intervalo_dias?: number;
   // Lista predefinida de produtos (granularidade PRODUTO) — com ela, as opções de vínculo são só

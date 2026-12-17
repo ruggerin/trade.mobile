@@ -10,7 +10,7 @@ import { AbasLoja, type AbaLoja } from '../components/AbasLoja';
 import { ComentariosRegistroModal } from '../components/ComentariosRegistroModal';
 import { PainelLoja, type AbaPainelLoja } from '../components/PainelLoja';
 import { ConfirmarRupturaModal } from '../components/ConfirmarRupturaModal';
-import { FinalizarVisitaModal } from '../components/FinalizarVisitaModal';
+import { FinalizarVisitaModal, type ItemBloqueado } from '../components/FinalizarVisitaModal';
 import { ProdutoDetalheModal, type ProdutoDetalhe } from '../components/ProdutoDetalheModal';
 import { VisitaConcluida, type ResumoVisita } from '../components/VisitaConcluida';
 import { PontosDaVisita } from '../components/pontos/PontosDaVisita';
@@ -40,7 +40,7 @@ import { buscarSortimento } from '../lib/api/sortimentoPontoVenda';
 import { lerUltimosRegistrosCache, lerUltimosRegistrosNaFila } from '../lib/db/ultimosRegistrosCache';
 import { listarTiposRegistro } from '../lib/api/tiposRegistro';
 import { useAuth } from '../lib/auth/AuthContext';
-import { acaoConcluida, acaoValeNestaVisita, juntarUltimosRegistros, progressoLista, valeParaMim } from '../lib/acaoObrigatoria';
+import { acaoConcluida, entraNasAcoes, formulariosDaOsForaDaPessoa, juntarUltimosRegistros, obrigatoriasQueTravam, obrigatorioParaMim, progressoLista, valeParaMim } from '../lib/acaoObrigatoria';
 import { motivoExclusaoVisita } from '../lib/db/filaVisitas';
 import { descartarRascunhoRegistro, listarRascunhosRegistro, type RascunhoRegistro } from '../lib/db/rascunhosRegistro';
 import { resumoRascunho } from '../lib/rascunhoRegistro';
@@ -495,7 +495,9 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
   );
   // Formulário sem ícone não aparece pro promotor (pedido explícito — o ícone é o que identifica
   // o formulário na lista/ações). Só o tipo de ruptura escapa dessa regra, ver tipoRuptura.
-  const tiposRegistro = useMemo(() => tiposRegistroAtivos.filter((t) => !!t.icone), [tiposRegistroAtivos]);
+  // Formulário obrigatório para a pessoa (docs/180) entra mesmo sem ícone: senão travaria o fim da
+  // visita sem ter como preencher.
+  const tiposRegistro = useMemo(() => tiposRegistroAtivos.filter((t) => !!t.icone || obrigatorioParaMim(t)), [tiposRegistroAtivos]);
   // Dropdown de "Registro geral" — só os tipos que podem aparecer soltos (decisão 8 de
   // docs/20-FORMULARIO-DINAMICO-CAMPANHA.md). Um tipo com disponivel_registro_livre=false ainda
   // aparece normalmente via Ação obrigatória (acoesPendentes, abaixo usa `tiposRegistro` cheio,
@@ -568,8 +570,9 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
   });
   const acoesPendentes = useMemo(
     () =>
+      // Ações de sempre + formulários "obrigatório para" a pessoa (chamado #91, docs/180).
       tiposRegistro.filter((t) =>
-        acaoValeNestaVisita(t, pontoVenda, campanhasDaVisita, sortimentoQuery.data, {
+        entraNasAcoes(t, pontoVenda, campanhasDaVisita, sortimentoQuery.data, {
           ultimosRegistros: ultimosRegistrosQuery.data,
           inicioVisita: visita?.inicioEm,
         }),
@@ -856,6 +859,8 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
         latitude: coords.latitude,
         longitude: coords.longitude,
         obrigatorias: { feitas: feitasObrigatorias, total: totalObrigatorias },
+        // A trava do "Obrigatório para" (docs/180) já é a do FinalizarVisitaModal, com "Preencher".
+        obrigatoriasConferidas: true,
         usarSaidaDetectada,
         ...(encerramento ? { encerramento } : {}),
       });
@@ -1193,7 +1198,8 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
     () => [
       ...reposicoesAbertas.map((r) => (r.continuacao ? 'Repor o que ficou da última visita' : 'Repor o que chegou')),
       ...acoesPendentes
-        .filter((a) => !acaoConcluida(a, registrosPorTipoRegistro.get(a.id) ?? [], sortimentoQuery.data))
+        // "Obrigatório para" (docs/180) sai daqui e vai pra `bloqueandoFinalizar`.
+        .filter((a) => !obrigatorioParaMim(a) && !acaoConcluida(a, registrosPorTipoRegistro.get(a.id) ?? [], sortimentoQuery.data))
         .map((a) => {
           // Lista de produtos: nomeia quanto falta ("Pesquisa de Preço (2 de 4)").
           const progresso = progressoLista(a, (registrosPorTipoRegistro.get(a.id) ?? []).map((r) => r.produtoAuditoriaUuid), sortimentoQuery.data);
@@ -1208,7 +1214,33 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
   );
   // Mesma regra do servidor (VisitaController::checkout): com DIRECIONAMENTO_BLOQUEIA_CHECKOUT, o
   // check-out seria recusado depois, com o promotor já fora da loja — então trava aqui.
-  const bloqueandoFinalizar = bloqueiaCheckout ? formulariosObrigatoriosPendentes : [];
+  // "Obrigatório para" (chamado #91, docs/180): o formulário obrigatório para esta pessoa trava o fim
+  // da visita sempre (offline, com o catálogo baixado), com atalho para preencher.
+  const obrigatoriasDaPessoa = useMemo(
+    () => obrigatoriasQueTravam(acoesPendentes, registrosPorTipoRegistro, sortimentoQuery.data),
+    [acoesPendentes, registrosPorTipoRegistro, sortimentoQuery.data],
+  );
+  const bloqueandoFinalizar: ItemBloqueado[] = [
+    // Formulário da OS que também é "obrigatório para" a pessoa entra uma vez só, com "Preencher".
+    ...(bloqueiaCheckout
+      ? formulariosDaOsForaDaPessoa(
+          formulariosPendentesOS.filter((f) => f.obrigatorio),
+          obrigatoriasDaPessoa,
+        ).map((f) => tipoRegistroPorUuid.get(f.tipo_registro.id)?.descricao ?? 'Formulário obrigatório')
+      : []),
+    ...obrigatoriasDaPessoa.map((a) => {
+      const progresso = progressoLista(a, (registrosPorTipoRegistro.get(a.id) ?? []).map((r) => r.produtoAuditoriaUuid), sortimentoQuery.data);
+      return {
+        rotulo: progresso ? `${a.descricao} (${progresso.feitos} de ${progresso.total})` : a.descricao,
+        onPreencher: () => {
+          setFinalizarAberto(false);
+          setAba('ACOES');
+          // Ação de um card por linha (docs/103): a pessoa escolhe a linha na aba Ações.
+          if (!nivelDoCardPorLinha(a)) abrirModalAcao(a);
+        },
+      };
+    }),
+  ];
   const nRupturasFinalizar = registrosLocais.filter((r) => r.ruptura).length;
 
   function confirmarDescarte() {
@@ -1603,6 +1635,7 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
                             icone={acao.icone}
                             nome={nomeDoCardDaLinha(acao.descricao, l)}
                             sub={emAndamento ? 'Em andamento' : acao.exige_foto ? 'Exige foto' : undefined}
+                            tag={obrigatorioParaMim(acao) ? { label: 'Obrigatório para finalizar', obrigatoria: true } : undefined}
                             registros={registrosDaLinha(doFormulario, nivel, l.uuid)}
                             onPress={() => abrirLinhaDaAcao(acao, l)}
                           />
@@ -1617,6 +1650,7 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
                     icone={acao.icone}
                     nome={acao.descricao}
                     sub={acao.exige_foto ? 'Exige foto' : undefined}
+                    tag={obrigatorioParaMim(acao) ? { label: 'Obrigatório para finalizar', obrigatoria: true } : undefined}
                     registros={registrosPorTipoRegistro.get(acao.id) ?? []}
                     progresso={progressoLista(acao, (registrosPorTipoRegistro.get(acao.id) ?? []).map((r) => r.produtoAuditoriaUuid), sortimentoQuery.data)}
                     onPress={() => abrirModalAcao(acao)}

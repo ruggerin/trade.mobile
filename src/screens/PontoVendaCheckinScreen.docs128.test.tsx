@@ -51,6 +51,7 @@ jest.mock('../lib/visitaLocal', () => ({
   buscarVisitaEmAndamento: jest.fn(async () => null),
   finalizarVisitaLocal: jest.fn(),
   iniciarVisitaLocal: jest.fn(async () => ({ id: 'visita-local-nova' })),
+  ObrigatoriasPendentesError: class extends Error {},
   RascunhosPendentesError: class extends Error {},
   VisitaEmAndamentoError: class extends Error {},
 }));
