@@ -49,6 +49,15 @@ describe('destinoDaNotificacao (Praxis #602): o mesmo mapa do push e da central'
     });
   });
 
+  it('material de apoio: aba própria, dentro dos Planogramas, ou nenhum destino (tarefa #604)', () => {
+    const dados = { tipo: 'material_apoio', material_id: 'm-1' };
+    const detalhe = { screen: 'MaterialApoioDetalhe', params: { materialId: 'm-1' } };
+    expect(destinoDaNotificacao(dados, [...PROMOTOR, 'MaterialApoio'])).toEqual({ tipo: 'navegar', aba: 'MaterialApoio', params: detalhe });
+    expect(destinoDaNotificacao(dados, [...PROMOTOR, 'Planogramas'])).toEqual({ tipo: 'navegar', aba: 'Planogramas', params: detalhe });
+    expect(destinoDaNotificacao(dados, PROMOTOR)).toEqual({ tipo: 'nenhum' });
+    expect(destinoDaNotificacao(dados, [...VENDAS, 'Planogramas'])).toEqual({ tipo: 'nenhum' });
+  });
+
   it('tipo desconhecido ou sem ids: nenhum destino (nunca erro)', () => {
     expect(destinoDaNotificacao({ tipo: 'algo_novo' }, PROMOTOR)).toEqual({ tipo: 'nenhum' });
     expect(destinoDaNotificacao({ tipo: 'pedido' }, PROMOTOR)).toEqual({ tipo: 'nenhum' });

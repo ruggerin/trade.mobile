@@ -22,6 +22,8 @@ import { FaixaSemana, type MarcaDia } from '../components/FaixaSemana';
 import { buscarPontuacaoHoje } from '../lib/api/xp';
 import { formatarXp, xpVisivel } from '../lib/xp';
 import { planogramaLigado } from '../lib/planograma';
+import { entradaMaterial } from '../lib/materialApoio';
+import { useMaterialApoio } from '../lib/useMaterialApoio';
 import { buscarPontoVenda, listarPontosVenda } from '../lib/api/pontosVenda';
 import { useAuth } from '../lib/auth/AuthContext';
 import { useEstaOnline } from '../lib/network';
@@ -351,6 +353,15 @@ export function AgendaScreen({ navigation }: Props) {
 
   const navegacaoAbas = navigation.getParent<NavigationProp<MainTabsParamList>>();
 
+  // Material de apoio (tarefa #604): com o planograma desligado o atalho vira "Material" (com o selo
+  // de novos e obrigatórios); com os dois ligados ele mora dentro da aba Planogramas.
+  const material = useMaterialApoio();
+  const entradaDoMaterial = entradaMaterial(usuario);
+  const irParaMaterial = () =>
+    entradaDoMaterial === 'aba'
+      ? navegacaoAbas?.navigate('MaterialApoio', { screen: 'MaterialApoioLista' })
+      : navegacaoAbas?.navigate('Planogramas', { screen: 'MaterialApoioLista' });
+
   // Reposição depois da entrega (docs/173 §2): bloco âmbar no card da loja e, no topo, as que não
   // estão na rota de hoje (visita extra e atrasada, que não some até alguém repor).
   const reposicoes = useReposicoes(usuario);
@@ -484,6 +495,21 @@ export function AgendaScreen({ navigation }: Props) {
                 </View>
               )}
 
+              {entradaDoMaterial !== 'nenhuma' && material.pendentes.length > 0 && (
+                <View style={styles.avisoMaterial}>
+                  <MaterialCommunityIcons name="alert-outline" size={18} color={vermelho[700]} />
+                  <Text style={styles.avisoMaterialTexto}>
+                    <Text style={styles.avisoMaterialNegrito}>
+                      {material.pendentes.length} {material.pendentes.length > 1 ? 'leituras obrigatórias' : 'leitura obrigatória'}
+                    </Text>{' '}
+                    no Material de apoio.{' '}
+                    <Text style={styles.avisoMaterialLink} onPress={irParaMaterial} accessibilityRole="link">
+                      Ver agora
+                    </Text>
+                  </Text>
+                </View>
+              )}
+
               <View style={styles.atalhosLinha}>
                 <AtalhoBotao
                   icone="plus"
@@ -491,13 +517,18 @@ export function AgendaScreen({ navigation }: Props) {
                   onPress={() => navigation.navigate('NovoCompromisso')}
                 />
                 <AtalhoBotao icone="storefront-outline" label="Lojas" onPress={() => navegacaoAbas?.navigate('PontosVenda')} />
-                {/* Some com PLANOGRAMA_HABILITADO desligado (tarefa #603); os outros dois dividem a linha. */}
-                {planogramaLigado(usuario) && (
+                {/* Some com PLANOGRAMA_HABILITADO desligado (tarefa #603); os outros dois dividem a linha.
+                    Com o Material de apoio ligado (tarefa #604), o lugar vira "Material". */}
+                {planogramaLigado(usuario) ? (
                   <AtalhoBotao
                     icone="view-grid-outline"
                     label="Planogramas"
                     onPress={() => navegacaoAbas?.navigate('Planogramas')}
                   />
+                ) : (
+                  entradaDoMaterial === 'aba' && (
+                    <AtalhoBotao icone="book-open-variant" label="Material" selo={material.selo} onPress={irParaMaterial} />
+                  )
                 )}
               </View>
 
@@ -620,15 +651,23 @@ function AtalhoBotao({
   icone,
   label,
   onPress,
+  selo = 0,
 }: {
   icone: keyof typeof MaterialCommunityIcons.glyphMap;
   label: string;
   onPress: () => void;
+  /** Número no canto do ícone (Material de apoio: novos e obrigatórios). 0 = sem selo. */
+  selo?: number;
 }) {
   return (
     <Pressable style={({ pressed }) => [styles.atalhoBotao, pressed && styles.atalhoBotaoPressionado]} onPress={onPress}>
       <View style={styles.atalhoIcone}>
         <MaterialCommunityIcons name={icone} size={20} color={cores.primaria} />
+        {selo > 0 && (
+          <View style={styles.atalhoSelo}>
+            <Text style={styles.atalhoSeloTexto}>{selo > 99 ? '99+' : selo}</Text>
+          </View>
+        )}
       </View>
       <Text style={styles.atalhoTexto}>{label}</Text>
     </Pressable>
@@ -1045,6 +1084,48 @@ const styles = StyleSheet.create({
     backgroundColor: cores.primariaClara,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  atalhoSelo: {
+    position: 'absolute',
+    top: -6,
+    right: -8,
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 4,
+    borderRadius: raio.pill,
+    backgroundColor: amber[500],
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  atalhoSeloTexto: {
+    fontSize: 10,
+    fontWeight: '900',
+    color: neutro[900],
+  },
+  avisoMaterial: {
+    flexDirection: 'row',
+    gap: espaco.sm,
+    alignItems: 'flex-start',
+    marginHorizontal: espaco.lg,
+    marginTop: espaco.lg,
+    padding: espaco.md,
+    borderRadius: raio.md,
+    borderWidth: 1,
+    borderColor: cores.erroBorda,
+    backgroundColor: cores.erroFundo,
+  },
+  avisoMaterialTexto: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 18,
+    color: vermelho[700],
+  },
+  avisoMaterialNegrito: {
+    fontWeight: '700',
+  },
+  avisoMaterialLink: {
+    fontWeight: '700',
+    textDecorationLine: 'underline',
   },
   atalhoTexto: {
     fontSize: 12,

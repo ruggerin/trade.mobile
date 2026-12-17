@@ -29,6 +29,8 @@ export interface Empresa {
   plano_acao_no_app?: boolean;
   // Planogramas (tarefa #603, PLANOGRAMA_HABILITADO): false = some a aba e o atalho da Agenda. Ausente = ligado.
   planograma_habilitado?: boolean;
+  // Material de apoio (tarefa #604, MATERIAL_APOIO_HABILITADO): true = entrada no app. Ausente = desligado.
+  material_apoio_habilitado?: boolean;
   ativo: boolean;
 }
 

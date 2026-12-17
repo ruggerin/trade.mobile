@@ -23,6 +23,8 @@ export type DadosNotificacao = {
   // Etapa de plano de ação com o usuário (docs/172).
   etapa_id?: string;
   correcao_id?: string;
+  // Material de apoio publicado (tarefa #604).
+  material_id?: string;
 };
 
 export type Destino =
@@ -74,6 +76,14 @@ export function destinoDaNotificacao(dados: DadosNotificacao | null | undefined,
           ? { tipo: 'navegar', aba: 'PontosVenda', params: { screen: 'PontosVendaLista' } }
           : { tipo: 'nenhum' };
       return vendas && dados.ponto_venda_id ? { tipo: 'cliente', pontoVendaId: dados.ponto_venda_id, params: {}, reserva: lista } : lista;
+    }
+    case 'material_apoio': {
+      // Tarefa #604: o detalhe do material, na aba dele (planograma desligado) ou dentro dos Planogramas.
+      // Desligado ou modo vendas: nenhum destino, o toque só abre o app.
+      const aba = abas.includes('MaterialApoio') ? 'MaterialApoio' : abas.includes('Planogramas') && !vendas ? 'Planogramas' : null;
+      return aba && dados.material_id
+        ? { tipo: 'navegar', aba, params: { screen: 'MaterialApoioDetalhe', params: { materialId: dados.material_id } } }
+        : { tipo: 'nenhum' };
     }
     default:
       return { tipo: 'nenhum' };

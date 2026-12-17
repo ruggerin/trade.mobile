@@ -366,6 +366,19 @@ async function abrirEMigrar(): Promise<SQLite.SQLiteDatabase> {
       criado_em TEXT NOT NULL
     );
 
+    -- Material de apoio lido / "Li e entendi" sem internet (tarefa #604). id =
+    -- usuario:material:acao:versao (tocar de novo não duplica; arquivo trocado é outra leitura).
+    -- Sai quando o servidor aceita ou recusa de vez. Ver lib/db/filaMaterialApoio.ts.
+    CREATE TABLE IF NOT EXISTS fila_material_apoio (
+      id TEXT PRIMARY KEY NOT NULL,
+      usuario_id TEXT NOT NULL,
+      material_id TEXT NOT NULL,
+      acao TEXT NOT NULL,
+      versao INTEGER NOT NULL,
+      em TEXT NOT NULL,
+      criado_em TEXT NOT NULL
+    );
+
     -- Etapa de plano de ação concluída, travada ou "não se aplica" no aparelho (docs/172). id =
     -- uuid_aparelho (reenviar não movimenta de novo). Sai quando o servidor aceita ou recusa de vez;
     -- ERRO = recusa de regra. As fotos ficam na pasta do app até sair. Ver lib/db/filaAcoesPlano.ts.

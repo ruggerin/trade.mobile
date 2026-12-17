@@ -117,6 +117,11 @@ jest.mock('./filaNotificacoes', () => ({
   enviarNotificacoesPendentes: jest.fn().mockResolvedValue({ enviadas: 0 }),
   contarNotificacoesPendentes: jest.fn().mockResolvedValue(0),
 }));
+// Material de apoio (tarefa #604): mesma regra dos comunicados.
+jest.mock('./filaMaterialApoio', () => ({
+  enviarAcoesMaterialPendentes: jest.fn().mockResolvedValue({ enviadas: 0 }),
+  contarAcoesMaterialPendentes: jest.fn().mockResolvedValue(0),
+}));
 jest.mock('./filaAcoesPlano', () => ({
   enviarAcoesPlanoPendentes: jest.fn().mockResolvedValue({ enviadas: 0, comErro: 0 }),
 }));
@@ -748,6 +753,12 @@ describe('processarFilaEnvio', () => {
     it('conta lida/não lida da central de notificações ainda na fila (Praxis #602)', async () => {
       mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([]);
       (jest.requireMock('./filaNotificacoes').contarNotificacoesPendentes as jest.Mock).mockResolvedValueOnce(3);
+      expect(await contarPendenciasEnvio('usuario-1')).toBe(3);
+    });
+
+    it('conta o material de apoio lido sem internet (tarefa #604)', async () => {
+      mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([]);
+      (jest.requireMock('./filaMaterialApoio').contarAcoesMaterialPendentes as jest.Mock).mockResolvedValueOnce(3);
       expect(await contarPendenciasEnvio('usuario-1')).toBe(3);
     });
   });

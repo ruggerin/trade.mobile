@@ -35,6 +35,7 @@ import { enviarAcoesPlanoPendentes } from './filaAcoesPlano';
 import { contarMovimentosPendentes } from './db/filaAcoesPlano';
 import { contarAcoesComunicadosPendentes, enviarAcoesComunicadosPendentes } from './filaComunicados';
 import { contarNotificacoesPendentes, enviarNotificacoesPendentes } from './filaNotificacoes';
+import { contarAcoesMaterialPendentes, enviarAcoesMaterialPendentes } from './filaMaterialApoio';
 import { contarClientesNovosLocaisPendentes } from './db/filaClientesNovos';
 import { enviarClientesNovosPendentes } from './filaClientesNovos';
 import { enviarCorrecoesPendentes } from './filaCorrecoesLocalizacao';
@@ -193,6 +194,8 @@ export async function processarFilaEnvio(usuarioId: string): Promise<ResultadoFi
     await enviarAcoesComunicadosPendentes(usuarioId).catch(() => undefined);
     // Central de notificações (Praxis #602): lida/não lida/marcar todas sem internet.
     await enviarNotificacoesPendentes(usuarioId).catch(() => undefined);
+    // Material de apoio lido / "Li e entendi" sem internet (tarefa #604): idem.
+    await enviarAcoesMaterialPendentes(usuarioId).catch(() => undefined);
     // Reposição depois da entrega concluída sem internet (docs/173 §2): depois das visitas, porque a
     // conclusão aponta a visita. Falha aqui não segura o resto da fila.
     await enviarReposicoesPendentes(usuarioId).catch(() => undefined);
@@ -309,7 +312,7 @@ export async function contarPendenciasEnvio(usuarioId: string): Promise<number> 
     const registros = await listarRegistrosLocais(visita.id);
     if (registros.some((r) => r.status === 'PENDENTE')) total += 1;
   }
-  return total + (await contarPedidosLocaisPendentes(usuarioId)) + (await contarNaoVendasLocaisPendentes(usuarioId)) + (await contarClientesNovosLocaisPendentes(usuarioId).catch(() => 0)) + (await contarCorrecoesLocaisPendentes(usuarioId)) + (await contarAcoesComunicadosPendentes(usuarioId).catch(() => 0)) + (await contarNotificacoesPendentes(usuarioId).catch(() => 0)) + (await contarMovimentosPendentes(usuarioId).catch(() => 0)) + (await contarReposicoesLocaisPendentes(usuarioId).catch(() => 0));
+  return total + (await contarPedidosLocaisPendentes(usuarioId)) + (await contarNaoVendasLocaisPendentes(usuarioId)) + (await contarClientesNovosLocaisPendentes(usuarioId).catch(() => 0)) + (await contarCorrecoesLocaisPendentes(usuarioId)) + (await contarAcoesComunicadosPendentes(usuarioId).catch(() => 0)) + (await contarNotificacoesPendentes(usuarioId).catch(() => 0)) + (await contarAcoesMaterialPendentes(usuarioId).catch(() => 0)) + (await contarMovimentosPendentes(usuarioId).catch(() => 0)) + (await contarReposicoesLocaisPendentes(usuarioId).catch(() => 0));
 }
 
 async function processarVisita(
