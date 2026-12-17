@@ -94,6 +94,23 @@ it('"Desfazer" depois do envio volta também as que só o servidor marcou', asyn
   expect(await contarNotificacoesPendentes('u1')).toBe(0);
 });
 
+it('"Desfazer" com o "marcar todas" ainda a caminho do servidor volta também as que só ele marcou', async () => {
+  let responder: (r: unknown) => void = () => {};
+  mockLerTodas.mockReturnValue(new Promise((r) => (responder = r)));
+  mockMarcar.mockResolvedValue({ marcadas: 3, nao_lidas: 3 });
+  // Não espera: o envio fica pendurado, como numa rede lenta.
+  await registrarLerTodas('u1', '2026-12-16T09:00:00Z', '2026-12-16T10:00:00Z');
+  for (let i = 0; i < 20 && !mockLerTodas.mock.calls.length; i++) await Promise.resolve();
+  expect(mockLerTodas).toHaveBeenCalled();
+  const desfazendo = desfazerLerTodas('u1', '2026-12-16T09:00:00Z', ['n1']);
+  // O servidor responde só depois que o "Desfazer" começou.
+  setTimeout(() => responder({ ids: ['n1', 'n9'], marcadas: 2, nao_lidas: 0 }), 20);
+  await desfazendo;
+  await esperar();
+  expect(mockMarcar).toHaveBeenCalledWith(expect.arrayContaining(['n1', 'n9']), false, expect.any(String));
+  expect(await contarNotificacoesPendentes('u1')).toBe(0);
+});
+
 it('agrupa ações seguidas do mesmo tipo; "marcar todas" vai sozinho', () => {
   const a = (acao: AcaoNotificacao['acao'], alvo: string): AcaoNotificacao => ({ acao, alvo, em: 'x' });
   expect(agruparAcoes([a('LIDA', '1'), a('LIDA', '2'), a('LER_TODAS', 't'), a('NAO_LIDA', '3'), a('LIDA', '4')]).map((g) => g.length)).toEqual([2, 1, 1, 1]);

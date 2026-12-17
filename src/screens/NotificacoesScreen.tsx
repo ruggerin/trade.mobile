@@ -120,7 +120,12 @@ export function NotificacoesScreen({ navigation }: Props) {
       texto: alvos.length === 1 ? '1 notificação marcada como lida' : `${alvos.length} notificações marcadas como lidas`,
       desfazer: () => {
         const agora = new Date().toISOString();
-        aplicar(ids.map((id) => ({ acao: 'NAO_LIDA' as const, alvo: id, em: agora })));
+        // Tira o "marcar todas" da tela: senão as que vierem no "Carregar mais" (mais velhas que o
+        // `ate`) apareceriam lidas e sumiriam da aba "Não lidas", embora continuem não lidas.
+        setAcoesDaTela((atuais) => [
+          ...atuais.filter((a) => !(a.acao === 'LER_TODAS' && a.alvo === ate && a.em === em)),
+          ...ids.map((id) => ({ acao: 'NAO_LIDA' as const, alvo: id, em: agora })),
+        ]);
         if (typeof antes === 'number') ajustarContador(queryClient, usuarioId, antes);
         void desfazerLerTodas(usuarioId, ate, ids).catch(() => {});
       },

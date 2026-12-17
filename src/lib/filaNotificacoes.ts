@@ -95,6 +95,9 @@ export async function registrarLerTodas(usuarioId: string, ate: string, em: stri
  * foi marcada não muda nada, então serve também quando o envio estava no meio do caminho.
  */
 export async function desfazerLerTodas(usuarioId: string, ate: string, idsDaTela: string[]): Promise<void> {
+  // Envio em andamento: espera ele terminar. Senão o "marcar todas" chega ao servidor depois de lida a
+  // lista de ids marcados (ainda vazia) e as que não estavam carregadas na tela ficam lidas.
+  await filaDeEnvio.catch(() => undefined);
   await cancelarLerTodas(usuarioId, ate).catch(() => false);
   const ids = new Set([...idsDaTela, ...(marcadasPeloServidor.get(`${usuarioId}:${ate}`) ?? [])]);
   marcadasPeloServidor.delete(`${usuarioId}:${ate}`);

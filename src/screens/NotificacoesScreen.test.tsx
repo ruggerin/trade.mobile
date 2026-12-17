@@ -168,3 +168,18 @@ it('API sem a central (404): mostra o feed de antes', async () => {
   const arvore = await montar();
   expect(textos(arvore)).toContain('FEED ANTIGO');
 });
+
+it('depois do "Desfazer", "Carregar mais" na aba "Não lidas" mostra as mais antigas como não lidas', async () => {
+  mockPaginas['nao_lidas:'] = pagina([n('a', 1), n('b', 2)], 'cur-nl', 3);
+  mockPaginas['nao_lidas:cur-nl'] = pagina([n('velha', 50, { titulo: 'Título velha' })], null, 3);
+  mockContador = 3;
+  const arvore = await montar();
+  await act(async () => botao(arvore, 'Marcar todas como lidas').props.onPress());
+  await esperar();
+  await act(async () => botao(arvore, 'Desfazer').props.onPress());
+  await esperar();
+  await act(async () => botao(arvore, 'Carregar mais').props.onPress());
+  await esperar();
+  expect(mockBuscar).toHaveBeenCalledWith('u1', 'nao_lidas', 'cur-nl');
+  expect(textos(arvore)).toContain('Título velha');
+});
