@@ -3,6 +3,7 @@ import {
   acaoConcluida,
   acaoValeNestaVisita,
   entraNasAcoes,
+  formulariosDaOsForaDaPessoa,
   obrigatoriasQueTravam,
   obrigatorioParaMim,
   produtosDaListaGuiada,
@@ -304,5 +305,16 @@ describe('obrigatório para a pessoa', () => {
     });
     expect(obrigatoriasQueTravam([lista], new Map([['f4', [{ produtoAuditoriaUuid: 'p1' }]]])).map((t) => t.id)).toEqual(['f4']);
     expect(obrigatoriasQueTravam([lista], new Map([['f4', [{ produtoAuditoriaUuid: 'p1' }, { produtoAuditoriaUuid: 'p2' }]]]))).toEqual([]);
+  });
+});
+
+describe('formulariosDaOsForaDaPessoa (docs/180)', () => {
+  it('tira da lista da OS o formulário que já trava como "obrigatório para" a pessoa', () => {
+    const os = [
+      { tipo_registro: { id: 'ponta' }, obrigatorio: true },
+      { tipo_registro: { id: 'preco' }, obrigatorio: true },
+    ];
+    expect(formulariosDaOsForaDaPessoa(os, [{ id: 'ponta' }]).map((f) => f.tipo_registro.id)).toEqual(['preco']);
+    expect(formulariosDaOsForaDaPessoa(os, [])).toEqual(os);
   });
 });

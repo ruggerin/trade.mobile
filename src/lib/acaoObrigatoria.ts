@@ -102,6 +102,18 @@ export function obrigatoriasQueTravam(
   return acoes.filter((a) => obrigatorioParaMim(a) && !acaoConcluida(a, registrosPorTipo.get(a.id) ?? [], sortimento));
 }
 
+/**
+ * Formulários da OS que travam o fim (DIRECIONAMENTO_BLOQUEIA_CHECKOUT) sem os que já travam como
+ * "obrigatório para" a pessoa (docs/180): esses aparecem uma vez só, com o botão "Preencher".
+ */
+export function formulariosDaOsForaDaPessoa<T extends { tipo_registro: { id: string } }>(
+  pendentesOS: T[],
+  daPessoa: Pick<TipoRegistro, 'id'>[],
+): T[] {
+  const ids = new Set(daPessoa.map((t) => t.id));
+  return pendentesOS.filter((f) => !ids.has(f.tipo_registro.id));
+}
+
 /** "Para quem" (docs/145): só `false` explícito tira; servidor ou cache antigo sem o campo = vale. */
 export function valeParaMim(tipo: Pick<TipoRegistro, 'vale_para_mim'>): boolean {
   return tipo.vale_para_mim !== false;

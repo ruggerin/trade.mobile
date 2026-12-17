@@ -198,10 +198,11 @@ export function FinalizarVisitaModal({
                 <Text style={styles.bloqueadoTitulo}>Obrigatório para finalizar</Text>
               </View>
               <Text style={styles.bloqueadoTexto}>A empresa exige estes formulários antes de finalizar a visita:</Text>
-              {bloqueados.map((item) => {
+              {bloqueados.map((item, i) => {
                 const preencher = typeof item === 'string' ? undefined : item.onPreencher;
                 return (
-                  <View key={rotuloBloqueado(item)} style={styles.faltandoLinha}>
+                  // Dois formulários com o mesmo nome (OS e "obrigatório para") não podem dividir a chave.
+                  <View key={`${i}-${rotuloBloqueado(item)}`} style={styles.faltandoLinha}>
                     <View style={[styles.faltandoPonto, { backgroundColor: vermelho[600] }]} />
                     <Text style={[styles.faltandoTexto, { color: vermelho[800], flex: 1 }]}>{rotuloBloqueado(item)}</Text>
                     {preencher && (

@@ -40,7 +40,7 @@ import { buscarSortimento } from '../lib/api/sortimentoPontoVenda';
 import { lerUltimosRegistrosCache, lerUltimosRegistrosNaFila } from '../lib/db/ultimosRegistrosCache';
 import { listarTiposRegistro } from '../lib/api/tiposRegistro';
 import { useAuth } from '../lib/auth/AuthContext';
-import { acaoConcluida, entraNasAcoes, juntarUltimosRegistros, obrigatoriasQueTravam, obrigatorioParaMim, progressoLista, valeParaMim } from '../lib/acaoObrigatoria';
+import { acaoConcluida, entraNasAcoes, formulariosDaOsForaDaPessoa, juntarUltimosRegistros, obrigatoriasQueTravam, obrigatorioParaMim, progressoLista, valeParaMim } from '../lib/acaoObrigatoria';
 import { motivoExclusaoVisita } from '../lib/db/filaVisitas';
 import { descartarRascunhoRegistro, listarRascunhosRegistro, type RascunhoRegistro } from '../lib/db/rascunhosRegistro';
 import { resumoRascunho } from '../lib/rascunhoRegistro';
@@ -1221,7 +1221,13 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
     [acoesPendentes, registrosPorTipoRegistro, sortimentoQuery.data],
   );
   const bloqueandoFinalizar: ItemBloqueado[] = [
-    ...(bloqueiaCheckout ? formulariosObrigatoriosPendentes : []),
+    // Formulário da OS que também é "obrigatório para" a pessoa entra uma vez só, com "Preencher".
+    ...(bloqueiaCheckout
+      ? formulariosDaOsForaDaPessoa(
+          formulariosPendentesOS.filter((f) => f.obrigatorio),
+          obrigatoriasDaPessoa,
+        ).map((f) => tipoRegistroPorUuid.get(f.tipo_registro.id)?.descricao ?? 'Formulário obrigatório')
+      : []),
     ...obrigatoriasDaPessoa.map((a) => {
       const progresso = progressoLista(a, (registrosPorTipoRegistro.get(a.id) ?? []).map((r) => r.produtoAuditoriaUuid), sortimentoQuery.data);
       return {
