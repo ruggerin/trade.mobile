@@ -70,6 +70,38 @@ export function acaoValeNestaVisita(
   }
 }
 
+/**
+ * "Obrigatório para" (chamado #91, docs/180): o formulário trava o fim da visita desta pessoa. Só
+ * `true` explícito vale; servidor ou cache antigo sem o campo = como antes.
+ */
+export function obrigatorioParaMim(tipo: Pick<TipoRegistro, 'obrigatorio_para_mim'>): boolean {
+  return tipo.obrigatorio_para_mim === true;
+}
+
+/**
+ * Entra nas Ações desta visita? A Ação de sempre (acaoValeNestaVisita) ou um formulário obrigatório
+ * para a pessoa: sem Ação, em toda visita; com Ação, só onde a Ação vale (escopo, ramo, intervalo).
+ */
+export function entraNasAcoes(
+  tipo: TipoRegistro,
+  pontoVenda: Parameters<typeof acaoValeNestaVisita>[1],
+  campanhasDaVisita: Set<string>,
+  mix?: SortimentoPontoVenda[],
+  intervalo: ContextoIntervalo = {},
+): boolean {
+  if (tipo.acao_obrigatoria) return acaoValeNestaVisita(tipo, pontoVenda, campanhasDaVisita, mix, intervalo);
+  return obrigatorioParaMim(tipo);
+}
+
+/** Das Ações desta visita, as que travam o fim: obrigatórias para a pessoa e ainda não feitas. */
+export function obrigatoriasQueTravam(
+  acoes: TipoRegistro[],
+  registrosPorTipo: Map<string, { produtoAuditoriaUuid: string | null }[]>,
+  sortimento?: SortimentoPontoVenda[],
+): TipoRegistro[] {
+  return acoes.filter((a) => obrigatorioParaMim(a) && !acaoConcluida(a, registrosPorTipo.get(a.id) ?? [], sortimento));
+}
+
 /** "Para quem" (docs/145): só `false` explícito tira; servidor ou cache antigo sem o campo = vale. */
 export function valeParaMim(tipo: Pick<TipoRegistro, 'vale_para_mim'>): boolean {
   return tipo.vale_para_mim !== false;
