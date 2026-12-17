@@ -113,6 +113,10 @@ jest.mock('./filaComunicados', () => ({
   enviarAcoesComunicadosPendentes: jest.fn().mockResolvedValue({ enviadas: 0 }),
   contarAcoesComunicadosPendentes: jest.fn().mockResolvedValue(0),
 }));
+jest.mock('./filaNotificacoes', () => ({
+  enviarNotificacoesPendentes: jest.fn().mockResolvedValue({ enviadas: 0 }),
+  contarNotificacoesPendentes: jest.fn().mockResolvedValue(0),
+}));
 jest.mock('./filaAcoesPlano', () => ({
   enviarAcoesPlanoPendentes: jest.fn().mockResolvedValue({ enviadas: 0, comErro: 0 }),
 }));
@@ -739,6 +743,12 @@ describe('processarFilaEnvio', () => {
       mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([]);
       (jest.requireMock('./filaComunicados').contarAcoesComunicadosPendentes as jest.Mock).mockResolvedValueOnce(2);
       expect(await contarPendenciasEnvio('usuario-1')).toBe(2);
+    });
+
+    it('conta lida/não lida da central de notificações ainda na fila (Praxis #602)', async () => {
+      mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([]);
+      (jest.requireMock('./filaNotificacoes').contarNotificacoesPendentes as jest.Mock).mockResolvedValueOnce(3);
+      expect(await contarPendenciasEnvio('usuario-1')).toBe(3);
     });
   });
 

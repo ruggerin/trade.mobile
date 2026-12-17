@@ -17,6 +17,7 @@ jest.mock('../../lib/api/equipeVendas', () => ({
   recusarPedidoVenda: (id: string, motivo: string) => mockRecusar(id, motivo),
 }));
 jest.mock('../../lib/network', () => ({ useEstaOnline: () => true }));
+jest.mock('../../lib/api/notificacoes', () => ({ buscarContadorNotificacoes: jest.fn(async () => 3), guardarContador: jest.fn() }));
 jest.mock('../../lib/useRecarregarAoFocar', () => ({ useRecarregarAoFocar: () => ({ atualizando: false, puxarParaAtualizar: jest.fn() }) }));
 jest.mock('../../lib/auth/AuthContext', () => ({ useAuth: () => ({ usuario: mockUsuario }) }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));

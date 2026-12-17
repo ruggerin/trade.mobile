@@ -20,6 +20,8 @@ export function ComunicadosScreen({ navigation }: Props) {
   const online = useEstaOnline();
   const caixa = useCaixaComunicados();
   const sino = useSino();
+  // Central de notificações (Praxis #602): o atalho leva a todas, com os comunicados juntos.
+  const rotuloAtalho = sino.central ? 'Todas as notificações' : 'Avisos de pedido e comentários';
   const [filtro, setFiltro] = useState<FiltroCaixa>('NAO_LIDOS');
   const todos = caixa.data?.comunicados ?? [];
   const naoLidos = filtrarCaixa(todos, 'NAO_LIDOS');
@@ -37,10 +39,10 @@ export function ComunicadosScreen({ navigation }: Props) {
         style={({ pressed }) => [s.avisos, pressed && { backgroundColor: cores.primariaClara }]}
         onPress={() => navigation.navigate('Notificacoes')}
         accessibilityRole="button"
-        accessibilityLabel={sino.avisos ? `Avisos de pedido e comentários: ${sino.avisos} novos` : 'Avisos de pedido e comentários'}
+        accessibilityLabel={sino.avisos ? `${rotuloAtalho}: ${sino.avisos} novos` : rotuloAtalho}
       >
         <MaterialCommunityIcons name="bell-outline" size={20} color={cores.primaria} />
-        <Text style={s.avisosTexto}>Avisos de pedido e comentários</Text>
+        <Text style={s.avisosTexto}>{rotuloAtalho}</Text>
         {sino.avisos > 0 && (
           <View style={s.contador}>
             <Text style={s.contadorTexto}>{sino.avisos > 99 ? '99+' : sino.avisos}</Text>

@@ -6,6 +6,9 @@ let mockMetas: unknown = { metas: [] };
 
 jest.mock('../lib/api/historicoLoja', () => ({ buscarAvisosPedido: jest.fn(async () => ({ total: 1 })) }));
 jest.mock('../lib/api/comentarios', () => ({ buscarNaoLidos: jest.fn(async () => ({ total: 1 })) }));
+// Central de notificações (Praxis #602): null = API sem a central (o sino de antes).
+let mockContadorCentral: number | null = null;
+jest.mock('../lib/api/notificacoes', () => ({ buscarContadorNotificacoes: jest.fn(async () => mockContadorCentral) }));
 jest.mock('../lib/api/metas', () => ({ buscarMinhasMetas: jest.fn(async () => mockMetas) }));
 jest.mock('../lib/api/pontosVenda', () => ({ listarPontosVenda: jest.fn(async () => ({ pontos_venda: [] })) }));
 jest.mock('../lib/api/pedidosVenda', () => ({
@@ -136,6 +139,7 @@ beforeEach(() => {
     ],
   });
   mockFlexLigado = false;
+  mockContadorCentral = null;
   mockComissaoLigada = false;
   mockComissao = { habilitado: false };
 });
@@ -147,6 +151,16 @@ it('docs/159: tudo desligado = Início igual a hoje (sino abre as notificações
   expect(mockCaixa).not.toHaveBeenCalled();
   expect(mockDoTrade).not.toHaveBeenCalled();
   const sino = arvore.root.findAll((n) => n.props.accessibilityLabel === 'Notificações: 2 novas' && typeof n.props.onPress === 'function')[0];
+  await act(async () => sino.props.onPress());
+  expect(mockNavegarAbas).toHaveBeenCalledWith('Historico', { screen: 'Notificacoes' });
+});
+
+it('Praxis #602: com a central na API, o sino conta só as não lidas dela e abre sempre a central', async () => {
+  mockEmpresa = { nome_fantasia: 'Boa Mesa', comunicados_habilitado: true };
+  mockContadorCentral = 7;
+  const { arvore } = await montar();
+  const sino = arvore.root.findAll((n) => n.props.accessibilityLabel === 'Notificações: 7 novas' && typeof n.props.onPress === 'function')[0];
+  expect(sino).toBeDefined();
   await act(async () => sino.props.onPress());
   expect(mockNavegarAbas).toHaveBeenCalledWith('Historico', { screen: 'Notificacoes' });
 });

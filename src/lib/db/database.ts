@@ -354,6 +354,18 @@ async function abrirEMigrar(): Promise<SQLite.SQLiteDatabase> {
       criado_em TEXT NOT NULL
     );
 
+    -- Central de notificações (Praxis #602): lida, não lida e "marcar todas" feitas sem internet.
+    -- id = usuario:notificacao (a última escolha vale) ou usuario:ler-todas:ate. Sai quando o servidor
+    -- aceita ou recusa de vez. Ver lib/db/filaNotificacoes.ts.
+    CREATE TABLE IF NOT EXISTS fila_notificacoes (
+      id TEXT PRIMARY KEY NOT NULL,
+      usuario_id TEXT NOT NULL,
+      acao TEXT NOT NULL,
+      alvo TEXT NOT NULL,
+      em TEXT NOT NULL,
+      criado_em TEXT NOT NULL
+    );
+
     -- Etapa de plano de ação concluída, travada ou "não se aplica" no aparelho (docs/172). id =
     -- uuid_aparelho (reenviar não movimenta de novo). Sai quando o servidor aceita ou recusa de vez;
     -- ERRO = recusa de regra. As fotos ficam na pasta do app até sair. Ver lib/db/filaAcoesPlano.ts.

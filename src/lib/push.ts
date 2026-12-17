@@ -5,9 +5,9 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { apiClient } from './api/client';
 import { listarPontosVenda } from './api/pontosVenda';
-import { destinoRuptura } from './rupturasPedido';
 import { contestarSaidaDetectada } from './api/visitas';
 import { lerVisitaLocalPorServidorId } from './db/filaVisitas';
+import { abrirDestinoNotificacao, destinoDaNotificacao, type DadosNotificacao } from './destinoNotificacao';
 
 /**
  * Push notifications — docs/77-PUSH-NOTIFICATIONS.md §3.1. O servidor manda pela Expo (App\Support\Push)
@@ -162,77 +162,38 @@ export async function esquecerPushLocal(): Promise<void> {
   await SecureStore.deleteItemAsync(CHAVE_TOKEN_ENVIADO).catch(() => {});
 }
 
-type DadosPush = {
-  tipo?: string;
-  visita_id?: string;
-  registro_id?: string;
-  pedido_id?: string;
-  comunicado_id?: string;
-  // Ruptura numa loja da carteira (docs/168): loja, produto e até quando o aviso vale.
-  ponto_venda_id?: string;
-  produto_id?: string;
-  expira_em?: string;
-  // Etapa de plano de ação com o usuário (docs/172).
-  etapa_id?: string;
-};
-
-async function abrirClienteDoPush(dados: DadosPush): Promise<void> {
-  // O cliente vem da carteira guardada no aparelho (funciona sem internet).
-  const carteira = await listarPontosVenda().catch(() => null);
-  const cliente = carteira?.pontos_venda.find((p) => p.id === dados.ponto_venda_id);
-  if (!cliente || !navegacaoRef.isReady()) return;
-  const navegar = navegacaoRef.navigate as (aba: string, params: object) => void;
-  navegar('Carteira', { screen: 'Cliente', params: { cliente, ...destinoRuptura(dados) } });
+/**
+ * Mesmo destino da central de notificações (Praxis #602, lib/destinoNotificacao.ts): conversa do
+ * registro, detalhe do pedido, comunicado, ficha do cliente, etapa de ação, visita, loja da correção
+ * de localização. Saída detectada (docs/92): "Ainda estou na loja" contesta no servidor; o toque ou
+ * "Finalizar" abre a visita deste aparelho já no "Finalizar visita".
+ */
+function abrirDestino(dados: DadosNotificacao, acao?: string): void {
+  if (dados?.tipo === 'saida_detectada' && acao === ACAO_AINDA_NA_LOJA && dados.visita_id) {
+    void contestarSaidaDetectada(dados.visita_id).catch(() => {});
+    return;
+  }
+  void abrirNotificacao(dados);
 }
 
-/**
- * Mesmo destino do sino (NotificacoesScreen): conversa do registro ou detalhe do pedido. Saída
- * detectada (docs/92): "Ainda estou na loja" contesta no servidor; o toque ou "Finalizar" abre a
- * visita deste aparelho já no "Finalizar visita".
- */
-function abrirDestino(dados: DadosPush, acao?: string): void {
-  if ((dados.tipo === 'saida_detectada' || dados.tipo === 'visita_finalizada_automaticamente') && dados.visita_id) {
-    void abrirVisitaDoPush(dados.tipo, dados.visita_id, acao);
-    return;
-  }
-  if (dados.tipo === 'ruptura_loja' && dados.ponto_venda_id) {
-    void abrirClienteDoPush(dados);
-    return;
-  }
-  if (!navegacaoRef.isReady()) return;
+/** Abas deste modo do app (vendas tem Carteira; o promotor, Agenda e PontosVenda). */
+function abasAtuais(): string[] {
+  const abas = navegacaoRef.getRootState()?.routes.find((r) => r.state?.type === 'tab')?.state;
+  return (abas?.routeNames as string[] | undefined) ?? [];
+}
+
+/** Abre o destino de uma notificação (push ou item da central). false = não havia para onde ir. */
+export async function abrirNotificacao(dados: DadosNotificacao): Promise<boolean> {
+  if (!navegacaoRef.isReady()) return false;
   // A tipagem do ref é genérica (as abas aninham pilhas tipadas) — mesmo formato do BotaoNotificacoes.
   const navegar = navegacaoRef.navigate as (aba: string, params: object) => void;
-  if (dados.tipo === 'comentario' && dados.visita_id) {
-    navegar('Historico', { screen: 'VisitaDetalhe', params: { visitaId: dados.visita_id, abrirRegistroId: dados.registro_id } });
-  } else if (dados.tipo === 'pedido' && dados.pedido_id) {
-    navegar('Historico', { screen: 'PedidoDetalhe', params: { pedidoId: dados.pedido_id } });
-  } else if (dados.tipo === 'comunicado' && dados.comunicado_id) {
-    // docs/159: abre o comunicado (e marca como lido ao abrir).
-    navegar('Historico', { screen: 'ComunicadoDetalhe', params: { comunicadoId: dados.comunicado_id } });
-  } else if (dados.tipo === 'acao_plano' && dados.etapa_id) {
-    // docs/172: o detalhe da etapa, na pilha do Início (Carteira no modo vendas, Agenda no promotor).
-    navegar(abaDasVisitas(), { screen: 'AcaoDetalhe', params: { etapaId: dados.etapa_id } });
-  }
-}
-
-// A visita em andamento abre pela Agenda; no modo vendas (docs/120) não há Agenda, e a pilha da
-// Carteira tem a mesma tela.
-function abaDasVisitas(): 'Agenda' | 'Carteira' {
-  const abas = navegacaoRef.getRootState()?.routes.find((r) => r.state?.type === 'tab')?.state;
-  return abas?.routeNames?.includes('Carteira') ? 'Carteira' : 'Agenda';
-}
-
-async function abrirVisitaDoPush(tipo: string, visitaServidorId: string, acao?: string): Promise<void> {
-  if (tipo === 'saida_detectada' && acao === ACAO_AINDA_NA_LOJA) {
-    await contestarSaidaDetectada(visitaServidorId).catch(() => {});
-    return;
-  }
-  const visita = await lerVisitaLocalPorServidorId(visitaServidorId).catch(() => null);
-  if (!visita || !navegacaoRef.isReady()) return;
-  const navegar = navegacaoRef.navigate as (aba: string, params: object) => void;
-  navegar(abaDasVisitas(), {
-    screen: 'VisitaAndamento',
-    params: { visitaLocalId: visita.id, abrirFinalizar: tipo === 'saida_detectada' },
+  return abrirDestinoNotificacao(destinoDaNotificacao(dados, abasAtuais()), {
+    navegar: (aba, params) => {
+      if (navegacaoRef.isReady()) navegar(aba, params);
+    },
+    visitaLocal: async (id) => (await lerVisitaLocalPorServidorId(id))?.id ?? null,
+    // O cliente vem da carteira guardada no aparelho (funciona sem internet).
+    cliente: async (id) => (await listarPontosVenda()).pontos_venda.find((p) => p.id === id) ?? null,
   });
 }
 
@@ -243,11 +204,11 @@ async function abrirVisitaDoPush(tipo: string, visitaServidorId: string, acao?: 
 export function ouvirToquesNasNotificacoes(): () => void {
   if (!suportado()) return () => {};
   const assinatura = Notifications().addNotificationResponseReceivedListener((resposta) => {
-    abrirDestino(resposta.notification.request.content.data as DadosPush, resposta.actionIdentifier);
+    abrirDestino(resposta.notification.request.content.data as DadosNotificacao, resposta.actionIdentifier);
   });
   const ultima = Notifications().getLastNotificationResponse();
   if (ultima) {
-    abrirDestino(ultima.notification.request.content.data as DadosPush, ultima.actionIdentifier);
+    abrirDestino(ultima.notification.request.content.data as DadosNotificacao, ultima.actionIdentifier);
     Notifications().clearLastNotificationResponse();
   }
   return () => assinatura.remove();
