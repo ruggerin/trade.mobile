@@ -123,12 +123,49 @@ export function caminhoDaCorrecao(estado: EstadoCorrecaoLoja | null | undefined,
   return { tipo: 'na_hora' };
 }
 
-/** "Coordenada confirmada" (verde) ou "não confirmada" (âmbar) no detalhe da loja (docs/185). */
-export function textoConfianca(confirmadaEm: string | null | undefined, origem: string | null | undefined): { confirmada: boolean; titulo: string; texto: string } {
+/**
+ * "Coordenada confirmada" (verde) ou "não confirmada" (âmbar) no detalhe da loja (docs/185). Não
+ * promete o que a API não faz (LocalizacaoConfiavel::confirmarPeloCheckin, §2.4): ponto que veio do
+ * GPS de um check-in (CAPTURAR, `capturadaNoCheckin`) e raio de check-in "sem limite" nunca são
+ * confirmados pelo check-in — só pela correção na porta ou pelo admin.
+ */
+export function textoConfianca(
+  confirmadaEm: string | null | undefined,
+  origem: string | null | undefined,
+  opcoes: { capturadaNoCheckin?: boolean; raioSemLimite?: boolean } = {},
+): { confirmada: boolean; titulo: string; texto: string } {
   if (confirmadaEm) {
     const quando = new Date(confirmadaEm).toLocaleDateString('pt-BR');
     const como = origem === 'CORRECAO' ? 'corrigida no app, na porta da loja' : origem === 'CHECKIN' ? 'check-in dentro do raio' : 'conferida pelo admin';
     return { confirmada: true, titulo: 'Coordenada confirmada', texto: `${como[0].toUpperCase()}${como.slice(1)} em ${quando}.` };
   }
-  return { confirmada: false, titulo: 'Coordenada não confirmada', texto: 'Veio do ERP. Confirma no primeiro check-in dentro do raio.' };
+  const titulo = 'Coordenada não confirmada';
+  if (opcoes.capturadaNoCheckin) {
+    return { confirmada: false, titulo, texto: 'Veio do GPS de um check-in, ainda a conferir. O check-in não confirma: só a correção na porta da loja ou o admin.' };
+  }
+  if (opcoes.raioSemLimite) {
+    return { confirmada: false, titulo, texto: 'Veio do ERP. Sem raio de check-in na empresa, o check-in não confirma: só a correção na porta da loja ou o admin.' };
+  }
+  return { confirmada: false, titulo, texto: 'Veio do ERP. Confirma no primeiro check-in dentro do raio.' };
+}
+
+/** A correção devolvida pela API já mudou a loja (na vez ou com o código; docs/185). */
+export function correcaoFoiAplicada(status: string | null | undefined): boolean {
+  return status === 'APLICADA' || status === 'APROVADA_CODIGO';
+}
+
+export const CHAVE_CERCA = 'CERCA_LOJA_CONFIRMADA';
+
+/**
+ * Raio do check-in nesta loja (docs/185 §2.6), como VisitaController::checkin: com a cerca travada
+ * (CERCA_LOJA_CONFIRMADA) em loja confirmada, o "sem limite" (Infinity, CHECKIN_RAIO_METROS
+ * desativado) vira o número gravado em CHECKIN_RAIO_METROS ou 200 m
+ * (LocalizacaoConfiavel::raioDaCercaNoCheckin). `cerca`: fora do raio a API recusa, sem exceção.
+ */
+export function raioDoCheckinNaLoja(raioBase: number, parametros: ParametroApi[], lojaConfirmada: boolean): { raio: number; cerca: boolean } {
+  const p = parametros.find((x) => x.chave === CHAVE_CERCA);
+  const cerca = lojaConfirmada && !!p && p.ativo && VERDADEIROS.includes((p.valor ?? '').trim().toLowerCase());
+  if (!cerca || Number.isFinite(raioBase)) return { raio: raioBase, cerca };
+  const guardado = Number(parametros.find((x) => x.chave === 'CHECKIN_RAIO_METROS')?.valor);
+  return { raio: Number.isFinite(guardado) && guardado > 0 ? guardado : 200, cerca };
 }

@@ -17,7 +17,7 @@ import { exigeAgenda, exigeSequencia } from '../lib/rotaObrigatoria';
 import { escolherOrdemDaLoja, listarOrdensServicoPendentes } from '../lib/api/ordensServico';
 import { buscarCheckinOsNaoPendente, buscarCheckinSemCoordenada, buscarConfigCheckout, buscarParametros, buscarRaioCheckinMetros } from '../lib/api/parametros';
 import { buscarCorrecoesDaLoja } from '../lib/api/correcoesLocalizacao';
-import { correcaoHabilitada, textoDistancia } from '../lib/correcaoLocalizacao';
+import { correcaoHabilitada, raioDoCheckinNaLoja, textoDistancia } from '../lib/correcaoLocalizacao';
 import { buscarAgendaSemanal } from '../lib/api/pontosVenda';
 import { calcularDistanciaMetros, temLocalizacao } from '../lib/location/distancia';
 import { LocalizacaoDemorouError, obterLocalizacaoAtual, useLocalizacaoAtual } from '../lib/location/useLocalizacaoAtual';
@@ -225,7 +225,7 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
     queryKey: ['parametros', 'raio-checkin'],
     queryFn: buscarRaioCheckinMetros,
   });
-  const raio = raioQuery.data ?? 200;
+  const raioDaEmpresa = raioQuery.data ?? 200;
 
   // Correção da localização pelo app (docs/151/185): no check-in fora do raio, "A loja é aqui?".
   const parametrosQuery = useQuery({ queryKey: ['parametros'], queryFn: buscarParametros });
@@ -239,6 +239,10 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
   const confianca = correcao?.aplicada ? null : estadoCorrecaoQuery.data?.confianca;
   const confirmadaEm = confianca ? (confianca.confirmada ? confianca.em : null) : pontoVenda.coordenada_confirmada_em;
   const confirmadaPor = confianca ? confianca.origem : pontoVenda.coordenada_confirmada_por;
+  const capturadaNoCheckin = confianca ? confianca.capturada_no_checkin : !!pontoVenda.coordenada_capturada_em;
+  // Cerca travada (docs/185 §2.6): em loja confirmada o "sem limite" vira o número guardado (ou 200 m),
+  // como a API — senão a tela diria "Sem limite de distância" e a fila traria a recusa depois.
+  const { raio, cerca } = raioDoCheckinNaLoja(raioDaEmpresa, parametrosQuery.data ?? [], !!confirmadaEm);
 
   // Loja sem localização (docs/124 §2.4): sem pino, sem raio, sem distância. O check-in segue
   // CHECKIN_LOJA_SEM_COORDENADA — a API decide de novo; aqui só evita criar uma visita local que
@@ -643,7 +647,7 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
 
         {correcaoLigada && lojaComLocalizacao && (
           <View style={styles.seloConfiancaWrap}>
-            <SeloConfiancaLoja confirmadaEm={confirmadaEm} origem={confirmadaPor} />
+            <SeloConfiancaLoja confirmadaEm={confirmadaEm} origem={confirmadaPor} capturadaNoCheckin={capturadaNoCheckin} raioSemLimite={semLimite} />
           </View>
         )}
 
@@ -740,7 +744,10 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
           <View style={styles.foraRaioCorrecao}>
             <View style={styles.avisoForaRaioLinha}>
               <MaterialCommunityIcons name="map-marker-distance" size={16} color={amber[700]} />
-              <Text style={styles.avisoForaRaioTexto}>Você está a {textoDistancia(distancia)} da loja. Fora do raio o check-in é recusado.</Text>
+              <Text style={styles.avisoForaRaioTexto}>{cerca
+                  ? `Você está a ${textoDistancia(distancia)} da loja. A localização dela está confirmada: fora do raio de ${Math.round(raio)} m o check-in é recusado.`
+                  : `Você está a ${textoDistancia(distancia)} da loja. Fora do raio o check-in é recusado.`}
+              </Text>
             </View>
             <View style={styles.foraRaioBotoes}>
               <Pressable style={({ pressed }) => [styles.foraRaioBotao, pressed && styles.itemPressionado]} onPress={abrirCorrecao} accessibilityRole="button">
@@ -758,7 +765,9 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
           <View style={styles.avisoForaRaio}>
             <MaterialCommunityIcons name="alert-outline" size={16} color={amber[700]} />
             <Text style={styles.avisoForaRaioTexto}>
-              Você ainda está fora do raio. Dá pra iniciar, mas o servidor pode recusar o check-in.
+              {cerca
+                ? `A localização desta loja está confirmada: fora do raio de ${Math.round(raio)} m o servidor recusa o check-in.`
+                : 'Você ainda está fora do raio. Dá pra iniciar, mas o servidor pode recusar o check-in.'}
             </Text>
           </View>
         )}

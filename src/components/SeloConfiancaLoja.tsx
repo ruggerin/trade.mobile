@@ -5,8 +5,19 @@ import { cores, espaco, raio, tipografia } from '../theme';
 
 // Selo da localização da loja (docs/185): verde quando a coordenada de hoje foi conferida (corrigida
 // no app, pelo admin ou num check-in dentro do raio), âmbar quando ainda é a que veio do ERP.
-export function SeloConfiancaLoja({ confirmadaEm, origem }: { confirmadaEm: string | null | undefined; origem: string | null | undefined }) {
-  const { confirmada, titulo, texto } = textoConfianca(confirmadaEm, origem);
+// `capturadaNoCheckin` (CAPTURAR) e `raioSemLimite`: o check-in não confirma, o texto não promete.
+export function SeloConfiancaLoja({
+  confirmadaEm,
+  origem,
+  capturadaNoCheckin,
+  raioSemLimite,
+}: {
+  confirmadaEm: string | null | undefined;
+  origem: string | null | undefined;
+  capturadaNoCheckin?: boolean;
+  raioSemLimite?: boolean;
+}) {
+  const { confirmada, titulo, texto } = textoConfianca(confirmadaEm, origem, { capturadaNoCheckin, raioSemLimite });
   return (
     <View style={[s.selo, confirmada ? s.seloOk : s.seloAviso]} accessibilityLabel={titulo}>
       <MaterialCommunityIcons

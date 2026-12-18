@@ -1,5 +1,5 @@
 import type { CorrecaoLocalizacao, EstadoCorrecaoLoja } from './api/correcoesLocalizacao';
-import { avaliarLeitura, correcaoHabilitada, motivosDaLoja, podePedirCorrecao, precisaoMaximaMetros, situacaoLocalizacao, textoDistancia } from './correcaoLocalizacao';
+import { avaliarLeitura, correcaoFoiAplicada, correcaoHabilitada, motivosDaLoja, raioDoCheckinNaLoja, textoConfianca, podePedirCorrecao, precisaoMaximaMetros, situacaoLocalizacao, textoDistancia } from './correcaoLocalizacao';
 import type { CorrecaoLocal } from './db/filaCorrecoesLocalizacao';
 
 // docs/151 — regras da correção de localização no app.
@@ -70,5 +70,43 @@ describe('situacaoLocalizacao', () => {
   it('sem nada: no mapa ou sem localização', () => {
     expect(situacaoLocalizacao(true, estado({}), []).tipo).toBe('ok');
     expect(situacaoLocalizacao(false, undefined, []).tipo).toBe('sem_localizacao');
+  });
+});
+
+describe('textoConfianca (docs/185 §2.4)', () => {
+  it('confirmada: a origem e a data', () => {
+    expect(textoConfianca('2026-12-18T12:00:00Z', 'CHECKIN')).toMatchObject({ confirmada: true, titulo: 'Coordenada confirmada' });
+  });
+  it('não confirmada do ERP: confirma no primeiro check-in no raio', () => {
+    expect(textoConfianca(null, null).texto).toBe('Veio do ERP. Confirma no primeiro check-in dentro do raio.');
+  });
+  it('ponto capturado no check-in (CAPTURAR): não promete confirmar pelo check-in', () => {
+    expect(textoConfianca(null, null, { capturadaNoCheckin: true }).texto).toBe('Veio do GPS de um check-in, ainda a conferir. O check-in não confirma: só a correção na porta da loja ou o admin.');
+  });
+  it('raio sem limite: não promete confirmar pelo check-in', () => {
+    expect(textoConfianca(null, null, { raioSemLimite: true }).texto).toContain('Sem raio de check-in na empresa, o check-in não confirma');
+  });
+});
+
+describe('correcaoFoiAplicada', () => {
+  it('só na hora e com o código mudam a loja na resposta', () => {
+    expect(correcaoFoiAplicada('APLICADA')).toBe(true);
+    expect(correcaoFoiAplicada('APROVADA_CODIGO')).toBe(true);
+    expect(correcaoFoiAplicada('PENDENTE')).toBe(false);
+    expect(correcaoFoiAplicada(undefined)).toBe(false);
+  });
+});
+
+describe('raioDoCheckinNaLoja (cerca travada, docs/185 §2.6)', () => {
+  const CERCA = { chave: 'CERCA_LOJA_CONFIRMADA', valor: 'true', ativo: true };
+  it('cerca desligada ou loja não confirmada: o raio da empresa', () => {
+    expect(raioDoCheckinNaLoja(Infinity, [], true)).toEqual({ raio: Infinity, cerca: false });
+    expect(raioDoCheckinNaLoja(Infinity, [CERCA], false)).toEqual({ raio: Infinity, cerca: false });
+    expect(raioDoCheckinNaLoja(150, [{ ...CERCA, ativo: false }], true)).toEqual({ raio: 150, cerca: false });
+  });
+  it('cerca em loja confirmada: o "sem limite" vira o número guardado, ou 200 m', () => {
+    expect(raioDoCheckinNaLoja(Infinity, [CERCA, { chave: 'CHECKIN_RAIO_METROS', valor: '120', ativo: false }], true)).toEqual({ raio: 120, cerca: true });
+    expect(raioDoCheckinNaLoja(Infinity, [CERCA], true)).toEqual({ raio: 200, cerca: true });
+    expect(raioDoCheckinNaLoja(80, [CERCA], true)).toEqual({ raio: 80, cerca: true });
   });
 });

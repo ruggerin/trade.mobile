@@ -64,6 +64,7 @@ jest.mock('../lib/visitaLocal', () => ({
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Text } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+import { buscarRaioCheckinMetros } from '../lib/api/parametros';
 import { iniciarVisitaLocal } from '../lib/visitaLocal';
 import type { PontoVenda } from '../types/api';
 import { PontoVendaCheckinScreen } from './PontoVendaCheckinScreen';
@@ -157,4 +158,35 @@ it('volta da correção aplicada: faz o check-in no ponto novo, com a precisão 
   expect(navigation.replace).toHaveBeenCalledWith('VisitaAndamento', { visitaLocalId: 'visita-local-nova' });
   // Dentro do raio do ponto novo: sem o aviso de fora do raio.
   expect(textos().some((t) => t.startsWith('Você está a'))).toBe(false);
+});
+
+it('selo da loja com o ponto capturado no check-in: não promete confirmar no próximo check-in', async () => {
+  mockEstado.current = { ...(mockEstado.current as object), confianca: { confirmada: false, em: null, origem: null, origem_rotulo: null, por: null, capturada_no_checkin: true } };
+  await abrir();
+  expect(textos()).toContain('Veio do GPS de um check-in, ainda a conferir. O check-in não confirma: só a correção na porta da loja ou o admin.');
+  expect(textos()).not.toContain('Veio do ERP. Confirma no primeiro check-in dentro do raio.');
+});
+
+it('raio sem limite em loja não confirmada: o selo não promete confirmar pelo check-in', async () => {
+  (buscarRaioCheckinMetros as jest.Mock).mockResolvedValueOnce(Infinity);
+  await abrir();
+  expect(textos()).toContain('Veio do ERP. Sem raio de check-in na empresa, o check-in não confirma: só a correção na porta da loja ou o admin.');
+  expect(textos()).toContain('Sem limite de distância');
+});
+
+it('cerca travada em loja confirmada: o "sem limite" vira o raio guardado e o app avisa a recusa', async () => {
+  (buscarRaioCheckinMetros as jest.Mock).mockResolvedValueOnce(Infinity);
+  mockParametros.current = [...LIGADA, { chave: 'CERCA_LOJA_CONFIRMADA', valor: 'true', ativo: true }, { chave: 'CHECKIN_RAIO_METROS', valor: '150', ativo: false }];
+  mockEstado.current = { ...(mockEstado.current as object), confianca: { confirmada: true, em: '2026-12-18T12:00:00Z', origem: 'ADMIN', origem_rotulo: null, por: null, capturada_no_checkin: false } };
+  await abrir();
+  expect(textos()).not.toContain('Sem limite de distância');
+  expect(textos()).toContain('Fora do raio');
+  expect(textos()).toContain('Você está a 947 m da loja. A localização dela está confirmada: fora do raio de 150 m o check-in é recusado.');
+});
+
+it('cerca ligada em loja não confirmada: segue o "sem limite" de hoje', async () => {
+  (buscarRaioCheckinMetros as jest.Mock).mockResolvedValueOnce(Infinity);
+  mockParametros.current = [...LIGADA, { chave: 'CERCA_LOJA_CONFIRMADA', valor: 'true', ativo: true }];
+  await abrir();
+  expect(textos()).toContain('Sem limite de distância');
 });
