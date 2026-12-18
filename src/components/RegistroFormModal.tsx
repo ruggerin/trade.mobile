@@ -1338,7 +1338,7 @@ export function RegistroFormModal({
                 {enviando ? (
                   <ActivityIndicator color={cores.branco} />
                 ) : (
-                  <Text style={styles.botaoPrimarioTexto}>
+                  <Text style={[styles.botaoPrimarioTexto, fotoObrigatoriaFaltando && styles.botaoPrimarioTextoFraco]}>
                     {fotoObrigatoriaFaltando
                       ? 'Adicione uma foto'
                       : modoMarca
@@ -2174,7 +2174,7 @@ function ListaProdutosColeta({
             {salvando ? (
               <ActivityIndicator color={cores.branco} />
             ) : (
-              <Text style={styles.botaoPrimarioTexto}>
+              <Text style={[styles.botaoPrimarioTexto, (faltam > 0 || paraEnviar === 0) && styles.botaoPrimarioTextoFraco]}>
                 {faltam > 0 ? `Salvar (falta${faltam === 1 ? '' : 'm'} ${faltam})` : 'Salvar'}
               </Text>
             )}
@@ -2664,6 +2664,10 @@ const styles = StyleSheet.create({
     color: cores.branco,
     fontSize: 15,
     fontWeight: '700',
+  },
+  // Branco sobre o lilás do botão apagado não se lê (1,9:1): texto roxo escuro (6,6:1).
+  botaoPrimarioTextoFraco: {
+    color: primaria[800],
   },
 });
 
