@@ -27,6 +27,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Alert, Text, TextInput } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { buscarCorrecoesDaLoja, enviarCorrecaoLocalizacao, pedirCorrecaoLocalizacao } from '../../lib/api/correcoesLocalizacao';
+import { buscarParametros } from '../../lib/api/parametros';
 import { criarCorrecaoLocal } from '../../lib/db/filaCorrecoesLocalizacao';
 import type { PontoVenda } from '../../types/api';
 import { CorrigirLocalizacaoScreen } from './CorrigirLocalizacaoScreen';
@@ -291,5 +292,69 @@ describe('localização confiável (docs/185)', () => {
     await abrirDoCheckin();
     await act(async () => botao('Fazer check-in com a correção pendente').props.onPress());
     expect(navegar).toHaveBeenCalledWith('PontoVendaCheckin', { correcao: expect.objectContaining({ aplicada: false, iniciar: true, latitude: -3.105, longitude: -59.99 }) }, { merge: true });
+  });
+  it('reenvio com o mesmo uuid devolve a correção recusada: avisa e não volta ao check-in', async () => {
+    const alerta = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    (buscarCorrecoesDaLoja as jest.Mock).mockResolvedValue(estado({ na_hora: NA_HORA }));
+    aplicar
+      .mockRejectedValueOnce(Object.assign(new Error('timeout'), { isAxiosError: true }))
+      .mockResolvedValueOnce({ correcao: { id: 'c1', status: 'RECUSADA', latitude: -3.1031, longitude: -59.992 }, confianca: null })
+      .mockResolvedValueOnce({ correcao: { id: 'c9', status: 'APLICADA', latitude: -3.1032, longitude: -59.9921 }, confianca: { confirmada: true } });
+    await abrirDoCheckin();
+    await act(async () => botao('Corrigir e fazer check-in').props.onPress());
+    await act(async () => botao('Corrigir e fazer check-in').props.onPress());
+
+    expect(alerta).toHaveBeenCalledWith('Correção recusada pelo admin', expect.stringContaining('ponto antigo'));
+    expect(navegar).not.toHaveBeenCalled();
+    // Nova tentativa é uma correção nova (uuid novo), não a recusada de novo.
+    await act(async () => botao('Corrigir e fazer check-in').props.onPress());
+    expect(aplicar.mock.calls[2][1].uuid_aparelho).not.toBe(aplicar.mock.calls[0][1].uuid_aparelho);
+    expect(navegar).toHaveBeenCalledWith('PontoVendaCheckin', { correcao: expect.objectContaining({ aplicada: true }) }, { merge: true });
+  });
+
+  it('"Enviar para o admin aprovar" que devolve a correção desfeita: avisa e não oferece o check-in', async () => {
+    const alerta = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    (buscarCorrecoesDaLoja as jest.Mock).mockResolvedValue(estado({ na_hora: { ...NA_HORA, vez_disponivel: false }, pendente_checkin: 'LIBERA' }));
+    pedir.mockResolvedValue({ id: 'c1', status: 'DESFEITA', latitude: -3.1032, longitude: -59.9921 });
+    await abrirDoCheckin();
+    await act(async () => botao('Enviar para o admin aprovar').props.onPress());
+    expect(alerta).toHaveBeenCalledWith('Correção desfeita pelo admin', expect.any(String));
+    expect(textos()).not.toContain('Check-in liberado com a correção pendente');
+    expect(navegar).not.toHaveBeenCalled();
+  });
+
+  describe('cerca travada em loja confirmada (docs/185 §2.6)', () => {
+    const CERCA = [{ chave: 'CERCA_LOJA_CONFIRMADA', valor: 'true', ativo: true }];
+    afterEach(() => (buscarParametros as jest.Mock).mockResolvedValue([]));
+    const CONFIRMADA = { confirmada: true, em: '2026-12-18T12:00:00Z', origem: 'ADMIN', origem_rotulo: null, por: null, capturada_no_checkin: false };
+
+    it('com LIBERA, a correção pendente não oferece o check-in', async () => {
+      (buscarParametros as jest.Mock).mockResolvedValue(CERCA);
+      (buscarCorrecoesDaLoja as jest.Mock).mockResolvedValue(
+        estado({ pendente: { motivo_rotulo: 'Pino no lugar errado', latitude: -3.105, longitude: -59.99 }, pendente_checkin: 'LIBERA', confianca: CONFIRMADA }),
+      );
+      await abrirDoCheckin();
+      expect(botao('Fazer check-in com a correção pendente')).toBeUndefined();
+      expect(textos().some((t) => t.includes('cerca travada'))).toBe(true);
+    });
+
+    it('com LIBERA, a correção enviada à fila não libera o check-in', async () => {
+      (buscarParametros as jest.Mock).mockResolvedValue(CERCA);
+      (buscarCorrecoesDaLoja as jest.Mock).mockResolvedValue(estado({ na_hora: { ...NA_HORA, vez_disponivel: false }, pendente_checkin: 'LIBERA', confianca: CONFIRMADA }));
+      pedir.mockResolvedValue({ id: 'c4', status: 'PENDENTE' });
+      await abrirDoCheckin();
+      await act(async () => botao('Enviar para o admin aprovar').props.onPress());
+      expect(textos()).toContain('Check-in só depois da aprovação');
+      expect(botao('Fazer check-in')).toBeUndefined();
+    });
+
+    it('cerca ligada em loja não confirmada: LIBERA segue valendo', async () => {
+      (buscarParametros as jest.Mock).mockResolvedValue(CERCA);
+      (buscarCorrecoesDaLoja as jest.Mock).mockResolvedValue(
+        estado({ pendente: { motivo_rotulo: 'Pino no lugar errado', latitude: -3.105, longitude: -59.99 }, pendente_checkin: 'LIBERA', confianca: { ...CONFIRMADA, confirmada: false, em: null, origem: null } }),
+      );
+      await abrirDoCheckin();
+      expect(botao('Fazer check-in com a correção pendente')).toBeTruthy();
+    });
   });
 });

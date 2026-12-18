@@ -9,7 +9,7 @@ import axios from 'axios';
 import { buscarCorrecoesDaLoja, enviarCorrecaoLocalizacao, pedirCorrecaoLocalizacao, type CorrecaoLocalizacao, type ModoCorrecao, type MotivoCorrecao } from '../../lib/api/correcoesLocalizacao';
 import { buscarParametros } from '../../lib/api/parametros';
 import { useAuth } from '../../lib/auth/AuthContext';
-import { avaliarLeitura, caminhoDaCorrecao, correcaoFoiAplicada, correcaoHabilitada, motivosDaLoja, precisaoMaximaMetros, ROTULO_MOTIVO, textoCoordenada, textoDistancia } from '../../lib/correcaoLocalizacao';
+import { avaliarLeitura, caminhoDaCorrecao, correcaoFoiAplicada, correcaoHabilitada, motivosDaLoja, precisaoMaximaMetros, raioDoCheckinNaLoja, ROTULO_MOTIVO, textoCoordenada, textoDistancia } from '../../lib/correcaoLocalizacao';
 import { ehErroTransitorio } from '../../lib/db/database';
 import { criarCorrecaoLocal } from '../../lib/db/filaCorrecoesLocalizacao';
 import { calcularDistanciaMetros } from '../../lib/location/distancia';
@@ -91,7 +91,12 @@ export function CorrigirLocalizacaoScreen({ navigation, route }: Props) {
   const faltaObservacao = motivo === 'OUTRO' && !observacao.trim();
   const podeEnviar = avaliacao.ok && !faltaObservacao && !enviando;
   const caminho = recusaNaHora ? { tipo: 'admin' as const, ...recusaNaHora } : caminhoDaCorrecao(estadoQuery.data, distancia);
-  const liberaCheckin = estadoQuery.data?.pendente_checkin === 'LIBERA';
+  // Cerca travada (docs/185 §2.6): em loja confirmada com CERCA_LOJA_CONFIRMADA, o check-in fora do
+  // raio é recusado e nem LIBERA libera — a tela não oferece o check-in com a correção pendente.
+  const lojaConfirmada = estadoQuery.data?.confianca ? estadoQuery.data.confianca.confirmada : !!cliente.coordenada_confirmada_em;
+  const cercaTravada = raioDoCheckinNaLoja(Infinity, parametros, lojaConfirmada).cerca;
+  const liberaNaEmpresa = estadoQuery.data?.pendente_checkin === 'LIBERA';
+  const liberaCheckin = liberaNaEmpresa && !cercaTravada;
   const endereco = [[cliente.endereco, cliente.numero].filter(Boolean).join(', '), cliente.bairro].filter(Boolean).join(' · ');
 
   function montarPayload() {
@@ -130,6 +135,23 @@ export function CorrigirLocalizacaoScreen({ navigation, route }: Props) {
     setEnvio({ comoFoi: 'aplicada', motivo, liberaCheckin: false });
   }
 
+  /**
+   * Reenvio com o mesmo uuid devolveu uma correção que o admin já decidiu (RECUSADA, ou DESFEITA):
+   * a loja não está no ponto dela, então não volta ao check-in como se estivesse. Um uuid novo deixa
+   * o promotor tentar de novo como correção nova.
+   */
+  function avisarJaDecidida(feita: CorrecaoLocalizacao) {
+    uuidEnvio.current = null;
+    void queryClient.invalidateQueries({ queryKey: ['correcoes-localizacao', cliente.id] });
+    void estadoQuery.refetch();
+    Alert.alert(
+      feita.status === 'DESFEITA' ? 'Correção desfeita pelo admin' : 'Correção recusada pelo admin',
+      feita.status === 'DESFEITA'
+        ? 'Esta correção já tinha entrado e o admin a desfez: vale o ponto antigo da loja.'
+        : 'Esta correção já tinha ido para o admin e ele recusou: vale o ponto antigo da loja.',
+    );
+  }
+
   /** Envio para a fila do admin (como sempre; sem internet, fica no celular). */
   async function enviar() {
     const payload = montarPayload();
@@ -139,6 +161,10 @@ export function CorrigirLocalizacaoScreen({ navigation, route }: Props) {
       const feita = await pedirCorrecaoLocalizacao(cliente.id, payload);
       if (correcaoFoiAplicada(feita?.status)) {
         concluirAplicada(feita);
+        return;
+      }
+      if (feita?.status && feita.status !== 'PENDENTE') {
+        avisarJaDecidida(feita);
         return;
       }
       setEnvio({ comoFoi: 'enviada', motivo, liberaCheckin });
@@ -169,7 +195,11 @@ export function CorrigirLocalizacaoScreen({ navigation, route }: Props) {
         void queryClient.invalidateQueries({ queryKey: ['correcoes-localizacao', cliente.id] });
         return;
       }
-      concluirAplicada(feita);
+      if (correcaoFoiAplicada(feita?.status)) {
+        concluirAplicada(feita);
+        return;
+      }
+      if (feita) avisarJaDecidida(feita);
     } catch (err) {
       if (ehErroTransitorio(err)) {
         Alert.alert(
@@ -258,6 +288,9 @@ export function CorrigirLocalizacaoScreen({ navigation, route }: Props) {
           <Pressable style={s.botaoPrimario} onPress={() => voltarAoCheckin(false, true, pendenteDaLoja ?? undefined)} accessibilityRole="button">
             <Text style={s.botaoPrimarioTexto}>Fazer check-in com a correção pendente</Text>
           </Pressable>
+        )}
+        {retorno === 'checkin' && liberaNaEmpresa && cercaTravada && (
+          <Text style={s.textoSecundario}>Esta loja tem a coordenada confirmada e a cerca travada: o check-in só vale dentro do raio, mesmo com a correção pendente.</Text>
         )}
         <Pressable style={s.botaoSecundario} onPress={() => navigation.goBack()} accessibilityRole="button">
           <Text style={s.botaoSecundarioTexto}>{retorno === 'checkin' ? 'Voltar à loja' : 'Voltar ao cliente'}</Text>
