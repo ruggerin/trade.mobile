@@ -402,6 +402,12 @@ export interface ConfigCheckout {
   sugerirSaida: boolean;
   // Minutos longe da loja até o servidor fechar a visita sozinho (0 = nunca).
   automaticoMinutos: number;
+  // Cerca travada (docs/185 §2.6, CERCA_LOJA_CONFIRMADA): em loja confirmada o check-out fora do raio
+  // é recusado, qualquer que seja CHECKOUT_FORA_DO_RAIO. Ausente = desligada.
+  cercaLojaConfirmada?: boolean;
+  // Raio da cerca no check-out: CHECKOUT_RAIO_METROS, ou o de check-in (com o "sem limite", o número
+  // guardado; senão 200) — App\Support\LocalizacaoConfiavel::raioDaCercaNoCheckout.
+  raioCercaMetros?: number;
 }
 
 export async function buscarConfigCheckout(): Promise<ConfigCheckout> {
@@ -411,11 +417,17 @@ export async function buscarConfigCheckout(): Promise<ConfigCheckout> {
   const raio = Number(ativo('CHECKOUT_RAIO_METROS'));
   const modo = (ativo('CHECKOUT_FORA_DO_RAIO') ?? '').toUpperCase();
   const automatico = Number(ativo('CHECKOUT_AUTOMATICO_MINUTOS'));
+  const linhaRaioCheckin = parametros.find((p) => p.chave === 'CHECKIN_RAIO_METROS');
+  const raioCheckin = Number(linhaRaioCheckin?.valor);
+  const raioCheckinDaCerca = linhaRaioCheckin && Number.isFinite(raioCheckin) && raioCheckin > 0 ? raioCheckin : RAIO_CHECKIN_PADRAO_METROS;
+  const raioCheckout = Number.isFinite(raio) && raio > 0 ? raio : null;
 
   return {
     raioMetros: Number.isFinite(raio) && raio > 0 ? raio : null,
     foraDoRaio: modo === 'AVISA' || modo === 'BLOQUEIA' ? modo : 'REGISTRA',
     sugerirSaida: VALORES_VERDADEIROS.includes((ativo('CHECKOUT_SUGERIR_SAIDA') ?? '').toLowerCase()),
     automaticoMinutos: Number.isFinite(automatico) && automatico > 0 ? automatico : 0,
+    cercaLojaConfirmada: VALORES_VERDADEIROS.includes((ativo('CERCA_LOJA_CONFIRMADA') ?? '').toLowerCase()),
+    raioCercaMetros: raioCheckout ?? raioCheckinDaCerca,
   };
 }

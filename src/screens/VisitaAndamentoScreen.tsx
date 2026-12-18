@@ -36,6 +36,7 @@ import {
 } from '../lib/api/parametros';
 import { buscarSaidaDetectada, buscarVisita } from '../lib/api/visitas';
 import { calcularDistanciaMetros } from '../lib/location/distancia';
+import { regraDoRaioNoCheckout } from '../lib/checkoutRaio';
 import { buscarSortimento } from '../lib/api/sortimentoPontoVenda';
 import { lerUltimosRegistrosCache, lerUltimosRegistrosNaFila } from '../lib/db/ultimosRegistrosCache';
 import { listarTiposRegistro } from '../lib/api/tiposRegistro';
@@ -825,23 +826,22 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
   // pontos por eles mesmo depois que a visita sai do aparelho (integração V3, docs/164).
   const [chavesPontosFinal, setChavesPontosFinal] = useState<{ visita: string | null; pedido: string | null }>({ visita: null, pedido: null });
 
-  // Longe da loja com a empresa exigindo raio no check-out (docs/92 peça A) — medido ao abrir o
-  // "Finalizar". Só aviso/bloqueio na tela: quem decide de verdade é o servidor.
+  // Longe da loja com a empresa exigindo raio no check-out (docs/92 peça A), ou com a cerca travada
+  // em loja confirmada (docs/185 §2.6) — medido ao abrir o "Finalizar". Só aviso/bloqueio na tela:
+  // quem decide de verdade é o servidor (regras em lib/checkoutRaio).
   const [foraDoRaio, setForaDoRaio] = useState<{ distanciaTexto: string; bloqueia: boolean } | null>(null);
   useEffect(() => {
     setForaDoRaio(null);
-    const raioCheckout = configCheckout?.raioMetros ?? null;
-    if (!finalizarAberto || raioCheckout === null || configCheckout?.foraDoRaio === 'REGISTRA' || !pontoVenda) return;
-    // Loja sem localização (docs/124 §2.4): não há o que medir, a API também não confere.
-    if (pontoVenda.latitude == null || pontoVenda.longitude == null) return;
+    const regra = finalizarAberto ? regraDoRaioNoCheckout(configCheckout, pontoVenda) : null;
+    if (!regra) return;
     let cancelado = false;
     obterLocalizacaoAtual()
       .then((coords) => {
-        const metros = calcularDistanciaMetros(coords.latitude, coords.longitude, Number(pontoVenda.latitude), Number(pontoVenda.longitude));
-        if (cancelado || metros <= raioCheckout) return;
+        const metros = calcularDistanciaMetros(coords.latitude, coords.longitude, regra.latitude, regra.longitude);
+        if (cancelado || metros <= regra.raioMetros) return;
         setForaDoRaio({
           distanciaTexto: metros < 1000 ? `${Math.round(metros)} m` : `${(metros / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} km`,
-          bloqueia: configCheckout?.foraDoRaio === 'BLOQUEIA',
+          bloqueia: regra.bloqueia,
         });
       })
       .catch(() => {});

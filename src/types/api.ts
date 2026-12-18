@@ -85,6 +85,9 @@ export interface PontoVenda {
   // Localização confiável (docs/185): quando e por onde a coordenada foi conferida; nulo = não confirmada.
   coordenada_confirmada_em?: string | null;
   coordenada_confirmada_por?: 'CORRECAO' | 'ADMIN' | 'CHECKIN' | null;
+  // Só no aparelho (docs/185 §2.3): check-in aceito com a correção na fila (LIBERA). A visita mede o
+  // check-out pelo ponto mandado na correção, como a API, e não pelo ponto que o promotor disse estar errado.
+  ponto_checkin_correcao?: { latitude: number; longitude: number } | null;
   endereco: string;
   numero: string | null;
   bairro: string | null;

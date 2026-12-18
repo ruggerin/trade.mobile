@@ -344,7 +344,7 @@ export function CorrigirLocalizacaoScreen({ navigation, route }: Props) {
               <Text style={[s.aviso, { flex: 1 }]}>{caminho.texto}</Text>
             </View>
             <Text style={s.secao}>Código do admin</Text>
-            <Text style={s.sub}>Peça a quem edita lojas o código de 6 dígitos (gerado no admin). Precisa de internet.</Text>
+            <Text style={s.sub}>Peça a quem edita lojas o código de 6 dígitos de "Localização da loja" (gerado no admin, ícone da chave). Precisa de internet.</Text>
             <TextInput
               style={s.campoCodigo}
               value={codigo}

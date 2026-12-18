@@ -60,12 +60,16 @@ const DIAS_SEMANA: { valor: number; rotulo: string }[] = [
 // ser duplicada aqui só por uma miniatura. Ver docs/Trade.mobile app review-handoff.
 export function PontoVendaCheckinScreen({ route, navigation }: Props) {
   const { pontoVenda: pontoVendaDaRota, ordemServico: ordemServicoDaRota, ordemServicoEscolhida = false, foraDaVez, pedidoInicial, correcao } = route.params;
-  // Voltou da correção na hora (docs/185): a loja já está no ponto novo, confirmado.
+  // Voltou da correção na hora (docs/185): a loja já está no ponto novo, confirmado. Voltou da fila
+  // com o check-in liberado (LIBERA): a loja continua no ponto antigo, mas a visita guarda o ponto
+  // mandado para medir o check-out por ele, como a API (docs/185 §2.3).
   const pontoVenda = useMemo(
     () =>
       correcao?.aplicada
         ? { ...pontoVendaDaRota, latitude: correcao.latitude, longitude: correcao.longitude, coordenada_capturada_em: null, coordenada_confirmada_em: new Date().toISOString(), coordenada_confirmada_por: 'CORRECAO' as const }
-        : pontoVendaDaRota,
+        : correcao?.iniciar
+          ? { ...pontoVendaDaRota, ponto_checkin_correcao: { latitude: correcao.latitude, longitude: correcao.longitude } }
+          : pontoVendaDaRota,
     [pontoVendaDaRota, correcao],
   );
   const { usuario } = useAuth();
