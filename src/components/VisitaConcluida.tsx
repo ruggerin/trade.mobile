@@ -249,7 +249,7 @@ export function VisitaConcluida({ resumo, enviado, online, onVoltarAgenda, onIrP
                 disabled={abrindoProxima}
               >
                 {abrindoProxima ? (
-                  <ActivityIndicator color={neutro[900]} />
+                  <ActivityIndicator color={cores.onAcento} />
                 ) : (
                   <Text style={styles.botaoProximaTexto}>{vendedor ? 'Ir para o próximo cliente' : 'Ir para a próxima loja'}</Text>
                 )}

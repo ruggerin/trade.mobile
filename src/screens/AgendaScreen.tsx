@@ -720,7 +720,7 @@ function ProximaVisitaCard({ ordemServico: os, xp, onAbrir }: { ordemServico: Or
         )}
       </View>
       <Pressable style={({ pressed }) => [styles.heroBotao, pressed && { opacity: 0.9 }]} onPress={onAbrir}>
-        <MaterialCommunityIcons name={emAndamento ? 'arrow-right-circle-outline' : 'map-marker-check-outline'} size={19} color={cores.texto} />
+        <MaterialCommunityIcons name={emAndamento ? 'arrow-right-circle-outline' : 'map-marker-check-outline'} size={19} color={cores.onAcento} />
         <Text style={styles.heroBotaoTexto}>{emAndamento ? 'Continuar visita' : 'Fazer check-in'}</Text>
       </Pressable>
     </View>
