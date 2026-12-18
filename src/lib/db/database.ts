@@ -505,6 +505,15 @@ async function abrirEMigrar(): Promise<SQLite.SQLiteDatabase> {
     // Coluna já existe — nada a fazer.
   }
 
+  // Precisão do GPS do check-in e posição simulada (docs/185): check-in no raio com GPS bom confirma a loja.
+  for (const coluna of ['precisao_inicio REAL', 'simulada_inicio INTEGER']) {
+    try {
+      await db.execAsync(`ALTER TABLE fila_visitas ADD COLUMN ${coluna}`);
+    } catch {
+      // Coluna já existe — nada a fazer.
+    }
+  }
+
   // Registro gerado ao responder um acompanhamento (docs/83).
   try {
     await db.execAsync('ALTER TABLE fila_registros ADD COLUMN acompanhamento_uuid TEXT');

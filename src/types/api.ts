@@ -82,6 +82,9 @@ export interface PontoVenda {
   longitude: number | null;
   // Coordenada veio do GPS de um check-in (modo CAPTURAR), não do cadastro. Ausente em cache antigo.
   coordenada_capturada_em?: string | null;
+  // Localização confiável (docs/185): quando e por onde a coordenada foi conferida; nulo = não confirmada.
+  coordenada_confirmada_em?: string | null;
+  coordenada_confirmada_por?: 'CORRECAO' | 'ADMIN' | 'CHECKIN' | null;
   endereco: string;
   numero: string | null;
   bairro: string | null;

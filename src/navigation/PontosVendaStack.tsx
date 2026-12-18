@@ -1,5 +1,6 @@
 import { PontuacaoVisitaScreen, type PontuacaoVisitaParams } from '../screens/PontuacaoVisitaScreen';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { CorrigirLocalizacaoScreen, type CorrigirLocalizacaoParams, type RetornoCorrecao } from '../screens/mapa/CorrigirLocalizacaoScreen';
 import { PontoVendaCheckinScreen } from '../screens/PontoVendaCheckinScreen';
 import { PontosVendaListScreen } from '../screens/PontosVendaListScreen';
 import { ReagendarCompromissoScreen } from '../screens/ReagendarCompromissoScreen';
@@ -20,7 +21,10 @@ export type PontosVendaStackParamList = {
   // ordemServicoEscolhida: veio do card da Agenda — o check-in usa exatamente essa OS (docs/07).
   // `foraDaVez`: o perfil segue a sequência do dia e este compromisso não é o da vez (docs/74) — a
   // mensagem de quem vem antes; a tela abre pra consulta, sem iniciar.
-  PontoVendaCheckin: { pontoVenda: PontoVenda; ordemServico?: OrdemServico; ordemServicoEscolhida?: boolean; foraDaVez?: string; pedidoInicial?: PedidoInicialRota };
+  // `correcao`: volta da correção da localização (docs/185) — ver CorrigirLocalizacaoScreen.
+  PontoVendaCheckin: { pontoVenda: PontoVenda; ordemServico?: OrdemServico; ordemServicoEscolhida?: boolean; foraDaVez?: string; pedidoInicial?: PedidoInicialRota; correcao?: RetornoCorrecao };
+  // Check-in recusado pela distância: "A loja é aqui? Corrigir localização" (docs/185).
+  CorrigirLocalizacao: CorrigirLocalizacaoParams;
   // Aberto a partir das ações do compromisso dentro da tela da loja (AcoesCompromisso).
   ReagendarCompromisso: { ordemServico: OrdemServico };
   // Só o id local (fila_visitas) — a visita nasce e vive na fila de envio até o checkout ser
@@ -56,6 +60,7 @@ export function PontosVendaStack() {
         component={PontoVendaCheckinScreen}
         options={{ title: 'Check-in' }}
       />
+      <Stack.Screen name="CorrigirLocalizacao" component={CorrigirLocalizacaoScreen} options={{ title: 'Corrigir localização' }} />
       <Stack.Screen name="ReagendarCompromisso" component={ReagendarCompromissoScreen} options={{ title: 'Reagendar' }} />
       {/* Header nativo escondido: mesmo motivo do AgendaStack.tsx — ver comentário lá. */}
       <Stack.Screen name="VisitaAndamento" component={VisitaAndamentoScreen} options={{ headerShown: false }} />

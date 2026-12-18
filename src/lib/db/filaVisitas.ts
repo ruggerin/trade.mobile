@@ -53,6 +53,9 @@ export interface VisitaLocal {
   avisoAvulsa?: string | null;
   latitudeInicio: number;
   longitudeInicio: number;
+  /** Precisão da leitura do check-in e se ela era simulada (docs/185). Nulos em visita antiga. */
+  precisaoInicio?: number | null;
+  simuladaInicio?: boolean;
   inicioEm: string;
   latitudeFim: number | null;
   longitudeFim: number | null;
@@ -84,6 +87,8 @@ interface LinhaFilaVisita {
   aviso_avulsa?: string | null;
   latitude_inicio: number;
   longitude_inicio: number;
+  precisao_inicio?: number | null;
+  simulada_inicio?: number | null;
   inicio_em: string;
   latitude_fim: number | null;
   longitude_fim: number | null;
@@ -123,6 +128,8 @@ function paraVisitaLocal(linha: LinhaFilaVisita): VisitaLocal {
     avisoAvulsa: linha.aviso_avulsa ?? null,
     latitudeInicio: linha.latitude_inicio,
     longitudeInicio: linha.longitude_inicio,
+    precisaoInicio: linha.precisao_inicio ?? null,
+    simuladaInicio: Boolean(linha.simulada_inicio),
     inicioEm: linha.inicio_em,
     latitudeFim: linha.latitude_fim,
     longitudeFim: linha.longitude_fim,
@@ -147,6 +154,8 @@ export interface NovaVisitaLocal {
   liberacaoId?: string | null;
   latitude: number;
   longitude: number;
+  precisaoMetros?: number | null;
+  simulada?: boolean;
 }
 
 /** Chamado no instante em que o promotor toca "Iniciar visita" — sempre síncrono/local, nunca depende de rede. */
@@ -160,9 +169,9 @@ export async function criarVisitaLocal(dados: NovaVisitaLocal): Promise<VisitaLo
   await escrever(
     `INSERT INTO fila_visitas (
       id, usuario_id, servidor_id, status, ponto_venda_id, ponto_venda_json, ordem_servico_id,
-      ordem_servico_escolhida, liberacao_id, os_encerrada_id, latitude_inicio, longitude_inicio, inicio_em, latitude_fim,
-      longitude_fim, fim_em, erro, criado_em, atualizado_em
-    ) VALUES (?, ?, NULL, 'RASCUNHO', ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?)`,
+      ordem_servico_escolhida, liberacao_id, os_encerrada_id, latitude_inicio, longitude_inicio, precisao_inicio, simulada_inicio,
+      inicio_em, latitude_fim, longitude_fim, fim_em, erro, criado_em, atualizado_em
+    ) VALUES (?, ?, NULL, 'RASCUNHO', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?)`,
     [
       id,
       dados.usuarioId,
@@ -174,6 +183,8 @@ export async function criarVisitaLocal(dados: NovaVisitaLocal): Promise<VisitaLo
       osEncerradaId,
       dados.latitude,
       dados.longitude,
+      dados.precisaoMetros ?? null,
+      dados.simulada ? 1 : 0,
       agora,
       agora,
       agora,
@@ -193,6 +204,8 @@ export async function criarVisitaLocal(dados: NovaVisitaLocal): Promise<VisitaLo
     avisoAvulsa: null,
     latitudeInicio: dados.latitude,
     longitudeInicio: dados.longitude,
+    precisaoInicio: dados.precisaoMetros ?? null,
+    simuladaInicio: Boolean(dados.simulada),
     inicioEm: agora,
     latitudeFim: null,
     longitudeFim: null,

@@ -43,6 +43,7 @@ export type AvaliacaoLeitura = { ok: true } | { ok: false; mensagem: string };
 
 export function avaliarLeitura(coords: Coordenadas | null, limiteMetros: number): AvaliacaoLeitura {
   if (!coords) return { ok: false, mensagem: 'Ainda lendo o GPS…' };
+  if (coords.simulada) return { ok: false, mensagem: 'O celular informou uma posição simulada (app de GPS falso). Desligue o app e leia de novo.' };
   if (coords.aproximada) return { ok: false, mensagem: 'O GPS ainda não deu uma leitura nova. Espere uns segundos na porta da loja e leia de novo.' };
   if (coords.latitude === 0 && coords.longitude === 0) return { ok: false, mensagem: 'O GPS não deu uma posição válida. Leia de novo.' };
   if (coords.precisaoMetros == null) return { ok: false, mensagem: 'O celular não informou a precisão do GPS. Leia de novo.' };
@@ -90,4 +91,44 @@ export function situacaoLocalizacao(temCoordenada: boolean, estado: EstadoCorrec
 /** Pode pedir outra? Não com uma no aparelho esperando ou uma aguardando o gestor. */
 export function podePedirCorrecao(s: SituacaoLocalizacao): boolean {
   return s.tipo !== 'na_fila' && s.tipo !== 'pendente';
+}
+
+/**
+ * Caminho da correção nesta loja (docs/185): na hora (a vez da loja está livre e o ponto novo está
+ * dentro da distância máxima), pelo admin (vez usada ou longe demais: código ou fila) ou só a fila
+ * (a empresa não deixa corrigir na hora, ou a API é antiga).
+ */
+export type CaminhoCorrecao =
+  | { tipo: 'na_hora' }
+  | { tipo: 'admin'; motivo: 'vez_usada' | 'distancia'; texto: string }
+  | { tipo: 'fila' };
+
+export function caminhoDaCorrecao(estado: EstadoCorrecaoLoja | null | undefined, distanciaNovaMetros: number | null): CaminhoCorrecao {
+  const naHora = estado?.na_hora;
+  if (!naHora?.habilitado) return { tipo: 'fila' };
+  if (!naHora.vez_disponivel) {
+    const quem = naHora.ultima?.por?.nome;
+    const quando = naHora.ultima?.em ? new Date(naHora.ultima.em).toLocaleDateString('pt-BR') : null;
+    const detalhe = [quem, quando].filter(Boolean).join(', ');
+    return { tipo: 'admin', motivo: 'vez_usada', texto: `Esta loja já foi corrigida pelo app${detalhe ? ` (${detalhe})` : ''}. Agora a correção passa pelo admin.` };
+  }
+  const maxima = naHora.distancia_maxima_metros;
+  if (maxima > 0 && distanciaNovaMetros !== null && distanciaNovaMetros > maxima) {
+    return {
+      tipo: 'admin',
+      motivo: 'distancia',
+      texto: `O ponto novo fica a ${textoDistancia(distanciaNovaMetros)} do cadastrado, mais que os ${textoDistancia(maxima)} que valem na hora. Agora a correção passa pelo admin.`,
+    };
+  }
+  return { tipo: 'na_hora' };
+}
+
+/** "Coordenada confirmada" (verde) ou "não confirmada" (âmbar) no detalhe da loja (docs/185). */
+export function textoConfianca(confirmadaEm: string | null | undefined, origem: string | null | undefined): { confirmada: boolean; titulo: string; texto: string } {
+  if (confirmadaEm) {
+    const quando = new Date(confirmadaEm).toLocaleDateString('pt-BR');
+    const como = origem === 'CORRECAO' ? 'corrigida no app, na porta da loja' : origem === 'CHECKIN' ? 'check-in dentro do raio' : 'conferida pelo admin';
+    return { confirmada: true, titulo: 'Coordenada confirmada', texto: `${como[0].toUpperCase()}${como.slice(1)} em ${quando}.` };
+  }
+  return { confirmada: false, titulo: 'Coordenada não confirmada', texto: 'Veio do ERP. Confirma no primeiro check-in dentro do raio.' };
 }

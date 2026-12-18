@@ -9,6 +9,9 @@ export interface CheckinPayload {
   ponto_venda_uuid: string;
   latitude: number;
   longitude: number;
+  // Precisão do GPS e posição simulada (docs/185): check-in dentro do raio com GPS bom confirma a loja.
+  precisao_metros?: number;
+  posicao_simulada?: boolean;
   // Presente quando o check-in nasce de uma OrdemServico direcionada — ver
   // docs/07-ORDEM-DE-SERVICO.md.
   ordem_servico_uuid?: string;

@@ -28,11 +28,13 @@ jest.mock('../lib/api/parametros', () => ({
   buscarCheckinSemCoordenada: jest.fn(async () => 'LIBERAR'),
   buscarConfigCheckout: jest.fn(async () => ({ sugerirSaida: false })),
   buscarRaioCheckinMetros: jest.fn(async () => 200),
+  buscarParametros: jest.fn(async () => []),
   buscarCheckinOsNaoPendente: jest.fn(async () => {
     if (mockModo.current === 'FALHA') throw new Error('sem cache');
     return mockModo.current;
   }),
 }));
+jest.mock('../lib/api/correcoesLocalizacao', () => ({ buscarCorrecoesDaLoja: jest.fn(async () => null) }));
 jest.mock('../lib/api/pontosVenda', () => ({ buscarAgendaSemanal: jest.fn(async () => []) }));
 jest.mock('../lib/location/useLocalizacaoAtual', () => ({
   LocalizacaoDemorouError: class extends Error {},

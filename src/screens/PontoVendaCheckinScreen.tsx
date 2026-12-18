@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { AcoesCompromisso } from '../components/AcoesCompromisso';
 import { AutorizacaoGestorModal } from '../components/AutorizacaoGestorModal';
+import { SeloConfiancaLoja } from '../components/SeloConfiancaLoja';
 import { PainelLoja, type AbaPainelLoja } from '../components/PainelLoja';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -14,7 +15,9 @@ import { useAuth } from '../lib/auth/AuthContext';
 import { buscarSaidaDetectada, liberarVisita, type LiberacaoVisita } from '../lib/api/visitas';
 import { exigeAgenda, exigeSequencia } from '../lib/rotaObrigatoria';
 import { escolherOrdemDaLoja, listarOrdensServicoPendentes } from '../lib/api/ordensServico';
-import { buscarCheckinOsNaoPendente, buscarCheckinSemCoordenada, buscarConfigCheckout, buscarRaioCheckinMetros } from '../lib/api/parametros';
+import { buscarCheckinOsNaoPendente, buscarCheckinSemCoordenada, buscarConfigCheckout, buscarParametros, buscarRaioCheckinMetros } from '../lib/api/parametros';
+import { buscarCorrecoesDaLoja } from '../lib/api/correcoesLocalizacao';
+import { correcaoHabilitada, textoDistancia } from '../lib/correcaoLocalizacao';
 import { buscarAgendaSemanal } from '../lib/api/pontosVenda';
 import { calcularDistanciaMetros, temLocalizacao } from '../lib/location/distancia';
 import { LocalizacaoDemorouError, obterLocalizacaoAtual, useLocalizacaoAtual } from '../lib/location/useLocalizacaoAtual';
@@ -56,7 +59,15 @@ const DIAS_SEMANA: { valor: number; rotulo: string }[] = [
 // (DadosCadastraisLoja), que já tem toda a lógica de download autenticado/upload e não devia
 // ser duplicada aqui só por uma miniatura. Ver docs/Trade.mobile app review-handoff.
 export function PontoVendaCheckinScreen({ route, navigation }: Props) {
-  const { pontoVenda, ordemServico: ordemServicoDaRota, ordemServicoEscolhida = false, foraDaVez, pedidoInicial } = route.params;
+  const { pontoVenda: pontoVendaDaRota, ordemServico: ordemServicoDaRota, ordemServicoEscolhida = false, foraDaVez, pedidoInicial, correcao } = route.params;
+  // Voltou da correção na hora (docs/185): a loja já está no ponto novo, confirmado.
+  const pontoVenda = useMemo(
+    () =>
+      correcao?.aplicada
+        ? { ...pontoVendaDaRota, latitude: correcao.latitude, longitude: correcao.longitude, coordenada_capturada_em: null, coordenada_confirmada_em: new Date().toISOString(), coordenada_confirmada_por: 'CORRECAO' as const }
+        : pontoVendaDaRota,
+    [pontoVendaDaRota, correcao],
+  );
   const { usuario } = useAuth();
   const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
@@ -212,6 +223,19 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
   });
   const raio = raioQuery.data ?? 200;
 
+  // Correção da localização pelo app (docs/151/185): no check-in fora do raio, "A loja é aqui?".
+  const parametrosQuery = useQuery({ queryKey: ['parametros'], queryFn: buscarParametros });
+  const correcaoLigada = correcaoHabilitada(parametrosQuery.data ?? []);
+  const estadoCorrecaoQuery = useQuery({
+    queryKey: ['correcoes-localizacao', pontoVenda.id],
+    queryFn: () => buscarCorrecoesDaLoja(pontoVenda.id),
+    enabled: correcaoLigada,
+    retry: false,
+  });
+  const confianca = correcao?.aplicada ? null : estadoCorrecaoQuery.data?.confianca;
+  const confirmadaEm = confianca ? (confianca.confirmada ? confianca.em : null) : pontoVenda.coordenada_confirmada_em;
+  const confirmadaPor = confianca ? confianca.origem : pontoVenda.coordenada_confirmada_por;
+
   // Loja sem localização (docs/124 §2.4): sem pino, sem raio, sem distância. O check-in segue
   // CHECKIN_LOJA_SEM_COORDENADA — a API decide de novo; aqui só evita criar uma visita local que
   // seria recusada depois (BLOQUEAR).
@@ -267,6 +291,8 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
           liberacaoId: liberacao?.id,
           latitude: coords.latitude,
           longitude: coords.longitude,
+          precisaoMetros: coords.aproximada ? null : coords.precisaoMetros,
+          simulada: coords.simulada,
         });
       }
       // OS escolhida no card da Agenda: confere antes se ela já não acabou (docs/128 P1) — com
@@ -294,6 +320,8 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
           liberacaoId: liberacao?.id,
           latitude: coords.latitude,
           longitude: coords.longitude,
+          precisaoMetros: coords.aproximada ? null : coords.precisaoMetros,
+          simulada: coords.simulada,
         });
       }
       try {
@@ -320,6 +348,8 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
         liberacaoId: liberacao?.id,
         latitude: coords.latitude,
         longitude: coords.longitude,
+        precisaoMetros: coords.aproximada ? null : coords.precisaoMetros,
+        simulada: coords.simulada,
       });
     },
     onSuccess: (visitaLocal) => {
@@ -407,6 +437,21 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
     iniciarVisita();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [iniciarAposFinalizar, visitaEmAndamento]);
+
+  // Volta da correção (docs/185): aplicada, ou na fila com o check-in liberado — segue o "Iniciar
+  // visita" normal, uma vez por volta.
+  const correcaoTratada = useRef<string | null>(null);
+  useEffect(() => {
+    if (!correcao || correcaoTratada.current === correcao.id) return;
+    correcaoTratada.current = correcao.id;
+    void queryClient.invalidateQueries({ queryKey: ['correcoes-localizacao', pontoVenda.id] });
+    if (correcao.iniciar && !visitaEmAndamento) iniciarVisita();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [correcao?.id]);
+
+  function abrirCorrecao() {
+    navigation.navigate('CorrigirLocalizacao', { cliente: pontoVenda, retorno: 'checkin' });
+  }
 
   function abrirRota() {
     // Sem localização, a rota vai pelo endereço.
@@ -592,6 +637,12 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
           </View>
         </View>
 
+        {correcaoLigada && lojaComLocalizacao && (
+          <View style={styles.seloConfiancaWrap}>
+            <SeloConfiancaLoja confirmadaEm={confirmadaEm} origem={confirmadaPor} />
+          </View>
+        )}
+
         <View style={styles.atalhosRow}>
           <Pressable style={({ pressed }) => [styles.atalhoBotao, pressed && styles.itemPressionado]} onPress={abrirRota}>
             <MaterialCommunityIcons name="navigation-variant-outline" size={16} color={cores.primaria} />
@@ -681,7 +732,25 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
             <Text style={styles.avisoForaRaioTexto}>Visita autorizada por {liberacao.autorizada_por.nome}.</Text>
           </View>
         )}
-        {!visitaEmAndamento && !bloqueioRota && !dentroDoRaio && !erroCheckin && lojaComLocalizacao && (
+        {!visitaEmAndamento && !bloqueioRota && !dentroDoRaio && !erroCheckin && lojaComLocalizacao && correcaoLigada && distancia !== null && (
+          <View style={styles.foraRaioCorrecao}>
+            <View style={styles.avisoForaRaioLinha}>
+              <MaterialCommunityIcons name="map-marker-distance" size={16} color={amber[700]} />
+              <Text style={styles.avisoForaRaioTexto}>Você está a {textoDistancia(distancia)} da loja. Fora do raio o check-in é recusado.</Text>
+            </View>
+            <View style={styles.foraRaioBotoes}>
+              <Pressable style={({ pressed }) => [styles.foraRaioBotao, pressed && styles.itemPressionado]} onPress={abrirCorrecao} accessibilityRole="button">
+                <MaterialCommunityIcons name="map-marker-check-outline" size={16} color={cores.primaria} />
+                <Text style={styles.foraRaioBotaoTexto}>A loja é aqui? Corrigir localização</Text>
+              </Pressable>
+              <Pressable style={({ pressed }) => [styles.foraRaioBotao, pressed && styles.itemPressionado]} onPress={() => void localizacao.atualizar()} accessibilityRole="button">
+                <MaterialCommunityIcons name="crosshairs-gps" size={16} color={cores.primaria} />
+                <Text style={styles.foraRaioBotaoTexto}>Ler o GPS de novo</Text>
+              </Pressable>
+            </View>
+          </View>
+        )}
+        {!visitaEmAndamento && !bloqueioRota && !dentroDoRaio && !erroCheckin && lojaComLocalizacao && !(correcaoLigada && distancia !== null) && (
           <View style={styles.avisoForaRaio}>
             <MaterialCommunityIcons name="alert-outline" size={16} color={amber[700]} />
             <Text style={styles.avisoForaRaioTexto}>
@@ -1281,6 +1350,30 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     color: amber[700],
   },
+  // Check-in fora do raio com a correção pelo app ligada (docs/185).
+  foraRaioCorrecao: {
+    backgroundColor: cores.acentoClaro,
+    borderWidth: 1,
+    borderColor: cores.acentoBorda,
+    borderRadius: raioUI.md,
+    padding: espaco.md,
+    gap: espaco.sm,
+  },
+  avisoForaRaioLinha: { flexDirection: 'row', alignItems: 'flex-start', gap: espaco.sm },
+  foraRaioBotoes: { gap: espaco.xs },
+  foraRaioBotao: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: espaco.sm,
+    backgroundColor: cores.fundoCard,
+    borderWidth: 1,
+    borderColor: cores.primariaBorda,
+    borderRadius: raioUI.md,
+    paddingVertical: espaco.sm,
+    paddingHorizontal: espaco.md,
+  },
+  foraRaioBotaoTexto: { ...tipografia.corpoSecundario, fontWeight: '700', color: cores.primaria },
+  seloConfiancaWrap: { paddingHorizontal: espaco.lg, marginTop: -espaco.sm, marginBottom: espaco.sm },
   erroBox: {
     backgroundColor: cores.erroFundo,
     borderWidth: 1,

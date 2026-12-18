@@ -1,5 +1,6 @@
 import { PontuacaoVisitaScreen, type PontuacaoVisitaParams } from '../screens/PontuacaoVisitaScreen';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { CorrigirLocalizacaoScreen, type CorrigirLocalizacaoParams, type RetornoCorrecao } from '../screens/mapa/CorrigirLocalizacaoScreen';
 import { AgendaScreen } from '../screens/AgendaScreen';
 import { NovoCompromissoScreen } from '../screens/NovoCompromissoScreen';
 import { PontoVendaCheckinScreen } from '../screens/PontoVendaCheckinScreen';
@@ -24,7 +25,10 @@ export type AgendaStackParamList = {
   // ordemServicoEscolhida: veio do card da Agenda — o check-in usa exatamente essa OS (docs/07).
   // `foraDaVez`: o perfil segue a sequência do dia e este compromisso não é o da vez (docs/74) — a
   // mensagem de quem vem antes; a tela abre pra consulta, sem iniciar.
-  PontoVendaCheckin: { pontoVenda: PontoVenda; ordemServico?: OrdemServico; ordemServicoEscolhida?: boolean; foraDaVez?: string; pedidoInicial?: PedidoInicialRota };
+  // `correcao`: volta da correção da localização (docs/185) — ver CorrigirLocalizacaoScreen.
+  PontoVendaCheckin: { pontoVenda: PontoVenda; ordemServico?: OrdemServico; ordemServicoEscolhida?: boolean; foraDaVez?: string; pedidoInicial?: PedidoInicialRota; correcao?: RetornoCorrecao };
+  // Check-in recusado pela distância: "A loja é aqui? Corrigir localização" (docs/185).
+  CorrigirLocalizacao: CorrigirLocalizacaoParams;
   // Ver comentário equivalente em PontosVendaStack.tsx.
   // `abrirFinalizar`: veio do push "visita ainda aberta" (docs/92) — já abre o "Finalizar visita".
   // pedidoInicial: itens que o pedido novo da visita já traz (assistente, repetir pedido; docs/171).
@@ -58,6 +62,7 @@ export function AgendaStack() {
         options={{ title: 'Reagendar' }}
       />
       <Stack.Screen name="PontoVendaCheckin" component={PontoVendaCheckinScreen} options={{ title: 'Check-in' }} />
+      <Stack.Screen name="CorrigirLocalizacao" component={CorrigirLocalizacaoScreen} options={{ title: 'Corrigir localização' }} />
       {/* Header nativo escondido: o protótipo (Visita Andamento.dc.html) usa uma única linha
           própria com "‹ Voltar" + cronômetro lado a lado — um header nativo em cima dela virava
           duas barras empilhadas, tela bem menos "full screen" do que o protótipo. */}

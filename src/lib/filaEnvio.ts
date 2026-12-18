@@ -407,6 +407,9 @@ export function montarCheckinPayload(visita: VisitaLocal): CheckinPayload {
     ponto_venda_uuid: visita.pontoVenda.id,
     latitude: visita.latitudeInicio,
     longitude: visita.longitudeInicio,
+    // docs/185: com a precisão, o check-in dentro do raio confirma a loja; simulada nunca confirma.
+    ...(visita.precisaoInicio != null ? { precisao_metros: Math.round(visita.precisaoInicio * 10) / 10 } : {}),
+    ...(visita.simuladaInicio ? { posicao_simulada: true } : {}),
     // Visita avulsa sem OS no aparelho pode levar a OS encerrada (docs/128 P2): a API grava a
     // visita sem ela, e a escolha do card é o que libera quem só visita pela agenda.
     ordem_servico_uuid: visita.ordemServicoId ?? visita.osEncerradaId ?? undefined,

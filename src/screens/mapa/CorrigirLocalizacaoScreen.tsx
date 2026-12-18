@@ -5,10 +5,11 @@ import { useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import MapView, { Circle, Marker } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { buscarCorrecoesDaLoja, pedirCorrecaoLocalizacao, type MotivoCorrecao } from '../../lib/api/correcoesLocalizacao';
+import axios from 'axios';
+import { buscarCorrecoesDaLoja, enviarCorrecaoLocalizacao, pedirCorrecaoLocalizacao, type ModoCorrecao, type MotivoCorrecao } from '../../lib/api/correcoesLocalizacao';
 import { buscarParametros } from '../../lib/api/parametros';
 import { useAuth } from '../../lib/auth/AuthContext';
-import { avaliarLeitura, correcaoHabilitada, motivosDaLoja, precisaoMaximaMetros, ROTULO_MOTIVO, textoCoordenada, textoDistancia } from '../../lib/correcaoLocalizacao';
+import { avaliarLeitura, caminhoDaCorrecao, correcaoHabilitada, motivosDaLoja, precisaoMaximaMetros, ROTULO_MOTIVO, textoCoordenada, textoDistancia } from '../../lib/correcaoLocalizacao';
 import { ehErroTransitorio } from '../../lib/db/database';
 import { criarCorrecaoLocal } from '../../lib/db/filaCorrecoesLocalizacao';
 import { calcularDistanciaMetros } from '../../lib/location/distancia';
@@ -16,21 +17,46 @@ import { useGpsNaPorta } from '../../lib/location/useGpsNaPorta';
 import { temCoordenada } from '../../lib/mapaClientes';
 import { mensagemErroPedido } from '../../lib/pedidoVenda';
 import { gerarUuidLocal } from '../../lib/uuid';
-import type { VendasStackParamList } from '../../navigation/VendasStack';
 import type { PontoVenda } from '../../types/api';
 import { cores, espaco, raio, tipografia } from '../../theme';
 
-export type CorrigirLocalizacaoParams = { cliente: PontoVenda };
-type Props = NativeStackScreenProps<VendasStackParamList, 'CorrigirLocalizacao'>;
+/**
+ * `retorno: 'checkin'`: aberta pelo check-in recusado pela distância (docs/185) — ao terminar, volta
+ * ao check-in com `correcao` nos params (RetornoCorrecao) e ele segue sozinho.
+ */
+export type CorrigirLocalizacaoParams = { cliente: PontoVenda; retorno?: 'checkin' };
 
-type Envio = { comoFoi: 'enviada' | 'no_celular'; motivo: MotivoCorrecao } | null;
+/** O que a correção devolve ao check-in (params da tela PontoVendaCheckin). */
+export interface RetornoCorrecao {
+  /** Muda a cada volta, para o check-in agir uma vez só. */
+  id: string;
+  /** A loja já está no ponto novo (na hora ou com o código). */
+  aplicada: boolean;
+  latitude: number;
+  longitude: number;
+  /** Fazer o check-in agora (aplicada, ou na fila com LOJA_CORRECAO_PENDENTE_CHECKIN = LIBERA). */
+  iniciar: boolean;
+}
+
+// Tipo mínimo, não o de uma stack: a tela é registrada na do vendedor e nas do promotor.
+type Props = NativeStackScreenProps<{ CorrigirLocalizacao: CorrigirLocalizacaoParams }, 'CorrigirLocalizacao'>;
+
+type Envio = { comoFoi: 'aplicada' | 'enviada' | 'no_celular'; motivo: MotivoCorrecao; liberaCheckin: boolean } | null;
+
+function mensagemDaApi(err: unknown): string | undefined {
+  return axios.isAxiosError<{ message?: string }>(err) ? err.response?.data?.message : undefined;
+}
 
 // Corrigir localização do cliente (docs/151, #449; decisão 3 do protótipo V2). A posição nova é o
 // GPS de quem está na porta, nunca um pino arrastado; precisão mínima da empresa; motivo em chips e
 // observação. Vai para o gestor aprovar e, até lá, check-in e mapa seguem com o ponto antigo. Sem
 // internet, a correção fica no celular e a fila de envio manda depois (mesmo uuid_aparelho).
+//
+// docs/185: com LOJA_CORRECAO_PROMOTOR_SEM_APROVACAO, a correção vale na hora enquanto a loja tiver a
+// vez (e o ponto novo estiver dentro da distância máxima); depois, só com o código de 6 dígitos de
+// quem edita lojas ou pela fila. Na hora e com o código precisam de internet.
 export function CorrigirLocalizacaoScreen({ navigation, route }: Props) {
-  const { cliente } = route.params;
+  const { cliente, retorno } = route.params;
   const insets = useSafeAreaInsets();
   const { usuario } = useAuth();
   const queryClient = useQueryClient();
@@ -43,6 +69,7 @@ export function CorrigirLocalizacaoScreen({ navigation, route }: Props) {
   const [observacao, setObservacao] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [envio, setEnvio] = useState<Envio>(null);
+  const [codigo, setCodigo] = useState('');
 
   const parametros = parametrosQuery.data ?? [];
   const limite = estadoQuery.data?.precisao_maxima_metros ?? precisaoMaximaMetros(parametros);
@@ -52,11 +79,13 @@ export function CorrigirLocalizacaoScreen({ navigation, route }: Props) {
   const distancia = leitura && comCoordenada ? calcularDistanciaMetros(cliente.latitude as number, cliente.longitude as number, leitura.latitude, leitura.longitude) : null;
   const faltaObservacao = motivo === 'OUTRO' && !observacao.trim();
   const podeEnviar = avaliacao.ok && !faltaObservacao && !enviando;
+  const caminho = caminhoDaCorrecao(estadoQuery.data, distancia);
+  const liberaCheckin = estadoQuery.data?.pendente_checkin === 'LIBERA';
   const endereco = [[cliente.endereco, cliente.numero].filter(Boolean).join(', '), cliente.bairro].filter(Boolean).join(' · ');
 
-  async function enviar() {
-    if (!leitura || !avaliacao.ok || !usuario) return;
-    const payload = {
+  function montarPayload() {
+    if (!leitura) return null;
+    return {
       uuid_aparelho: gerarUuidLocal(),
       latitude: leitura.latitude,
       longitude: leitura.longitude,
@@ -64,16 +93,30 @@ export function CorrigirLocalizacaoScreen({ navigation, route }: Props) {
       capturada_em: leitura.capturadaEm,
       motivo,
       observacao: observacao.trim() || null,
+      ...(leitura.simulada ? { posicao_simulada: true } : {}),
     };
+  }
+
+  function voltarAoCheckin(aplicada: boolean, iniciar: boolean) {
+    if (aplicada && !leitura) return;
+    const correcao: RetornoCorrecao = { id: gerarUuidLocal(), aplicada, latitude: leitura?.latitude ?? 0, longitude: leitura?.longitude ?? 0, iniciar };
+    // merge: o check-in que abriu esta tela recebe a correção nos params dele e segue sozinho.
+    navigation.navigate({ name: 'PontoVendaCheckin', params: { correcao }, merge: true } as never);
+  }
+
+  /** Envio para a fila do admin (como sempre; sem internet, fica no celular). */
+  async function enviar() {
+    const payload = montarPayload();
+    if (!payload || !avaliacao.ok || !usuario) return;
     setEnviando(true);
     try {
       await pedirCorrecaoLocalizacao(cliente.id, payload);
-      setEnvio({ comoFoi: 'enviada', motivo });
+      setEnvio({ comoFoi: 'enviada', motivo, liberaCheckin });
       void queryClient.invalidateQueries({ queryKey: ['correcoes-localizacao', cliente.id] });
     } catch (err) {
       if (ehErroTransitorio(err)) {
         await criarCorrecaoLocal({ usuarioId: usuario.id, pontoVendaId: cliente.id, fantasia: cliente.fantasia, payload });
-        setEnvio({ comoFoi: 'no_celular', motivo });
+        setEnvio({ comoFoi: 'no_celular', motivo, liberaCheckin: false });
         void queryClient.invalidateQueries({ queryKey: ['correcoes-localizacao-locais', cliente.id] });
       } else {
         Alert.alert('Correção não enviada', mensagemErroPedido(err, 'O servidor recusou a correção.'));
@@ -83,21 +126,74 @@ export function CorrigirLocalizacaoScreen({ navigation, route }: Props) {
     }
   }
 
+  /** Na hora (vez da loja) ou com o código do admin (docs/185): só com internet, nunca fica no celular. */
+  async function aplicar(modo: Exclude<ModoCorrecao, 'FILA'>) {
+    const payload = montarPayload();
+    if (!payload || !avaliacao.ok) return;
+    setEnviando(true);
+    try {
+      await enviarCorrecaoLocalizacao(cliente.id, { ...payload, modo, ...(modo === 'CODIGO' ? { codigo: codigo.trim() } : {}) });
+      void queryClient.invalidateQueries({ queryKey: ['correcoes-localizacao', cliente.id] });
+      void queryClient.invalidateQueries({ queryKey: ['pontos-venda'] });
+      if (retorno === 'checkin') {
+        voltarAoCheckin(true, true);
+        return;
+      }
+      setEnvio({ comoFoi: 'aplicada', motivo, liberaCheckin: false });
+    } catch (err) {
+      if (ehErroTransitorio(err)) {
+        Alert.alert('Sem internet', 'A correção na hora e o código precisam de internet. Tente de novo ou envie para o admin aprovar: aí ela fica no celular até a conexão voltar.');
+      } else {
+        // A vez pode ter acabado agora (outro promotor): relê o estado da loja.
+        void estadoQuery.refetch();
+        if (modo === 'CODIGO') setCodigo('');
+        Alert.alert('Correção não feita', mensagemDaApi(err) || mensagemErroPedido(err, 'O servidor recusou a correção.'));
+      }
+    } finally {
+      setEnviando(false);
+    }
+  }
+
   if (envio) {
+    if (envio.comoFoi === 'aplicada') {
+      return (
+        <View style={[s.tela, s.centro, { paddingBottom: insets.bottom + espaco.lg }]}>
+          <View style={s.aplicada} accessibilityLabel="Localização corrigida">
+            <Text style={s.aplicadaSelo}>COORDENADA CONFIRMADA</Text>
+            <Text style={s.enviadoTitulo}>Localização corrigida</Text>
+            <Text style={s.enviadoTexto}>O ponto da loja agora é onde você está. Check-in e mapa já usam o ponto novo.</Text>
+          </View>
+          <Pressable style={({ pressed }) => [s.botaoPrimario, pressed && { opacity: 0.85 }]} onPress={() => navigation.goBack()} accessibilityRole="button">
+            <Text style={s.botaoPrimarioTexto}>Voltar ao cliente</Text>
+          </Pressable>
+        </View>
+      );
+    }
+    const doCheckin = retorno === 'checkin' && envio.comoFoi === 'enviada';
     return (
       <View style={[s.tela, s.centro, { paddingBottom: insets.bottom + espaco.lg }]}>
         <View style={s.enviado} accessibilityLabel="Correção enviada">
-          <Text style={s.enviadoSelo}>{envio.comoFoi === 'enviada' ? 'COM O GESTOR' : 'SALVA NO CELULAR'}</Text>
-          <Text style={s.enviadoTitulo}>Correção enviada: {ROTULO_MOTIVO[envio.motivo].toLowerCase()}</Text>
+          <Text style={s.enviadoSelo}>{envio.comoFoi === 'enviada' ? (doCheckin && envio.liberaCheckin ? 'CORREÇÃO PENDENTE' : 'COM O GESTOR') : 'SALVA NO CELULAR'}</Text>
+          <Text style={s.enviadoTitulo}>
+            {doCheckin ? (envio.liberaCheckin ? 'Check-in liberado com a correção pendente' : 'Check-in só depois da aprovação') : `Correção enviada: ${ROTULO_MOTIVO[envio.motivo].toLowerCase()}`}
+          </Text>
           <Text style={s.enviadoTexto}>
-            {envio.comoFoi === 'enviada'
-              ? 'Até aprovar, check-in e mapa seguem usando o ponto antigo. Você recebe aviso no celular.'
-              : 'Sem internet agora: a correção vai ao gestor assim que a conexão voltar. Até aprovar, check-in e mapa seguem usando o ponto antigo.'}
+            {envio.comoFoi === 'no_celular'
+              ? 'Sem internet agora: a correção vai ao gestor assim que a conexão voltar. Até aprovar, check-in e mapa seguem usando o ponto antigo.'
+              : doCheckin && envio.liberaCheckin
+                ? 'O admin ainda vai conferir o ponto. A visita fica marcada com "correção pendente"; se ele recusar, ela conta como feita fora do raio.'
+                : 'Até aprovar, check-in e mapa seguem usando o ponto antigo. Você recebe aviso no celular.'}
           </Text>
         </View>
-        <Pressable style={({ pressed }) => [s.botaoPrimario, pressed && { opacity: 0.85 }]} onPress={() => navigation.goBack()} accessibilityRole="button">
-          <Text style={s.botaoPrimarioTexto}>Voltar ao cliente</Text>
-        </Pressable>
+        {doCheckin && envio.liberaCheckin ? (
+          <Pressable style={({ pressed }) => [s.botaoPrimario, pressed && { opacity: 0.85 }]} onPress={() => voltarAoCheckin(false, true)} accessibilityRole="button">
+            <Text style={s.botaoPrimarioTexto}>Fazer check-in</Text>
+          </Pressable>
+        ) : (
+          <Pressable style={({ pressed }) => [s.botaoPrimario, pressed && { opacity: 0.85 }]} onPress={() => navigation.goBack()} accessibilityRole="button">
+            <Text style={s.botaoPrimarioTexto}>{retorno === 'checkin' ? 'Voltar à loja' : 'Voltar ao cliente'}</Text>
+          </Pressable>
+        )}
       </View>
     );
   }
@@ -118,8 +214,13 @@ export function CorrigirLocalizacaoScreen({ navigation, route }: Props) {
       <View style={[s.tela, s.centro]}>
         <MaterialCommunityIcons name="clock-outline" size={40} color={cores.acentoEscuro} />
         <Text style={s.textoSecundario}>Este cliente já tem uma correção aguardando o gestor ({estadoQuery.data.pendente.motivo_rotulo.toLowerCase()}). Até aprovar, vale o ponto antigo.</Text>
+        {retorno === 'checkin' && liberaCheckin && (
+          <Pressable style={s.botaoPrimario} onPress={() => voltarAoCheckin(false, true)} accessibilityRole="button">
+            <Text style={s.botaoPrimarioTexto}>Fazer check-in com a correção pendente</Text>
+          </Pressable>
+        )}
         <Pressable style={s.botaoSecundario} onPress={() => navigation.goBack()} accessibilityRole="button">
-          <Text style={s.botaoSecundarioTexto}>Voltar ao cliente</Text>
+          <Text style={s.botaoSecundarioTexto}>{retorno === 'checkin' ? 'Voltar à loja' : 'Voltar ao cliente'}</Text>
         </Pressable>
       </View>
     );
@@ -225,12 +326,58 @@ export function CorrigirLocalizacaoScreen({ navigation, route }: Props) {
             accessibilityLabel="Observação"
           />
         </View>
+
+        {caminho.tipo === 'na_hora' && (
+          <View style={s.naHora} accessibilityLabel="Esta correção vale na hora">
+            <View style={s.precisaoOk}>
+              <MaterialCommunityIcons name="lightning-bolt" size={18} color={cores.sucesso} />
+              <Text style={s.naHoraTitulo}>Esta correção vale na hora</Text>
+            </View>
+            <Text style={s.enviadoTexto}>O ponto da loja passa a ser onde você está, e a localização fica confirmada. Precisa de internet.</Text>
+          </View>
+        )}
+
+        {caminho.tipo === 'admin' && (
+          <View style={s.cartao}>
+            <View style={s.avisoAdmin}>
+              <MaterialCommunityIcons name="shield-lock-outline" size={18} color={cores.acentoEscuro} />
+              <Text style={[s.aviso, { flex: 1 }]}>{caminho.texto}</Text>
+            </View>
+            <Text style={s.secao}>Código do admin</Text>
+            <Text style={s.sub}>Peça a quem edita lojas o código de 6 dígitos (gerado no admin). Precisa de internet.</Text>
+            <TextInput
+              style={s.campoCodigo}
+              value={codigo}
+              onChangeText={(t) => setCodigo(t.replace(/\D/g, '').slice(0, 6))}
+              placeholder="000000"
+              placeholderTextColor={cores.textoTerciario}
+              keyboardType="number-pad"
+              maxLength={6}
+              accessibilityLabel="Código do admin"
+            />
+            <Pressable
+              style={({ pressed }) => [s.botaoSecundario, (!avaliacao.ok || faltaObservacao || codigo.length !== 6 || enviando) && s.botaoSecundarioDesligado, pressed && { opacity: 0.85 }]}
+              onPress={() => void aplicar('CODIGO')}
+              disabled={!avaliacao.ok || faltaObservacao || codigo.length !== 6 || enviando}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: !avaliacao.ok || faltaObservacao || codigo.length !== 6 || enviando }}
+            >
+              <Text style={s.botaoSecundarioTexto}>Corrigir com o código</Text>
+            </Pressable>
+          </View>
+        )}
       </ScrollView>
 
       <View style={[s.rodape, { paddingBottom: insets.bottom + espaco.md }]}>
-        <Pressable style={({ pressed }) => [s.botaoPrimario, !podeEnviar && s.botaoDesligado, pressed && podeEnviar && { opacity: 0.85 }]} onPress={() => void enviar()} disabled={!podeEnviar} accessibilityRole="button" accessibilityState={{ disabled: !podeEnviar }}>
-          {enviando ? <ActivityIndicator color={cores.onPrimaria} /> : <Text style={s.botaoPrimarioTexto}>Enviar para aprovação</Text>}
-        </Pressable>
+        {caminho.tipo === 'na_hora' ? (
+          <Pressable style={({ pressed }) => [s.botaoPrimario, !podeEnviar && s.botaoDesligado, pressed && podeEnviar && { opacity: 0.85 }]} onPress={() => void aplicar('NA_HORA')} disabled={!podeEnviar} accessibilityRole="button" accessibilityState={{ disabled: !podeEnviar }}>
+            {enviando ? <ActivityIndicator color={cores.onPrimaria} /> : <Text style={s.botaoPrimarioTexto}>{retorno === 'checkin' ? 'Corrigir e fazer check-in' : 'Corrigir agora'}</Text>}
+          </Pressable>
+        ) : (
+          <Pressable style={({ pressed }) => [s.botaoPrimario, !podeEnviar && s.botaoDesligado, pressed && podeEnviar && { opacity: 0.85 }]} onPress={() => void enviar()} disabled={!podeEnviar} accessibilityRole="button" accessibilityState={{ disabled: !podeEnviar }}>
+            {enviando ? <ActivityIndicator color={cores.onPrimaria} /> : <Text style={s.botaoPrimarioTexto}>{caminho.tipo === 'admin' ? 'Enviar para o admin aprovar' : 'Enviar para aprovação'}</Text>}
+          </Pressable>
+        )}
       </View>
     </View>
   );
@@ -277,6 +424,13 @@ const s = StyleSheet.create({
   botaoPrimarioTexto: { ...tipografia.corpo, fontWeight: '700', color: cores.onPrimaria },
   botaoSecundario: { borderWidth: 1, borderColor: cores.primariaBorda, borderRadius: raio.md, paddingVertical: espaco.md, paddingHorizontal: espaco.lg, alignItems: 'center' },
   botaoSecundarioTexto: { ...tipografia.corpo, fontWeight: '700', color: cores.primaria },
+  botaoSecundarioDesligado: { opacity: 0.5 },
+  naHora: { backgroundColor: cores.sucessoFundo, borderColor: cores.sucesso, borderWidth: 1, borderRadius: raio.lg, padding: espaco.lg, gap: espaco.sm },
+  naHoraTitulo: { ...tipografia.corpo, fontWeight: '700', color: cores.sucessoTexto },
+  avisoAdmin: { flexDirection: 'row', alignItems: 'flex-start', gap: espaco.sm },
+  campoCodigo: { borderWidth: 1, borderColor: cores.bordaForte, borderRadius: raio.md, backgroundColor: cores.fundoCard, padding: espaco.md, ...tipografia.subtitulo, letterSpacing: 6, textAlign: 'center', color: cores.texto },
+  aplicada: { alignSelf: 'stretch', backgroundColor: cores.sucessoFundo, borderColor: cores.sucesso, borderWidth: 1, borderRadius: raio.lg, padding: espaco.lg, gap: espaco.sm },
+  aplicadaSelo: { ...tipografia.legenda, color: cores.sucessoTexto },
   textoSecundario: { ...tipografia.corpo, color: cores.textoSecundario, textAlign: 'center' },
   enviado: { alignSelf: 'stretch', backgroundColor: cores.acentoClaro, borderColor: cores.acentoBorda, borderWidth: 1, borderRadius: raio.lg, padding: espaco.lg, gap: espaco.sm },
   enviadoSelo: { ...tipografia.legenda, color: cores.acentoTexto },

@@ -58,6 +58,9 @@ export interface IniciarVisitaLocalParams {
   liberacaoId?: string | null;
   latitude: number;
   longitude: number;
+  // Precisão da leitura e posição simulada (docs/185): vão no check-in para confirmar a loja.
+  precisaoMetros?: number | null;
+  simulada?: boolean;
 }
 
 /**
@@ -99,6 +102,8 @@ export async function iniciarVisitaLocal(params: IniciarVisitaLocalParams): Prom
     liberacaoId: params.liberacaoId,
     latitude: params.latitude,
     longitude: params.longitude,
+    precisaoMetros: params.precisaoMetros,
+    simulada: params.simulada,
   });
   sincronizarEmSegundoPlano(params.usuarioId);
   return visita;

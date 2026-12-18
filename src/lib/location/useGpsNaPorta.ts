@@ -41,6 +41,7 @@ export function useGpsNaPorta() {
             longitude: p.coords.longitude,
             precisaoMetros: p.coords.accuracy ?? null,
             aproximada: false,
+            simulada: p.mocked === true,
             capturadaEm: new Date(p.timestamp || Date.now()).toISOString(),
           }),
       );

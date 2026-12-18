@@ -5,7 +5,8 @@ import { apiClient } from './client';
 // o gestor aprova no admin; até aprovar, check-in e mapa seguem com a coordenada antiga.
 
 export type MotivoCorrecao = 'PINO_ERRADO' | 'MUDOU_ENDERECO' | 'ENTRADA_OUTRA_RUA' | 'SEM_LOCALIZACAO' | 'OUTRO';
-export type StatusCorrecao = 'PENDENTE' | 'APROVADA' | 'RECUSADA';
+// APLICADA (na vez da loja), APROVADA_CODIGO (com o código do admin) e DESFEITA: docs/185.
+export type StatusCorrecao = 'PENDENTE' | 'APROVADA' | 'RECUSADA' | 'APLICADA' | 'APROVADA_CODIGO' | 'DESFEITA';
 
 export interface CorrecaoLocalizacao {
   id: string;
@@ -26,8 +27,32 @@ export interface CorrecaoLocalizacao {
   decidido_por: { id: string; nome: string } | null;
   decidido_em: string | null;
   motivo_recusa: string | null;
+  sem_aprovacao?: boolean;
   created_at: string | null;
 }
+
+/** Selo da loja (docs/185): a coordenada de hoje foi conferida? */
+export interface ConfiancaLoja {
+  confirmada: boolean;
+  em: string | null;
+  origem: 'CORRECAO' | 'ADMIN' | 'CHECKIN' | null;
+  origem_rotulo: string | null;
+  por: { id: string; nome: string } | null;
+  capturada_no_checkin: boolean;
+}
+
+/** Correção na hora pelo app (docs/185). Ausente = API antiga: só a fila. */
+export interface CorrecaoNaHora {
+  habilitado: boolean;
+  vezes_por_loja: number;
+  vezes_usadas: number;
+  vez_disponivel: boolean;
+  /** 0 = sem limite. */
+  distancia_maxima_metros: number;
+  ultima: { por: { id: string; nome: string } | null; em: string | null } | null;
+}
+
+export type ModoCorrecao = 'FILA' | 'NA_HORA' | 'CODIGO';
 
 export interface EstadoCorrecaoLoja {
   habilitado: boolean;
@@ -35,6 +60,10 @@ export interface EstadoCorrecaoLoja {
   motivos: { id: MotivoCorrecao; rotulo: string }[];
   pendente: CorrecaoLocalizacao | null;
   historico: CorrecaoLocalizacao[];
+  na_hora?: CorrecaoNaHora;
+  /** Check-in fora do raio enquanto a correção espera o admin. */
+  pendente_checkin?: 'BLOQUEIA' | 'LIBERA';
+  confianca?: ConfiancaLoja;
 }
 
 export interface PedirCorrecaoPayload {
@@ -45,6 +74,15 @@ export interface PedirCorrecaoPayload {
   capturada_em: string;
   motivo: MotivoCorrecao;
   observacao: string | null;
+  /** docs/185: ausente = FILA (o que a fila offline manda). */
+  modo?: ModoCorrecao;
+  codigo?: string;
+  posicao_simulada?: boolean;
+}
+
+export interface RespostaCorrecao {
+  correcao: CorrecaoLocalizacao;
+  confianca: ConfiancaLoja | null;
 }
 
 /** Estado da loja: com rede, a resposta nova; sem rede, a última guardada. */
@@ -56,6 +94,11 @@ export function buscarCorrecoesDaLoja(pontoVendaId: string): Promise<EstadoCorre
 }
 
 export async function pedirCorrecaoLocalizacao(pontoVendaId: string, payload: PedirCorrecaoPayload): Promise<CorrecaoLocalizacao> {
-  const { data } = await apiClient.post<{ correcao: CorrecaoLocalizacao }>(`/pontos-venda/${pontoVendaId}/correcoes-localizacao`, payload);
-  return data.correcao;
+  return (await enviarCorrecaoLocalizacao(pontoVendaId, payload)).correcao;
+}
+
+/** Igual a pedirCorrecaoLocalizacao, com o selo da loja depois da correção (docs/185). */
+export async function enviarCorrecaoLocalizacao(pontoVendaId: string, payload: PedirCorrecaoPayload): Promise<RespostaCorrecao> {
+  const { data } = await apiClient.post<{ correcao: CorrecaoLocalizacao; confianca?: ConfiancaLoja | null }>(`/pontos-venda/${pontoVendaId}/correcoes-localizacao`, payload);
+  return { correcao: data.correcao, confianca: data.confianca ?? null };
 }

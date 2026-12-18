@@ -13,6 +13,8 @@ export interface Coordenadas {
   precisaoMetros?: number | null;
   /** Veio da última posição conhecida (o GPS não respondeu no prazo), não de uma leitura nova. */
   aproximada?: boolean;
+  /** O Android marcou a posição como simulada (`mocked`, app de GPS falso) — docs/185. */
+  simulada?: boolean;
 }
 
 /**
@@ -37,7 +39,7 @@ const depsReais: Deps = {
 };
 
 function paraCoordenadas(p: Location.LocationObject, aproximada = false): Coordenadas {
-  return { latitude: p.coords.latitude, longitude: p.coords.longitude, precisaoMetros: p.coords.accuracy ?? null, aproximada };
+  return { latitude: p.coords.latitude, longitude: p.coords.longitude, precisaoMetros: p.coords.accuracy ?? null, aproximada, simulada: p.mocked === true };
 }
 
 /** Leitura nova com prazo; estourou → última posição recente ou `LocalizacaoDemorouError`. Sem React, testável. */
