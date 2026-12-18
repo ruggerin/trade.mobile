@@ -20,7 +20,8 @@ jest.mock('../../lib/db/filaCorrecoesLocalizacao', () => ({ criarCorrecaoLocal: 
 jest.mock('../../lib/db/database', () => ({
   ehErroTransitorio: (err: { response?: { status: number } }) => !err.response || err.response.status >= 500,
 }));
-jest.mock('../../lib/uuid', () => ({ gerarUuidLocal: () => 'uuid-local-1' }));
+const mockUuid = { n: 0 };
+jest.mock('../../lib/uuid', () => ({ gerarUuidLocal: () => `uuid-local-${++mockUuid.n}` }));
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Alert, Text, TextInput } from 'react-native';
@@ -59,6 +60,7 @@ const chip = (rotulo: string): ReactTestInstance =>
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockUuid.n = 0;
   mockLeitura.current = BOA;
 });
 
@@ -134,6 +136,7 @@ it('já tem correção aguardando o gestor: não deixa pedir outra', async () =>
 // docs/185 — correção na hora pelo promotor, código do admin e a fila liberando o check-in.
 describe('localização confiável (docs/185)', () => {
   const aplicar = enviarCorrecaoLocalizacao as jest.Mock;
+  // popTo: volta ao check-in que abriu a tela, sem empilhar outro (docs/185).
   const navegar = jest.fn();
   const NA_HORA = { habilitado: true, vezes_por_loja: 1, vezes_usadas: 0, vez_disponivel: true, distancia_maxima_metros: 0, ultima: null };
   const estado = (extra: Record<string, unknown>) => ({ habilitado: true, precisao_maxima_metros: 30, motivos: [], pendente: null, historico: [], pendente_checkin: 'BLOQUEIA', ...extra });
@@ -143,7 +146,7 @@ describe('localização confiável (docs/185)', () => {
     await act(async () => {
       tela = create(
         <QueryClientProvider client={queryClient}>
-          <CorrigirLocalizacaoScreen navigation={{ goBack: voltar, navigate: navegar } as never} route={{ key: 'k', name: 'CorrigirLocalizacao', params: { cliente: ALEIXO, retorno: 'checkin' } } as never} />
+          <CorrigirLocalizacaoScreen navigation={{ goBack: voltar, navigate: jest.fn(), popTo: navegar } as never} route={{ key: 'k', name: 'CorrigirLocalizacao', params: { cliente: ALEIXO, retorno: 'checkin' } } as never} />
         </QueryClientProvider>,
       );
     });
@@ -159,11 +162,11 @@ describe('localização confiável (docs/185)', () => {
 
     expect(aplicar).toHaveBeenCalledWith('pdv-1', expect.objectContaining({ modo: 'NA_HORA', latitude: -3.1032, longitude: -59.9921, motivo: 'PINO_ERRADO' }));
     expect(pedir).not.toHaveBeenCalled();
-    expect(navegar).toHaveBeenCalledWith({
-      name: 'PontoVendaCheckin',
-      params: { correcao: { id: 'uuid-local-1', aplicada: true, latitude: -3.1032, longitude: -59.9921, iniciar: true } },
-      merge: true,
-    });
+    expect(navegar).toHaveBeenCalledWith(
+      'PontoVendaCheckin',
+      { correcao: { id: expect.any(String), aplicada: true, latitude: -3.1032, longitude: -59.9921, iniciar: true } },
+      { merge: true },
+    );
   });
 
   it('vez usada: pede o código de 6 dígitos ou manda para o admin', async () => {
@@ -193,7 +196,7 @@ describe('localização confiável (docs/185)', () => {
     await act(async () => botao('Enviar para o admin aprovar').props.onPress());
     expect(textos()).toEqual(expect.arrayContaining(['CORREÇÃO PENDENTE', 'Check-in liberado com a correção pendente']));
     await act(async () => botao('Fazer check-in').props.onPress());
-    expect(navegar).toHaveBeenCalledWith(expect.objectContaining({ name: 'PontoVendaCheckin', params: { correcao: expect.objectContaining({ aplicada: false, iniciar: true }) } }));
+    expect(navegar).toHaveBeenCalledWith('PontoVendaCheckin', { correcao: expect.objectContaining({ aplicada: false, iniciar: true }) }, { merge: true });
   });
 
   it('na fila com o check-in bloqueado: só depois da aprovação', async () => {
@@ -217,5 +220,76 @@ describe('localização confiável (docs/185)', () => {
     (buscarCorrecoesDaLoja as jest.Mock).mockResolvedValueOnce(estado({ na_hora: { ...NA_HORA, distancia_maxima_metros: 300 } }));
     await abrirDoCheckin();
     expect(textos().some((t) => t.startsWith('O ponto novo fica a 947 m do cadastrado, mais que os 300 m'))).toBe(true);
+  });
+
+  it('na hora: também oferece o código do admin e "Enviar para o admin aprovar"', async () => {
+    (buscarCorrecoesDaLoja as jest.Mock).mockResolvedValue(estado({ na_hora: NA_HORA }));
+    pedir.mockRejectedValue(Object.assign(new Error('Network Error'), { isAxiosError: true }));
+    await abrirDoCheckin();
+    expect(botao('Corrigir e fazer check-in')).toBeTruthy();
+    expect(textos()).toContain('Outras opções');
+    expect(tela.root.findAllByType(TextInput).some((t) => t.props.accessibilityLabel === 'Código do admin')).toBe(true);
+    expect(botao('Corrigir com o código')).toBeTruthy();
+    // Sem internet: "Enviar para o admin aprovar" deixa a correção no celular, como a fila sempre fez.
+    await act(async () => botao('Enviar para o admin aprovar').props.onPress());
+    expect(criarCorrecaoLocal).toHaveBeenCalledWith(expect.objectContaining({ payload: expect.objectContaining({ uuid_aparelho: 'uuid-local-1' }) }));
+    expect(textos()).toContain('SALVA NO CELULAR');
+  });
+
+  it('API recusa a correção na hora (distância máxima): o caminho passa a ser o do admin', async () => {
+    const alerta = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    (buscarCorrecoesDaLoja as jest.Mock).mockResolvedValue(estado({ na_hora: NA_HORA }));
+    aplicar.mockRejectedValue(
+      Object.assign(new Error('422'), {
+        isAxiosError: true,
+        response: { status: 422, data: { message: 'O ponto novo fica a 900 m do cadastrado, mais que os 300 m que valem na hora. Use o código do admin ou envie para aprovação.', codigo: 'DISTANCIA_MAXIMA' } },
+      }),
+    );
+    await abrirDoCheckin();
+    await act(async () => botao('Corrigir e fazer check-in').props.onPress());
+    expect(alerta).toHaveBeenCalledWith('Correção não feita', expect.stringContaining('900 m'));
+    expect(textos()).not.toContain('Esta correção vale na hora');
+    expect(textos().some((t) => t.startsWith('O ponto novo fica a 900 m'))).toBe(true);
+    expect(botao('Enviar para o admin aprovar')).toBeTruthy();
+    expect(botao('Corrigir e fazer check-in')).toBeUndefined();
+  });
+
+  it('reenvio depois de "sem resposta": mesmo uuid_aparelho, e a correção que já entrou volta ao check-in', async () => {
+    jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    (buscarCorrecoesDaLoja as jest.Mock).mockResolvedValue(estado({ na_hora: NA_HORA }));
+    aplicar
+      .mockRejectedValueOnce(Object.assign(new Error('timeout'), { isAxiosError: true }))
+      .mockResolvedValueOnce({ correcao: { id: 'c1', status: 'APLICADA', latitude: -3.1031, longitude: -59.992 }, confianca: { confirmada: true } });
+    await abrirDoCheckin();
+    await act(async () => botao('Corrigir e fazer check-in').props.onPress());
+    expect(Alert.alert).toHaveBeenCalledWith('Sem resposta do servidor', expect.any(String));
+    await act(async () => botao('Corrigir e fazer check-in').props.onPress());
+
+    expect(aplicar).toHaveBeenCalledTimes(2);
+    expect(aplicar.mock.calls[0][1].uuid_aparelho).toBe('uuid-local-1');
+    expect(aplicar.mock.calls[1][1].uuid_aparelho).toBe('uuid-local-1');
+    // Volta com o ponto que a API gravou.
+    expect(navegar).toHaveBeenCalledWith('PontoVendaCheckin', { correcao: expect.objectContaining({ aplicada: true, latitude: -3.1031, longitude: -59.992 }) }, { merge: true });
+  });
+
+  it('"Enviar para o admin aprovar" depois de uma na hora que entrou: a API devolve a aplicada e volta ao check-in', async () => {
+    jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    (buscarCorrecoesDaLoja as jest.Mock).mockResolvedValue(estado({ na_hora: NA_HORA }));
+    aplicar.mockRejectedValueOnce(Object.assign(new Error('timeout'), { isAxiosError: true }));
+    pedir.mockResolvedValue({ id: 'c1', status: 'APLICADA', latitude: -3.1032, longitude: -59.9921 });
+    await abrirDoCheckin();
+    await act(async () => botao('Corrigir e fazer check-in').props.onPress());
+    await act(async () => botao('Enviar para o admin aprovar').props.onPress());
+    expect(pedir.mock.calls[0][1].uuid_aparelho).toBe(aplicar.mock.calls[0][1].uuid_aparelho);
+    expect(navegar).toHaveBeenCalledWith('PontoVendaCheckin', { correcao: expect.objectContaining({ aplicada: true }) }, { merge: true });
+  });
+
+  it('correção pendente com o check-in liberado: volta com o ponto da pendente', async () => {
+    (buscarCorrecoesDaLoja as jest.Mock).mockResolvedValue(
+      estado({ pendente: { motivo_rotulo: 'Pino no lugar errado', latitude: -3.105, longitude: -59.99 }, pendente_checkin: 'LIBERA' }),
+    );
+    await abrirDoCheckin();
+    await act(async () => botao('Fazer check-in com a correção pendente').props.onPress());
+    expect(navegar).toHaveBeenCalledWith('PontoVendaCheckin', { correcao: expect.objectContaining({ aplicada: false, iniciar: true, latitude: -3.105, longitude: -59.99 }) }, { merge: true });
   });
 });

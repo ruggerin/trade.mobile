@@ -1,15 +1,15 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import MapView, { Circle, Marker } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import axios from 'axios';
-import { buscarCorrecoesDaLoja, enviarCorrecaoLocalizacao, pedirCorrecaoLocalizacao, type ModoCorrecao, type MotivoCorrecao } from '../../lib/api/correcoesLocalizacao';
+import { buscarCorrecoesDaLoja, enviarCorrecaoLocalizacao, pedirCorrecaoLocalizacao, type CorrecaoLocalizacao, type ModoCorrecao, type MotivoCorrecao } from '../../lib/api/correcoesLocalizacao';
 import { buscarParametros } from '../../lib/api/parametros';
 import { useAuth } from '../../lib/auth/AuthContext';
-import { avaliarLeitura, caminhoDaCorrecao, correcaoHabilitada, motivosDaLoja, precisaoMaximaMetros, ROTULO_MOTIVO, textoCoordenada, textoDistancia } from '../../lib/correcaoLocalizacao';
+import { avaliarLeitura, caminhoDaCorrecao, correcaoFoiAplicada, correcaoHabilitada, motivosDaLoja, precisaoMaximaMetros, ROTULO_MOTIVO, textoCoordenada, textoDistancia } from '../../lib/correcaoLocalizacao';
 import { ehErroTransitorio } from '../../lib/db/database';
 import { criarCorrecaoLocal } from '../../lib/db/filaCorrecoesLocalizacao';
 import { calcularDistanciaMetros } from '../../lib/location/distancia';
@@ -47,6 +47,10 @@ function mensagemDaApi(err: unknown): string | undefined {
   return axios.isAxiosError<{ message?: string }>(err) ? err.response?.data?.message : undefined;
 }
 
+function codigoDaApi(err: unknown): string | undefined {
+  return axios.isAxiosError<{ codigo?: string }>(err) ? err.response?.data?.codigo : undefined;
+}
+
 // Corrigir localização do cliente (docs/151, #449; decisão 3 do protótipo V2). A posição nova é o
 // GPS de quem está na porta, nunca um pino arrastado; precisão mínima da empresa; motivo em chips e
 // observação. Vai para o gestor aprovar e, até lá, check-in e mapa seguem com o ponto antigo. Sem
@@ -70,6 +74,13 @@ export function CorrigirLocalizacaoScreen({ navigation, route }: Props) {
   const [enviando, setEnviando] = useState(false);
   const [envio, setEnvio] = useState<Envio>(null);
   const [codigo, setCodigo] = useState('');
+  // A API recusou a correção na hora (vez usada por outro, ponto novo longe demais do cadastrado):
+  // o caminho passa a ser o do admin, mesmo que o estado no aparelho ainda diga que vale na hora.
+  const [recusaNaHora, setRecusaNaHora] = useState<{ motivo: 'vez_usada' | 'distancia'; texto: string } | null>(null);
+  // Um uuid_aparelho para todas as tentativas desta correção (na hora, código ou fila): se a resposta
+  // se perdeu e a correção entrou, o reenvio devolve a mesma (a API é idempotente por ele) em vez
+  // de gastar de novo, ou de ser recusado com "vez usada" pela correção do próprio promotor.
+  const uuidEnvio = useRef<string | null>(null);
 
   const parametros = parametrosQuery.data ?? [];
   const limite = estadoQuery.data?.precisao_maxima_metros ?? precisaoMaximaMetros(parametros);
@@ -79,14 +90,14 @@ export function CorrigirLocalizacaoScreen({ navigation, route }: Props) {
   const distancia = leitura && comCoordenada ? calcularDistanciaMetros(cliente.latitude as number, cliente.longitude as number, leitura.latitude, leitura.longitude) : null;
   const faltaObservacao = motivo === 'OUTRO' && !observacao.trim();
   const podeEnviar = avaliacao.ok && !faltaObservacao && !enviando;
-  const caminho = caminhoDaCorrecao(estadoQuery.data, distancia);
+  const caminho = recusaNaHora ? { tipo: 'admin' as const, ...recusaNaHora } : caminhoDaCorrecao(estadoQuery.data, distancia);
   const liberaCheckin = estadoQuery.data?.pendente_checkin === 'LIBERA';
   const endereco = [[cliente.endereco, cliente.numero].filter(Boolean).join(', '), cliente.bairro].filter(Boolean).join(' · ');
 
   function montarPayload() {
     if (!leitura) return null;
     return {
-      uuid_aparelho: gerarUuidLocal(),
+      uuid_aparelho: (uuidEnvio.current ??= gerarUuidLocal()),
       latitude: leitura.latitude,
       longitude: leitura.longitude,
       precisao_metros: Math.round((leitura.precisaoMetros ?? 0) * 10) / 10,
@@ -97,11 +108,26 @@ export function CorrigirLocalizacaoScreen({ navigation, route }: Props) {
     };
   }
 
-  function voltarAoCheckin(aplicada: boolean, iniciar: boolean) {
-    if (aplicada && !leitura) return;
-    const correcao: RetornoCorrecao = { id: gerarUuidLocal(), aplicada, latitude: leitura?.latitude ?? 0, longitude: leitura?.longitude ?? 0, iniciar };
-    // merge: o check-in que abriu esta tela recebe a correção nos params dele e segue sozinho.
-    navigation.navigate({ name: 'PontoVendaCheckin', params: { correcao }, merge: true } as never);
+  // `ponto`: o que a API gravou (num reenvio pode ser a leitura da primeira tentativa); sem ele, a leitura.
+  function voltarAoCheckin(aplicada: boolean, iniciar: boolean, ponto?: { latitude: number; longitude: number }) {
+    const onde = ponto ?? leitura;
+    if (aplicada && !onde) return;
+    const correcao: RetornoCorrecao = { id: gerarUuidLocal(), aplicada, latitude: onde?.latitude ?? 0, longitude: onde?.longitude ?? 0, iniciar };
+    // Volta ao check-in que abriu esta tela (popTo, não navigate: navigate empilharia um check-in
+    // novo sem a loja), com a correção somada aos params dele (merge), e ele segue sozinho.
+    (navigation as unknown as { popTo: (nome: string, params: object, opcoes: { merge: boolean }) => void }).popTo('PontoVendaCheckin', { correcao }, { merge: true });
+  }
+
+  /** A loja já mudou (na hora, com o código, ou a resposta de uma tentativa anterior com o mesmo uuid). */
+  function concluirAplicada(feita: CorrecaoLocalizacao | null | undefined) {
+    void queryClient.invalidateQueries({ queryKey: ['correcoes-localizacao', cliente.id] });
+    void queryClient.invalidateQueries({ queryKey: ['pontos-venda'] });
+    if (retorno === 'checkin') {
+      const ponto = feita && Number.isFinite(Number(feita.latitude)) && Number.isFinite(Number(feita.longitude)) && feita.latitude != null ? { latitude: Number(feita.latitude), longitude: Number(feita.longitude) } : undefined;
+      voltarAoCheckin(true, true, ponto);
+      return;
+    }
+    setEnvio({ comoFoi: 'aplicada', motivo, liberaCheckin: false });
   }
 
   /** Envio para a fila do admin (como sempre; sem internet, fica no celular). */
@@ -110,7 +136,11 @@ export function CorrigirLocalizacaoScreen({ navigation, route }: Props) {
     if (!payload || !avaliacao.ok || !usuario) return;
     setEnviando(true);
     try {
-      await pedirCorrecaoLocalizacao(cliente.id, payload);
+      const feita = await pedirCorrecaoLocalizacao(cliente.id, payload);
+      if (correcaoFoiAplicada(feita?.status)) {
+        concluirAplicada(feita);
+        return;
+      }
       setEnvio({ comoFoi: 'enviada', motivo, liberaCheckin });
       void queryClient.invalidateQueries({ queryKey: ['correcoes-localizacao', cliente.id] });
     } catch (err) {
@@ -132,18 +162,25 @@ export function CorrigirLocalizacaoScreen({ navigation, route }: Props) {
     if (!payload || !avaliacao.ok) return;
     setEnviando(true);
     try {
-      await enviarCorrecaoLocalizacao(cliente.id, { ...payload, modo, ...(modo === 'CODIGO' ? { codigo: codigo.trim() } : {}) });
-      void queryClient.invalidateQueries({ queryKey: ['correcoes-localizacao', cliente.id] });
-      void queryClient.invalidateQueries({ queryKey: ['pontos-venda'] });
-      if (retorno === 'checkin') {
-        voltarAoCheckin(true, true);
+      const { correcao: feita } = await enviarCorrecaoLocalizacao(cliente.id, { ...payload, modo, ...(modo === 'CODIGO' ? { codigo: codigo.trim() } : {}) });
+      // Mesmo uuid de uma tentativa anterior que foi para a fila: a API devolve a pendente.
+      if (feita?.status === 'PENDENTE') {
+        setEnvio({ comoFoi: 'enviada', motivo, liberaCheckin });
+        void queryClient.invalidateQueries({ queryKey: ['correcoes-localizacao', cliente.id] });
         return;
       }
-      setEnvio({ comoFoi: 'aplicada', motivo, liberaCheckin: false });
+      concluirAplicada(feita);
     } catch (err) {
       if (ehErroTransitorio(err)) {
-        Alert.alert('Sem internet', 'A correção na hora e o código precisam de internet. Tente de novo ou envie para o admin aprovar: aí ela fica no celular até a conexão voltar.');
+        Alert.alert(
+          'Sem resposta do servidor',
+          'A correção na hora e o código precisam de internet. Tente de novo (se a correção já tiver entrado, o app reconhece) ou use "Enviar para o admin aprovar": sem internet, ela fica no celular até a conexão voltar.',
+        );
       } else {
+        const codigoErro = codigoDaApi(err);
+        if (modo === 'NA_HORA' && (codigoErro === 'VEZ_USADA' || codigoErro === 'DISTANCIA_MAXIMA')) {
+          setRecusaNaHora({ motivo: codigoErro === 'VEZ_USADA' ? 'vez_usada' : 'distancia', texto: mensagemDaApi(err) || 'Agora a correção passa pelo admin.' });
+        }
         // A vez pode ter acabado agora (outro promotor): relê o estado da loja.
         void estadoQuery.refetch();
         if (modo === 'CODIGO') setCodigo('');
@@ -210,12 +247,15 @@ export function CorrigirLocalizacaoScreen({ navigation, route }: Props) {
   }
 
   if (estadoQuery.data?.pendente) {
+    // O check-in liberado é medido pelo ponto mandado na pendente (docs/185 §2.3), não pela leitura de agora.
+    const pend = estadoQuery.data.pendente;
+    const pendenteDaLoja = pend.latitude != null && pend.longitude != null ? { latitude: Number(pend.latitude), longitude: Number(pend.longitude) } : null;
     return (
       <View style={[s.tela, s.centro]}>
         <MaterialCommunityIcons name="clock-outline" size={40} color={cores.acentoEscuro} />
         <Text style={s.textoSecundario}>Este cliente já tem uma correção aguardando o gestor ({estadoQuery.data.pendente.motivo_rotulo.toLowerCase()}). Até aprovar, vale o ponto antigo.</Text>
         {retorno === 'checkin' && liberaCheckin && (
-          <Pressable style={s.botaoPrimario} onPress={() => voltarAoCheckin(false, true)} accessibilityRole="button">
+          <Pressable style={s.botaoPrimario} onPress={() => voltarAoCheckin(false, true, pendenteDaLoja ?? undefined)} accessibilityRole="button">
             <Text style={s.botaoPrimarioTexto}>Fazer check-in com a correção pendente</Text>
           </Pressable>
         )}
@@ -337,12 +377,19 @@ export function CorrigirLocalizacaoScreen({ navigation, route }: Props) {
           </View>
         )}
 
-        {caminho.tipo === 'admin' && (
+        {(caminho.tipo === 'admin' || caminho.tipo === 'na_hora') && (
           <View style={s.cartao}>
-            <View style={s.avisoAdmin}>
-              <MaterialCommunityIcons name="shield-lock-outline" size={18} color={cores.acentoEscuro} />
-              <Text style={[s.aviso, { flex: 1 }]}>{caminho.texto}</Text>
-            </View>
+            {caminho.tipo === 'admin' ? (
+              <View style={s.avisoAdmin}>
+                <MaterialCommunityIcons name="shield-lock-outline" size={18} color={cores.acentoEscuro} />
+                <Text style={[s.aviso, { flex: 1 }]}>{caminho.texto}</Text>
+              </View>
+            ) : (
+              <>
+                <Text style={s.secao}>Outras opções</Text>
+                <Text style={s.sub}>Sem internet ou se a correção na hora não passar: o código do admin, ou enviar para o admin aprovar (sem internet, fica no celular).</Text>
+              </>
+            )}
             <Text style={s.secao}>Código do admin</Text>
             <Text style={s.sub}>Peça a quem edita lojas o código de 6 dígitos de "Localização da loja" (gerado no admin, ícone da chave). Precisa de internet.</Text>
             <TextInput
@@ -364,6 +411,17 @@ export function CorrigirLocalizacaoScreen({ navigation, route }: Props) {
             >
               <Text style={s.botaoSecundarioTexto}>Corrigir com o código</Text>
             </Pressable>
+            {caminho.tipo === 'na_hora' && (
+              <Pressable
+                style={({ pressed }) => [s.botaoSecundario, !podeEnviar && s.botaoSecundarioDesligado, pressed && { opacity: 0.85 }]}
+                onPress={() => void enviar()}
+                disabled={!podeEnviar}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: !podeEnviar }}
+              >
+                <Text style={s.botaoSecundarioTexto}>Enviar para o admin aprovar</Text>
+              </Pressable>
+            )}
           </View>
         )}
       </ScrollView>
