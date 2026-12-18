@@ -33,7 +33,7 @@
       "package": "com.prossigatec.horus",
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
-        "backgroundColor": "#f4ebe3",
+        "backgroundColor": "#1e0e47",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -101,7 +101,7 @@
         "expo-notifications",
         {
           "icon": "./assets/android-icon-monochrome.png",
-          "color": "#4f46e5"
+          "color": "#1e0e47"
         }
       ],
       [

@@ -37,7 +37,7 @@ module.exports = ({ config }) => {
       googleServicesFile: './assets/homolog/google-services.json',
       adaptiveIcon: {
         ...adaptiveIcon,
-        backgroundColor: '#111827',
+        backgroundColor: '#f5a524',
         foregroundImage: './assets/homolog/android-icon-foreground.png',
       },
     },
