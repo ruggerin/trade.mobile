@@ -1,4 +1,5 @@
-import { Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from './base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { cores, espaco, raio } from '../theme';
 

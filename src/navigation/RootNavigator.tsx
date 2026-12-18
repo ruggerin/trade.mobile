@@ -1,6 +1,6 @@
-import { NavigationContainer } from '@react-navigation/native';
+import { DefaultTheme, NavigationContainer, type Theme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../lib/auth/AuthContext';
 import { useComunicadosAConfirmar } from '../lib/useComunicadosAConfirmar';
 import { avaliarPreparo, preparoCompleto } from '../lib/preparoAparelho';
@@ -12,11 +12,27 @@ import { LoginScreen } from '../screens/LoginScreen';
 import { PrepararAparelhoScreen } from '../screens/PrepararAparelhoScreen';
 import { SplashScreen } from '../screens/SplashScreen';
 import { TrocarSenhaScreen } from '../screens/TrocarSenhaScreen';
+import { fonteDoCatalogoAtiva, fonteDoPeso } from '../theme/fonte';
 import { MainTabs } from './MainTabs';
 
 // docs/05-APP-MOBILE-UX.md §2 — Splash (checa sessão) → Login (sem sessão) | Tabs (com
 // sessão). Login e Splash ficam fora das tabs, como o mapa de navegação pede.
 const Stack = createNativeStackNavigator();
+
+// Tema do react-navigation com a fonte do texto (theme/fonte.ts) nos textos dele (título do
+// cabeçalho, rótulo das abas, botão voltar). Com a fonte do sistema fica o tema padrão de sempre.
+function temaComFonte(): Theme {
+  if (!fonteDoCatalogoAtiva()) return DefaultTheme;
+  return {
+    ...DefaultTheme,
+    fonts: {
+      regular: fonteDoPeso('400') as Theme['fonts']['regular'],
+      medium: fonteDoPeso('500') as Theme['fonts']['medium'],
+      bold: fonteDoPeso('600') as Theme['fonts']['bold'],
+      heavy: fonteDoPeso('700') as Theme['fonts']['heavy'],
+    },
+  };
+}
 
 export function RootNavigator() {
   const { isLoading, isAuthenticated, appDesatualizado, bloqueadoPorBiometria, usuario } = useAuth();
@@ -28,8 +44,10 @@ export function RootNavigator() {
   // docs/159 — comunicado que exige confirmação: depois do preparo, antes do Início.
   const aConfirmar = useComunicadosAConfirmar(isAuthenticated && !bloqueadoPorBiometria && !aceitePendente && !senhaTemporaria && preparo.pendente === false);
 
+  const tema = useMemo(temaComFonte, []);
+
   return (
-    <NavigationContainer ref={navegacaoRef}>
+    <NavigationContainer ref={navegacaoRef} theme={tema}>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         {appDesatualizado ? (
           // docs/67 Fase 2: API recusou a versão (426) — nada funciona até atualizar.

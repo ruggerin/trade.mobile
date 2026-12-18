@@ -1,5 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from './base/Texto';
 import { dentroDoLimite, diaDoMes, diaSemanaCurto, somarDias } from '../lib/agendaDias';
 import { cores, espaco, primaria, neutro } from '../theme';
 

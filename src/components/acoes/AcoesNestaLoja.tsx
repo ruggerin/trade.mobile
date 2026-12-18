@@ -1,6 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../base/Texto';
 import { acoesNaLoja, corDoPrazo, grupoDoPrazo, rotuloPrazo, textoProva, travadaPeloGestor } from '../../lib/minhasAcoes';
 import { useMinhasAcoes } from '../../lib/useMinhasAcoes';
 import { cores, espaco, raio, tipografia } from '../../theme';

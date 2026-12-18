@@ -1,7 +1,8 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import axios from 'axios';
 import { useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../../components/base/Texto';
 import { mensagemErroPedido } from '../../lib/pedidoVenda';
 import type { FiltroPeriodo, PeriodoRelatorio } from '../../lib/api/relatoriosVendedor';
 import { diaMes, filtroDasDatas, mascararData } from '../../lib/relatoriosVendedor';

@@ -1,6 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../base/Texto';
 import { buscarPontosDaVisita } from '../../lib/api/pontosVendedor';
 import { useAuth } from '../../lib/auth/AuthContext';
 import { formatarPontos, pontosVendedorVisivel, progressoDesafio, valorDaLinha } from '../../lib/pontosVendedor';

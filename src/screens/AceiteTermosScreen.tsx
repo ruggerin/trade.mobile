@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../components/base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { abrirDocumento, aceitarDocumentos, TITULO_DOCUMENTO, versaoLegivel } from '../lib/api/documentosLegais';
 import { useAuth } from '../lib/auth/AuthContext';

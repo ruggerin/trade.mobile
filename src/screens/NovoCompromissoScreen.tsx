@@ -8,10 +8,9 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
   View,
 } from 'react-native';
+import { Text, TextInput } from '../components/base/Texto';
 import { listarObjetivosVisita } from '../lib/api/objetivosVisita';
 import { criarCompromissoProprio } from '../lib/api/ordensServico';
 import { listarPontosVenda } from '../lib/api/pontosVenda';

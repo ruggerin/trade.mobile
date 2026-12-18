@@ -1,7 +1,8 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../components/base/Texto';
 import { reagendarOrdemServico } from '../lib/api/ordensServico';
 import type { AgendaStackParamList } from '../navigation/AgendaStack';
 import { DIAS_RAPIDOS, prazoDoDia } from '../lib/prazoAgenda';

@@ -1,6 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useState } from 'react';
-import { Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { cores, espaco, neutro, raio, verde } from '../../theme';
 

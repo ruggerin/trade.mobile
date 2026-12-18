@@ -1,7 +1,8 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { filtrarCaixa, quandoCurto, resumoDoTexto, seloDoComunicado, tipoDoAnexo, type Comunicado, type FiltroCaixa } from '../../lib/comunicados';
 import { useEstaOnline } from '../../lib/network';

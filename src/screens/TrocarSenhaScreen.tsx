@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { useState } from 'react';
-import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../components/base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { trocarSenha } from '../lib/api/auth';
 import { useAuth } from '../lib/auth/AuthContext';

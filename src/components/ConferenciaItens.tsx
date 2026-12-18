@@ -1,6 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from './base/Texto';
 import { contagem, filtrar, marcarRestantesComoTem, responder, situacao, type EstadoConferencia, type FiltroConferencia } from '../lib/conferenciaMix';
 import { cores, espaco, primaria, neutro, raio } from '../theme';
 

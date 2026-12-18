@@ -1,7 +1,8 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../components/base/Texto';
 import { buscarCondicoesPagamento } from '../lib/api/condicoesPagamento';
 import { buscarProdutosParaPedido } from '../lib/api/produtosAuditoria';
 import { produtoNaFilial, resolverPreco } from '../lib/condicoesVenda';

@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../components/base/Texto';
 import { useAuth } from '../lib/auth/AuthContext';
 import { cores, espaco, raio, tipografia } from '../theme';
 

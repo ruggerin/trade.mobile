@@ -1,5 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, View } from 'react-native';
+import { Text } from '../base/Texto';
 import { caminhoMaterial } from '../../lib/arquivoMaterial';
 import { seloVencimento, dataLonga, lidoPorMim, tipoDoMaterial, type MaterialApoio } from '../../lib/materialApoio';
 import { amber, primaria, neutro, raio, verde, vermelho } from '../../theme';

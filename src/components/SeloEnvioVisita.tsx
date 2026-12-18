@@ -1,4 +1,5 @@
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { Text } from './base/Texto';
 import type { SeloEnvio, TipoSeloEnvio } from '../lib/statusEnvioVisita';
 import { amber, cores, espaco, primaria, verde, vermelho } from '../theme';
 

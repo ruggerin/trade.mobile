@@ -1,6 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../../components/base/Texto';
 import { buscarEmailPedido, enviarEmailPedido, type EnvioEmailPedido, type TelaEmailPedido } from '../../lib/api/pedidosVenda';
 import { emailParece, mensagemErroEmail, ROTULO_SITUACAO_EMAIL, SEM_INTERNET_EMAIL } from '../../lib/emailPedido';
 import { useEstaOnline } from '../../lib/network';

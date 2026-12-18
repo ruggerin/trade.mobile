@@ -1,5 +1,6 @@
 import { PontuacaoVisitaScreen, type PontuacaoVisitaParams } from '../screens/PontuacaoVisitaScreen';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { fonteDoPeso } from '../theme/fonte';
 import { AgendaScreen } from '../screens/AgendaScreen';
 import { NovoCompromissoScreen } from '../screens/NovoCompromissoScreen';
 import { PontoVendaCheckinScreen } from '../screens/PontoVendaCheckinScreen';
@@ -47,7 +48,7 @@ const Stack = createNativeStackNavigator<AgendaStackParamList>();
 
 export function AgendaStack() {
   return (
-    <Stack.Navigator screenOptions={{ headerTitleStyle: { fontWeight: '700' } }}>
+    <Stack.Navigator screenOptions={{ headerTitleStyle: fonteDoPeso('700') }}>
       {/* Header nativo escondido: a própria tela já tem cabeçalho (saudação + sino), ver
           AgendaScreen.tsx — deixar os dois juntos duplicava o sino de notificações. */}
       <Stack.Screen name="AgendaLista" component={AgendaScreen} options={{ headerShown: false }} />

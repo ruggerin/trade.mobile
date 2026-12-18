@@ -1,7 +1,8 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../components/base/Texto';
 import { buscarPontuacaoVendedor, buscarRankingVendedor } from '../lib/api/pontosVendedor';
 import { useAuth } from '../lib/auth/AuthContext';
 import { useEstaOnline } from '../lib/network';

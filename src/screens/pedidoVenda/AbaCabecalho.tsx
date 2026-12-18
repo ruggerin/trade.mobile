@@ -1,4 +1,5 @@
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../../components/base/Texto';
 import { formatarMoeda } from '../../lib/pedidoVenda';
 import { cores, espaco, raio, tipografia } from '../../theme';
 import type { ChaveCondicao } from './TicketPedido';

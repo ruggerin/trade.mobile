@@ -2,13 +2,15 @@ import NetInfo from '@react-native-community/netinfo';
 import { focusManager, onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
-import { AppState, Platform } from 'react-native';
+import { AppState, Platform, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ComSeloAmbiente } from './src/components/SeloAmbiente';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
 import { TelaErro } from './src/components/TelaErro';
 import { useBaixarAtualizacao } from './src/lib/atualizacao';
+import { useFonteTexto } from './src/lib/useFonteTexto';
+import { cores } from './src/theme';
 import { instalarTratadorGlobalDeErros } from './src/lib/crashHandler';
 import { registrarEvento } from './src/lib/diario';
 import { redeEstaRuim } from './src/lib/qualidadeRede';
@@ -66,6 +68,10 @@ export default function App() {
   // de verdade em build de produção/preview (sem isso, o app fecha sem nenhuma mensagem).
   const [erroFatal, setErroFatal] = useState<unknown>(null);
 
+  // Fonte do texto (theme/fonte.ts, R9): segura a 1ª tela até a fonte carregar (no máx. 1,5 s;
+  // falhou ou demorou, segue na fonte do sistema).
+  const fontePronta = useFonteTexto();
+
   // OTA (docs/107): baixa o update ao voltar pro primeiro plano; aplica só no próximo cold start.
   useBaixarAtualizacao();
 
@@ -95,6 +101,9 @@ export default function App() {
       </GestureHandlerRootView>
     );
   }
+
+  // Mesmo fundo da SplashScreen enquanto a fonte carrega (fração de segundo, sem texto na tela).
+  if (!fontePronta) return <View style={{ flex: 1, backgroundColor: cores.fundoCard }} />;
 
   return (
     // Exigido pelo react-native-gesture-handler pra qualquer gesto (pinch-to-zoom do

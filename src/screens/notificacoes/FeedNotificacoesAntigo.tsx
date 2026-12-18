@@ -1,7 +1,8 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
-import { ActivityIndicator, Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, SectionList, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/base/Texto';
 import { buscarNaoLidos, type NaoLidos } from '../../lib/api/comentarios';
 import { buscarAvisosPedido, type AvisoPedido } from '../../lib/api/historicoLoja';
 import { textoAvisoPedido } from '../../lib/pedidoLoja';

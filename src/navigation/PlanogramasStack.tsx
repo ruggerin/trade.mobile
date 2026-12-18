@@ -1,4 +1,5 @@
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { fonteDoPeso } from '../theme/fonte';
 import { BotaoNotificacoes } from '../components/BotaoNotificacoes';
 import { MaterialApoioDetalheScreen } from '../screens/materialApoio/MaterialApoioDetalheScreen';
 import { MaterialApoioListaScreen } from '../screens/materialApoio/MaterialApoioListaScreen';
@@ -18,7 +19,7 @@ const Stack = createNativeStackNavigator<PlanogramasStackParamList>();
 
 export function PlanogramasStack() {
   return (
-    <Stack.Navigator screenOptions={{ headerTitleStyle: { fontWeight: '700' } }}>
+    <Stack.Navigator screenOptions={{ headerTitleStyle: fonteDoPeso('700') }}>
       <Stack.Screen
         name="PlanogramasLista"
         component={PlanogramasListScreen}

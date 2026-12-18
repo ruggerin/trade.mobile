@@ -1,7 +1,8 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../base/Texto';
 import { comprimirFoto } from '../../lib/compressaoFoto';
 import { apagarImagemPersistente, copiarImagemParaArmazenamentoPersistente } from '../../lib/db/filaRegistros';
 import { concluiForaDaVisita, faltaParaConcluir, resumoConclusao, type AcaoNaTela, type MovimentoLocal } from '../../lib/minhasAcoes';

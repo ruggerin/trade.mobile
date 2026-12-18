@@ -1,4 +1,5 @@
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { fonteDoPeso } from '../theme/fonte';
 import { BotaoNotificacoes } from '../components/BotaoNotificacoes';
 import { BotaoVoltarInicio } from '../components/BotaoVoltarInicio';
 import { useAuth } from '../lib/auth/AuthContext';
@@ -36,7 +37,7 @@ export function PedidosStack() {
   // Modo vendas: sem barra de abas, a lista volta para a home do vendedor.
   const vendas = modoVendas(useAuth().usuario);
   return (
-    <Stack.Navigator screenOptions={{ headerTitleStyle: { fontWeight: '700' } }}>
+    <Stack.Navigator screenOptions={{ headerTitleStyle: fonteDoPeso('700') }}>
       {/* Modo vendas (docs/137): lista por abas, com topo próprio. Promotor segue com a de antes. */}
       {vendas ? (
         <Stack.Screen name="PedidosLista" component={PedidosVendedorScreen} options={{ headerShown: false }} />

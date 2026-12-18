@@ -1,5 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from '../../../components/base/Texto';
 import { numeroCampanha } from '../../../lib/campanhasVenda';
 import type { SimulacaoItem } from '../../../lib/pedidoCampanhaFlex';
 import { formatarMoeda } from '../../../lib/pedidoVenda';

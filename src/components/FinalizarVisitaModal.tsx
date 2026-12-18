@@ -1,6 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Easing, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Easing, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from './base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { amber, cores, espaco, primaria, neutro, raio, verde, vermelho } from '../theme';
 

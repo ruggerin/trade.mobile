@@ -1,6 +1,7 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { ReactNode } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/base/Texto';
 import type { MudancaPedido } from '../../lib/api/posVendaPedido';
 import { motivoDaSaida, resumirMudancas, variacao } from '../../lib/mudancasPedido';
 import type { NavegacaoPosVenda } from '../../navigation/rotasPosVenda';

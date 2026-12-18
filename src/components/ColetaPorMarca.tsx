@@ -1,6 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from './base/Texto';
 import { UNIDADES_EMBALAGEM, type UnidadeEmbalagem } from '../lib/embalagem';
 import { amber, cores, espaco, primaria, neutro, raio } from '../theme';
 

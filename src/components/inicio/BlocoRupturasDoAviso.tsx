@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../base/Texto';
 import { buscarCartoesRuptura } from '../../lib/api/rupturasAviso';
 import { useAuth } from '../../lib/auth/AuthContext';
 import { cartoesVisiveis, rotuloRupturas, textoDoCartao, type CartaoRuptura } from '../../lib/cartoesRuptura';

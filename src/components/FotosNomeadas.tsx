@@ -1,7 +1,8 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { ActivityIndicator, FlatList, Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, Image, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from './base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ImagemAutenticada } from './ImagemAutenticada';
 import { buscarFotosAnteriores, type FotoAnteriorApi } from '../lib/api/visitas';

@@ -1,6 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../../../components/base/Texto';
 import { numeroCampanha } from '../../../lib/campanhasVenda';
 import type { ResumoPedido } from '../../../lib/pedidoCampanhaFlex';
 import { formatarMoeda } from '../../../lib/pedidoVenda';

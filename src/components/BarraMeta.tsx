@@ -1,4 +1,5 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from './base/Texto';
 import type { IndicadorMeta, ResultadoIndicador } from '../lib/api/metas';
 import { type DiasUteis, percentualBarra, SITUACAO_META, type Situacao, situacaoMeta } from '../lib/metas';
 import { formatarMoeda } from '../lib/pedidoVenda';

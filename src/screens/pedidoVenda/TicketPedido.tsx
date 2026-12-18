@@ -1,5 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/base/Texto';
 import { cores, espaco, raio, tipografia } from '../../theme';
 
 // Topo do pedido (docs/121): só quem é o cliente — razão social e código. As condições (filial,

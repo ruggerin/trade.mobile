@@ -1,7 +1,8 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../components/base/Texto';
 import { ImagemAutenticada } from '../components/ImagemAutenticada';
 import { ClasseTag } from '../components/xp/ClasseTag';
 import { buscarPontuacaoHoje, buscarPontuacaoSemana, buscarPontuacaoVisita, buscarRankingEquipe } from '../lib/api/xp';

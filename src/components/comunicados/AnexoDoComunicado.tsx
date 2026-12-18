@@ -1,6 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { abrirArquivoLocal, anexoBaixado, baixarAnexo } from '../../lib/anexoComunicado';
 import { descricaoDoAnexo, tipoDoAnexo, type AnexoComunicado } from '../../lib/comunicados';

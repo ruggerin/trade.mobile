@@ -6,10 +6,9 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
   View,
 } from 'react-native';
+import { Text, TextInput } from '../components/base/Texto';
 import axios from 'axios';
 import { useAuth } from '../lib/auth/AuthContext';
 import { abrirDocumento } from '../lib/api/documentosLegais';

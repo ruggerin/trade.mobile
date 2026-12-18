@@ -1,5 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../../../components/base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { cores, espaco, raio, tipografia } from '../../../theme';
 import type { CondicoesDoItem } from '../linhas';

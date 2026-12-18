@@ -1,7 +1,8 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { useCallback } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from './base/Texto';
 import { useAuth } from '../lib/auth/AuthContext';
 import { excluirNaoVendaLocal, listarNaoVendasLocais, voltarNaoVendaLocalParaFila } from '../lib/db/filaNaoVendas';
 import { processarFilaEnvio } from '../lib/filaEnvio';

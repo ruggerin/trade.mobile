@@ -1,4 +1,5 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from '../base/Texto';
 import { neutro, raio } from '../../theme';
 import type { ClasseLoja } from '../../types/api';
 import { IconeTipoRegistro } from '../IconeTipoRegistro';

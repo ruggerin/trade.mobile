@@ -1,7 +1,8 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/base/Texto';
 import { buscarPedidoVenda } from '../../lib/api/pedidosVenda';
 import { transformarEmPedido } from '../../lib/api/posVendaPedido';
 import { useAuth } from '../../lib/auth/AuthContext';

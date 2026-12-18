@@ -1,7 +1,8 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../base/Texto';
 import type { CartaoAssistente, Formato, ItemRascunho, Tom } from '../../lib/api/assistente';
 import type { UltimaCompra } from '../../lib/api/pedidosVenda';
 import { rascunhoDoCartao, textoQuantosItens } from '../../lib/assistente';

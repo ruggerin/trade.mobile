@@ -1,5 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../../../components/base/Texto';
 import { infoAlerta } from '../../../lib/encerramentoVisita';
 import { resumoRupturas, tituloRupturas, type ModoRupturaNaoIncluida, type MotivoRuptura, type RupturaNoPedido } from '../../../lib/rupturasPedido';
 import { cores, espaco, raio, tipografia } from '../../../theme';

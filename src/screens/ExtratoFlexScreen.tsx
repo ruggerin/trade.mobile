@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../components/base/Texto';
 import { usePedidosNaFila } from '../components/PedidosNaFila';
 import { buscarPoliticaSaldoFlex } from '../lib/api/parametros';
 import { buscarMeuSaldoFlex } from '../lib/api/saldoFlex';

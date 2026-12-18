@@ -1,5 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/base/Texto';
 import { COR_DO_TOM, type Esteira } from '../../lib/esteiraPedido';
 import { cores, espaco, raio, tipografia } from '../../theme';
 import { dataHora } from './ui';
