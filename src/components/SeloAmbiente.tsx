@@ -33,5 +33,5 @@ export function ComSeloAmbiente({ children }: { children: ReactNode }) {
 const styles = StyleSheet.create({
   raiz: { flex: 1 },
   faixa: { backgroundColor: cores.acento, paddingBottom: 4, alignItems: 'center' },
-  texto: { color: cores.texto, fontSize: 12, fontWeight: '700', letterSpacing: 0.5 },
+  texto: { color: cores.onAcento, fontSize: 12, fontWeight: '700', letterSpacing: 0.5 },
 });

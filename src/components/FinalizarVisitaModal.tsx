@@ -2,7 +2,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Easing, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { amber, cores, espaco, indigo, neutro, raio, verde, vermelho } from '../theme';
+import { amber, cores, espaco, primaria, neutro, raio, verde, vermelho } from '../theme';
 
 interface FinalizarVisitaModalProps {
   visible: boolean;
@@ -121,10 +121,10 @@ export function FinalizarVisitaModal({
                   <MaterialCommunityIcons name="check" size={18} color={cores.branco} />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.comparacaoTitulo, { color: indigo[800] }]}>Saída detectada · {saida.horaSaida}</Text>
-                  <Text style={[styles.comparacaoTexto, { color: indigo[700] }]}>Na loja até {saida.horaSaida}</Text>
+                  <Text style={[styles.comparacaoTitulo, { color: primaria[800] }]}>Saída detectada · {saida.horaSaida}</Text>
+                  <Text style={[styles.comparacaoTexto, { color: primaria[700] }]}>Na loja até {saida.horaSaida}</Text>
                 </View>
-                <Text style={[styles.comparacaoMinutos, { color: indigo[800] }]}>{saida.minutosSaida} min</Text>
+                <Text style={[styles.comparacaoMinutos, { color: primaria[800] }]}>{saida.minutosSaida} min</Text>
               </View>
               <View style={styles.comparacaoLinha}>
                 <View style={[styles.comparacaoIcone, { backgroundColor: neutro[100] }]}>
@@ -261,9 +261,9 @@ export function FinalizarVisitaModal({
                 ]}
               />
               {enviando ? (
-                <ActivityIndicator color={cores.branco} />
+                <ActivityIndicator color={pendente ? cores.onAcento : cores.branco} />
               ) : (
-                <Text style={styles.botaoSegurarTexto}>
+                <Text style={[styles.botaoSegurarTexto, pendente && styles.botaoSegurarTextoPendente]}>
                   {saida ? `Segure para finalizar às ${saida.horaSaida}` : pendente ? 'Segure para finalizar assim' : 'Segure para finalizar'}
                 </Text>
               )}
@@ -344,11 +344,13 @@ const styles = StyleSheet.create({
   // Barra que enche da esquerda: começa fora do botão e desliza pra dentro (transform nativo).
   botaoSegurarFill: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(255,255,255,0.25)' },
   botaoSegurarTexto: { color: cores.branco, fontSize: 16, fontWeight: '700' },
+  // Texto sobre âmbar é sempre o roxo profundo da marca, nunca branco (docs/182 D7).
+  botaoSegurarTextoPendente: { color: cores.onAcento },
   botaoVoltar: { minHeight: 40, alignItems: 'center', justifyContent: 'center', marginTop: -espaco.sm },
   // Saída detectada (docs/92): "saída detectada" × "se finalizar agora".
   comparacao: { borderRadius: raio.lg, borderWidth: 1, borderColor: cores.borda, overflow: 'hidden' },
   comparacaoLinha: { flexDirection: 'row', alignItems: 'center', gap: espaco.md, paddingVertical: 12, paddingHorizontal: 14 },
-  comparacaoSaida: { backgroundColor: indigo[50], borderBottomWidth: 1, borderBottomColor: indigo[100] },
+  comparacaoSaida: { backgroundColor: primaria[50], borderBottomWidth: 1, borderBottomColor: primaria[100] },
   comparacaoIcone: { width: 32, height: 32, borderRadius: raio.pill, alignItems: 'center', justifyContent: 'center' },
   comparacaoTitulo: { fontSize: 14, fontWeight: '700', color: neutro[700] },
   comparacaoTexto: { fontSize: 13, color: cores.textoSecundario },

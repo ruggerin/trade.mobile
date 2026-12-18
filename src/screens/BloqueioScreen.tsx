@@ -50,9 +50,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: espaco.xl,
   },
+  // Logo horizontal da marca (assets/horus-logo.png): canvas 1600 x 428, desenho 4,89:1 com margem
+  // (ocupa ~94% da largura e ~70% da altura). Caixa maior que a do logo antigo para manter a altura.
   logo: {
-    width: 180,
-    height: 48,
+    width: 224,
+    height: 60,
     marginBottom: espaco.xl,
   },
   titulo: {

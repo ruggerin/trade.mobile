@@ -24,7 +24,7 @@ import { conferirOsAntesDoCheckin, OsJaRealizadaError } from '../lib/osConcluida
 import { saidaParaOsEncerrada } from '../lib/visitaAvulsa';
 import { listarOsConcluidasLocal } from '../lib/db/osConcluidasLocal';
 import { buscarVisitaEmAndamento, finalizarVisitaLocal, iniciarVisitaLocal, ObrigatoriasPendentesError, RascunhosPendentesError, VisitaEmAndamentoError } from '../lib/visitaLocal';
-import { amber, cores, espaco, indigo, neutro, raio as raioUI, sombraCard, tipografia, verde } from '../theme';
+import { amber, cores, espaco, primaria, neutro, raio as raioUI, sombraCard, tipografia, verde } from '../theme';
 
 type Props = NativeStackScreenProps<PontosVendaStackParamList, 'PontoVendaCheckin'>;
 
@@ -466,8 +466,8 @@ export function PontoVendaCheckinScreen({ route, navigation }: Props) {
         <Circle
           center={{ latitude: lojaComLocalizacao.latitude, longitude: lojaComLocalizacao.longitude }}
           radius={raio}
-          strokeColor="rgba(79, 70, 229, 0.5)"
-          fillColor="rgba(79, 70, 229, 0.12)"
+          strokeColor="rgba(109, 40, 217, 0.5)"
+          fillColor="rgba(109, 40, 217, 0.12)"
         />
       )}
     </>
@@ -1219,7 +1219,7 @@ const styles = StyleSheet.create({
   osTitulo: {
     fontSize: 16,
     fontWeight: '700',
-    color: indigo[900],
+    color: primaria[900],
   },
   osGrade: {
     flexDirection: 'row',
@@ -1244,7 +1244,7 @@ const styles = StyleSheet.create({
   },
   osTexto: {
     fontSize: 13,
-    color: indigo[700],
+    color: primaria[700],
   },
   acoesCompromissoWrap: {
     paddingHorizontal: espaco.lg,

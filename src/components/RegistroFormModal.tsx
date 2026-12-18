@@ -58,7 +58,7 @@ import {
   recortesPermitidos,
 } from '../lib/recorteEscolhido';
 import type { CampoTipoRegistro, CatalogoItem, ProdutoDisponivel, SortimentoPontoVenda, TipoRegistro, TipoVinculoRegistro } from '../types/api';
-import { cores, espaco, indigo, neutro, raio, sombraCard, tipografia } from '../theme';
+import { cores, espaco, primaria, neutro, raio, sombraCard, tipografia } from '../theme';
 
 /** Valor de um campo SORTIMENTO em valores_campos — sempre um JSON deste shape, ver decisão 3 de docs/20-FORMULARIO-DINAMICO-CAMPANHA.md. */
 export interface EstadoSortimento {
@@ -1201,7 +1201,7 @@ export function RegistroFormModal({
                   </Text>
                   <View style={styles.fotosGrade}>
                     <Pressable
-                      style={({ pressed }) => [styles.fotoTileCamera, pressed && { backgroundColor: indigo[100] }]}
+                      style={({ pressed }) => [styles.fotoTileCamera, pressed && { backgroundColor: primaria[100] }]}
                       onPress={() => void capturarFoto()}
                     >
                       <MaterialCommunityIcons name="camera-plus-outline" size={22} color={cores.primaria} />
@@ -2285,7 +2285,7 @@ const styles = StyleSheet.create({
   coletaCardCodigo: { fontSize: 11, color: cores.textoSecundario },
   coletaStatus: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   coletaStatusFeito: { backgroundColor: cores.sucesso },
-  coletaStatusPendente: { backgroundColor: indigo[100] },
+  coletaStatusPendente: { backgroundColor: primaria[100] },
   backdropContainer: {
     flex: 1,
     justifyContent: 'flex-end',
@@ -2420,7 +2420,7 @@ const styles = StyleSheet.create({
   // doc 20) — borda esquerda + recuo, mesmo padrão de "isso é uma consequência do que veio antes".
   campoCondicional: {
     borderLeftWidth: 2,
-    borderLeftColor: indigo[300],
+    borderLeftColor: primaria[300],
     paddingLeft: espaco.md,
     marginLeft: 4,
   },
@@ -2468,7 +2468,7 @@ const styles = StyleSheet.create({
     borderRadius: raio.md,
     borderWidth: 1.5,
     borderStyle: 'dashed',
-    borderColor: indigo[300],
+    borderColor: primaria[300],
     backgroundColor: cores.primariaClara,
     alignItems: 'center',
     justifyContent: 'center',
@@ -2658,7 +2658,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   botaoPrimarioFraco: {
-    backgroundColor: indigo[300],
+    backgroundColor: primaria[300],
   },
   botaoPrimarioTexto: {
     color: cores.branco,

@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { buscarPontosDaVisita } from '../../lib/api/pontosVendedor';
 import { useAuth } from '../../lib/auth/AuthContext';
 import { formatarPontos, pontosVendedorVisivel, progressoDesafio, valorDaLinha } from '../../lib/pontosVendedor';
-import { amber, cores, espaco, indigo, raio, verde } from '../../theme';
+import { amber, cores, espaco, primaria, raio, verde } from '../../theme';
 import type { DesafioVendedor } from '../../types/api';
 
 /**
@@ -32,7 +32,7 @@ export function PontosDaVisita({ visitaId, pedidos, onAbrirPontuacao }: { visita
     <View style={s.caixa}>
       <View style={s.cartao} accessibilityLabel="Pontos desta visita">
         <View style={s.topo}>
-          <MaterialCommunityIcons name="trophy-outline" size={20} color={indigo[800]} />
+          <MaterialCommunityIcons name="trophy-outline" size={20} color={primaria[800]} />
           <Text style={s.titulo}>Pontos desta visita</Text>
           <Text style={s.total}>{p ? (p.total > 0 ? `+${formatarPontos(p.total)}` : '0 pts') : '—'}</Text>
         </View>
@@ -57,7 +57,7 @@ export function PontosDaVisita({ visitaId, pedidos, onAbrirPontuacao }: { visita
       {p?.desafio && <BlocoDesafio desafio={p.desafio} />}
 
       {onAbrirPontuacao && (
-        <Pressable style={({ pressed }) => [s.botao, pressed && { backgroundColor: indigo[100] }]} onPress={onAbrirPontuacao} accessibilityRole="button">
+        <Pressable style={({ pressed }) => [s.botao, pressed && { backgroundColor: primaria[100] }]} onPress={onAbrirPontuacao} accessibilityRole="button">
           <Text style={s.botaoTexto}>Minha pontuação</Text>
         </Pressable>
       )}
@@ -82,10 +82,10 @@ function BlocoDesafio({ desafio }: { desafio: DesafioVendedor }) {
 
 const s = StyleSheet.create({
   caixa: { gap: espaco.sm },
-  cartao: { backgroundColor: cores.fundoCard, borderRadius: raio.lg, borderWidth: 1, borderColor: indigo[200], padding: espaco.md, gap: 6 },
+  cartao: { backgroundColor: cores.fundoCard, borderRadius: raio.lg, borderWidth: 1, borderColor: primaria[200], padding: espaco.md, gap: 6 },
   topo: { flexDirection: 'row', alignItems: 'center', gap: espaco.sm },
-  titulo: { flex: 1, fontSize: 16, fontWeight: '800', color: indigo[900] },
-  total: { fontSize: 20, fontWeight: '900', color: indigo[700] },
+  titulo: { flex: 1, fontSize: 16, fontWeight: '800', color: primaria[900] },
+  total: { fontSize: 20, fontWeight: '900', color: primaria[700] },
   aviso: { fontSize: 14, color: cores.textoSecundario },
   linha: { flexDirection: 'row', alignItems: 'center', gap: espaco.sm, padding: 10, borderRadius: raio.sm },
   linhaOk: { backgroundColor: verde[50] },
@@ -103,6 +103,6 @@ const s = StyleSheet.create({
   trilhoCheio: { height: 8, borderRadius: 4, backgroundColor: amber[500] },
   desafioTexto: { fontSize: 13, color: amber[900] },
   desafioPremio: { fontSize: 13, fontWeight: '700', color: amber[800] },
-  botao: { minHeight: 48, borderRadius: raio.md, borderWidth: 1, borderColor: indigo[300], alignItems: 'center', justifyContent: 'center', backgroundColor: indigo[50] },
-  botaoTexto: { fontSize: 16, fontWeight: '700', color: indigo[700] },
+  botao: { minHeight: 48, borderRadius: raio.md, borderWidth: 1, borderColor: primaria[300], alignItems: 'center', justifyContent: 'center', backgroundColor: primaria[50] },
+  botaoTexto: { fontSize: 16, fontWeight: '700', color: primaria[700] },
 });

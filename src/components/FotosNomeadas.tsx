@@ -9,7 +9,7 @@ import { listarRegistrosLocais } from '../lib/db/filaRegistros';
 import { fotosDaVisita, legendaCaptura, type FotoDaVisita, type FotoHistorico, type FotoMeta } from '../lib/fotosNomeadas';
 import { useEstaOnline } from '../lib/network';
 import type { CampoTipoRegistro, TipoRegistro } from '../types/api';
-import { cores, espaco, indigo, neutro, raio } from '../theme';
+import { cores, espaco, primaria, neutro, raio } from '../theme';
 
 // Fotos nomeadas no formulário (docs/98): a pergunta FOTO ("Antes", "Depois") e a galeria Horus,
 // que só oferece fotos tiradas pela câmera do app — desta visita ou de visitas anteriores na loja.
@@ -265,7 +265,7 @@ const styles = StyleSheet.create({
     gap: espaco.xs,
     paddingHorizontal: espaco.sm,
   },
-  botaoCamera: { borderStyle: 'dashed', borderWidth: 1.5, borderColor: indigo[300], backgroundColor: cores.primariaClara },
+  botaoCamera: { borderStyle: 'dashed', borderWidth: 1.5, borderColor: primaria[300], backgroundColor: cores.primariaClara },
   botaoCameraTexto: { fontSize: 14, fontWeight: '700', color: cores.primaria },
   botaoTexto: { fontSize: 14, fontWeight: '700', color: cores.texto },
   galeria: { flex: 1, backgroundColor: cores.fundo },
@@ -274,7 +274,7 @@ const styles = StyleSheet.create({
   galeriaSub: { fontSize: 13, color: cores.textoSecundario, marginTop: 2 },
   abas: { flexDirection: 'row', gap: espaco.sm, paddingHorizontal: espaco.lg, paddingBottom: espaco.md },
   aba: { flex: 1, minHeight: 44, borderRadius: raio.md, borderWidth: 1.5, borderColor: cores.borda, alignItems: 'center', justifyContent: 'center' },
-  abaAtiva: { backgroundColor: indigo[600], borderColor: indigo[600] },
+  abaAtiva: { backgroundColor: primaria[600], borderColor: primaria[600] },
   abaTexto: { fontSize: 14, fontWeight: '700', color: neutro[600] },
   abaTextoAtivo: { color: cores.branco },
   lista: { paddingHorizontal: espaco.lg, gap: espaco.sm, paddingBottom: espaco.xl },

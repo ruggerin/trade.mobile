@@ -2,7 +2,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { caminhoMaterial } from '../../lib/arquivoMaterial';
 import { seloVencimento, dataLonga, lidoPorMim, tipoDoMaterial, type MaterialApoio } from '../../lib/materialApoio';
-import { amber, indigo, neutro, raio, verde, vermelho } from '../../theme';
+import { amber, primaria, neutro, raio, verde, vermelho } from '../../theme';
 
 // Peças do Material de apoio (tarefa #604, protótipo "App do promotor"): miniatura e selos.
 
@@ -17,7 +17,7 @@ export function MiniaturaMaterial({ material, noCelular, grande = false }: { mat
   }
   return (
     <View style={[s.miniatura, tam, pdf ? s.miniaturaPdf : s.miniaturaImagem]}>
-      <MaterialCommunityIcons name={pdf ? 'file-document-outline' : 'image-outline'} size={grande ? 28 : 22} color={pdf ? vermelho[700] : indigo[700]} />
+      <MaterialCommunityIcons name={pdf ? 'file-document-outline' : 'image-outline'} size={grande ? 28 : 22} color={pdf ? vermelho[700] : primaria[700]} />
       {pdf && <Text style={s.ext}>PDF</Text>}
     </View>
   );
@@ -26,7 +26,7 @@ export function MiniaturaMaterial({ material, noCelular, grande = false }: { mat
 type Tom = 'novo' | 'obrig' | 'vence' | 'vencido' | 'ok' | 'cel' | 'fila';
 
 const TONS: Record<Tom, { fundo: string; texto: string; icone?: IconeMdi }> = {
-  novo: { fundo: indigo[100], texto: indigo[800] },
+  novo: { fundo: primaria[100], texto: primaria[800] },
   obrig: { fundo: vermelho[50], texto: vermelho[700], icone: 'alert-outline' },
   vence: { fundo: amber[100], texto: amber[800] },
   vencido: { fundo: neutro[100], texto: neutro[600] },
@@ -81,7 +81,7 @@ const s = StyleSheet.create({
     backgroundColor: vermelho[50],
   },
   miniaturaImagem: {
-    backgroundColor: indigo[50],
+    backgroundColor: primaria[50],
   },
   ext: {
     fontSize: 9,

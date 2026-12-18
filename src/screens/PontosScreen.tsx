@@ -8,7 +8,7 @@ import { buscarPontuacaoHoje, buscarPontuacaoSemana, buscarPontuacaoVisita, busc
 import { useAuth } from '../lib/auth/AuthContext';
 import { useEstaOnline } from '../lib/network';
 import { formatarXp, rankingVisivel } from '../lib/xp';
-import { amber, cores, espaco, indigo, neutro, raio, verde } from '../theme';
+import { amber, cores, espaco, primaria, neutro, raio, verde } from '../theme';
 import type { RankingEquipe, VisitaDoDiaXp } from '../types/api';
 
 type Periodo = 'hoje' | 'semana' | 'mes';
@@ -166,7 +166,7 @@ export function PontosScreen() {
                   <Text style={styles.barraValor}>{d.xp > 0 ? formatarXp(d.xp) : ''}</Text>
                   <View style={styles.barraFundo}>
                     <View style={[styles.barraPossivel, { height: `${(d.possivel / maior) * 100}%` }]} />
-                    <View style={[styles.barraXp, { height: `${(d.xp / maior) * 100}%`, backgroundColor: d.hoje ? amber[500] : indigo[600] }]} />
+                    <View style={[styles.barraXp, { height: `${(d.xp / maior) * 100}%`, backgroundColor: d.hoje ? amber[500] : primaria[600] }]} />
                   </View>
                   <Text style={[styles.barraDia, d.hoje && styles.barraHoje]}>{DIAS[i]}</Text>
                 </View>
@@ -328,14 +328,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  periodoAtivo: { backgroundColor: indigo[600], borderColor: indigo[600] },
+  periodoAtivo: { backgroundColor: primaria[600], borderColor: primaria[600] },
   periodoTexto: { fontSize: 16, fontWeight: '700', color: neutro[600] },
   periodoTextoAtivo: { color: cores.branco },
   offline: { fontSize: 13, color: amber[800] },
-  placar: { flexDirection: 'row', alignItems: 'center', gap: espaco.lg, backgroundColor: indigo[800], borderRadius: raio.lg, padding: espaco.lg, marginTop: espaco.xs },
+  placar: { flexDirection: 'row', alignItems: 'center', gap: espaco.lg, backgroundColor: primaria[800], borderRadius: raio.lg, padding: espaco.lg, marginTop: espaco.xs },
   posicao: { width: 76, height: 76, borderRadius: raio.lg, backgroundColor: cores.branco, alignItems: 'center', justifyContent: 'center' },
-  posicaoNumero: { fontSize: 30, fontWeight: '900', color: indigo[800], lineHeight: 34 },
-  posicaoDe: { fontSize: 12, fontWeight: '700', color: indigo[800] },
+  posicaoNumero: { fontSize: 30, fontWeight: '900', color: primaria[800], lineHeight: 34 },
+  posicaoDe: { fontSize: 12, fontWeight: '700', color: primaria[800] },
   placarXp: { fontSize: 32, fontWeight: '900', color: cores.branco },
   placarSub: { fontSize: 15, fontWeight: '600', color: cores.branco },
   placarBarra: { height: 10, borderRadius: 5, backgroundColor: 'rgba(255,255,255,0.25)', overflow: 'hidden', marginTop: 8 },
@@ -348,14 +348,14 @@ const styles = StyleSheet.create({
   sub: { fontSize: 13, color: cores.textoSecundario },
   podio: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'center', gap: espaco.sm, marginTop: espaco.md },
   degrau: { flex: 1, alignItems: 'center', gap: 4 },
-  avatar: { backgroundColor: indigo[100], alignItems: 'center', justifyContent: 'center' },
-  avatarEu: { backgroundColor: indigo[600] },
-  avatarTexto: { fontSize: 15, fontWeight: '800', color: indigo[900] },
-  fotoEu: { borderWidth: 3, borderColor: indigo[600] },
+  avatar: { backgroundColor: primaria[100], alignItems: 'center', justifyContent: 'center' },
+  avatarEu: { backgroundColor: primaria[600] },
+  avatarTexto: { fontSize: 15, fontWeight: '800', color: primaria[900] },
+  fotoEu: { borderWidth: 3, borderColor: primaria[600] },
   podioNome: { fontSize: 15, fontWeight: '800', color: cores.texto },
   podioXp: { fontSize: 13, fontWeight: '600', color: neutro[600] },
-  base: { width: '100%', backgroundColor: indigo[100], borderTopLeftRadius: raio.sm, borderTopRightRadius: raio.sm, alignItems: 'center', justifyContent: 'center' },
-  baseTexto: { fontSize: 16, fontWeight: '900', color: indigo[800] },
+  base: { width: '100%', backgroundColor: primaria[100], borderTopLeftRadius: raio.sm, borderTopRightRadius: raio.sm, alignItems: 'center', justifyContent: 'center' },
+  baseTexto: { fontSize: 16, fontWeight: '900', color: primaria[800] },
   colega: { flexDirection: 'row', alignItems: 'center', gap: espaco.md, minHeight: 56, paddingHorizontal: espaco.sm, borderRadius: raio.md, marginTop: espaco.sm },
   colegaEu: { backgroundColor: amber[50] },
   colegaPos: { width: 32, fontSize: 17, fontWeight: '900', color: neutro[600], textAlign: 'center' },

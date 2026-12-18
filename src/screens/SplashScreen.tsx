@@ -25,10 +25,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: cores.fundoCard,
   },
-  // Logo horizontal oficial da marca (assets/horus-logo.png, proporção 1600 x 428).
+  // Logo horizontal da marca (assets/horus-logo.png): canvas 1600 x 428, desenho 4,89:1 com margem
+  // (ocupa ~94% da largura e ~70% da altura). Caixa maior que a do logo antigo para manter a altura.
   logo: {
-    width: 200,
-    height: 54,
+    width: 248,
+    height: 66,
     marginBottom: espaco.xl,
   },
   spinner: {

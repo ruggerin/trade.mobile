@@ -3,6 +3,7 @@ import Constants, { ExecutionEnvironment } from 'expo-constants';
 import type * as NotificationsTipo from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
+import { cores } from '../theme';
 import { apiClient } from './api/client';
 import { listarPontosVenda } from './api/pontosVenda';
 import { contestarSaidaDetectada } from './api/visitas';
@@ -97,7 +98,7 @@ async function criarCanais(): Promise<void> {
         name: c.nome,
         description: c.descricao,
         importance: Notifications().AndroidImportance.HIGH,
-        lightColor: '#4f46e5',
+        lightColor: cores.primaria,
       }),
     ),
   );

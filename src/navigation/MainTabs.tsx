@@ -350,8 +350,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   selo: {
-    backgroundColor: '#f59e0b',
-    color: '#111827',
+    backgroundColor: cores.acento,
+    color: cores.onAcento,
     fontSize: 10,
     fontWeight: '900',
   },

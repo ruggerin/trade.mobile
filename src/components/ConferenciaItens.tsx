@@ -2,7 +2,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { contagem, filtrar, marcarRestantesComoTem, responder, situacao, type EstadoConferencia, type FiltroConferencia } from '../lib/conferenciaMix';
-import { cores, espaco, indigo, neutro, raio } from '../theme';
+import { cores, espaco, primaria, neutro, raio } from '../theme';
 
 // Checklist "conferir item a item" (docs/100): nada vem marcado; em cada produto, Tem ou Não tem,
 // sem abrir janela. O card muda de cor e fica no lugar — o promotor não perde o fio do que já viu.
@@ -112,10 +112,10 @@ const styles = StyleSheet.create({
   resumoNumero: { fontWeight: '800', color: cores.texto },
   resumoFalta: { fontSize: 14, fontWeight: '700', color: cores.erro },
   trilho: { height: 6, borderRadius: 3, backgroundColor: cores.borda, overflow: 'hidden' },
-  trilhoCheio: { height: '100%', backgroundColor: indigo[600] },
+  trilhoCheio: { height: '100%', backgroundColor: primaria[600] },
   filtros: { flexDirection: 'row', gap: espaco.xs },
   filtro: { flex: 1, minHeight: 40, borderRadius: raio.md, borderWidth: 1.5, borderColor: cores.borda, alignItems: 'center', justifyContent: 'center' },
-  filtroAtivo: { backgroundColor: indigo[600], borderColor: indigo[600] },
+  filtroAtivo: { backgroundColor: primaria[600], borderColor: primaria[600] },
   filtroTexto: { fontSize: 13, fontWeight: '700', color: neutro[600] },
   filtroTextoAtivo: { color: cores.branco },
   vazio: { fontSize: 14, color: cores.textoSecundario, textAlign: 'center', paddingVertical: espaco.md },
@@ -155,7 +155,7 @@ const styles = StyleSheet.create({
     borderRadius: raio.md,
     borderWidth: 1,
     borderStyle: 'dashed',
-    borderColor: indigo[300],
+    borderColor: primaria[300],
     backgroundColor: cores.primariaClara,
     alignItems: 'center',
     justifyContent: 'center',

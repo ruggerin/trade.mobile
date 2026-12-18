@@ -104,5 +104,5 @@ const styles = StyleSheet.create({
     minWidth: 18,
     alignItems: 'center',
   },
-  seloTexto: { fontSize: 10, fontWeight: '800', color: cores.branco },
+  seloTexto: { fontSize: 10, fontWeight: '800', color: cores.onAcento },
 });

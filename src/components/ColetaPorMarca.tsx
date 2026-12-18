@@ -2,7 +2,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { UNIDADES_EMBALAGEM, type UnidadeEmbalagem } from '../lib/embalagem';
-import { amber, cores, espaco, indigo, neutro, raio } from '../theme';
+import { amber, cores, espaco, primaria, neutro, raio } from '../theme';
 
 // Concorrentes por marca e embalagem (docs/85 §3.3): a lista de marcas com o que já foi registrado
 // em cada uma, e o campo de embalagem (quantidade + unidade) com o R$ por litro/kg na hora.
@@ -166,7 +166,7 @@ const styles = StyleSheet.create({
     borderColor: cores.borda,
     backgroundColor: cores.fundoCard,
   },
-  marcaIcone: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: indigo[50] },
+  marcaIcone: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: primaria[50] },
   marcaIconeFeito: { backgroundColor: cores.sucesso },
   marcaTextos: { flex: 1, minWidth: 0 },
   marcaNome: { fontSize: 15, fontWeight: '700', color: cores.texto },
@@ -182,7 +182,7 @@ const styles = StyleSheet.create({
     borderRadius: raio.lg,
     borderWidth: 1.5,
     borderStyle: 'dashed',
-    borderColor: indigo[200],
+    borderColor: primaria[200],
   },
   outraMarcaTexto: { fontSize: 14, fontWeight: '700', color: cores.primaria },
   novaBox: { flexDirection: 'row', gap: espaco.sm, alignItems: 'center' },
@@ -219,7 +219,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  unidadeMarcada: { borderColor: cores.primaria, backgroundColor: indigo[50] },
+  unidadeMarcada: { borderColor: cores.primaria, backgroundColor: primaria[50] },
   unidadeTexto: { fontSize: 14, fontWeight: '700', color: cores.texto },
   unidadeTextoMarcada: { color: cores.primaria },
   precoRef: { fontSize: 13, fontWeight: '700', color: cores.primaria },
