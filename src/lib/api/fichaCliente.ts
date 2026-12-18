@@ -1,5 +1,6 @@
 import { DIAS_SEM_COMPRA_PADRAO } from '../carteiraVendedor';
-import { consultaComCache } from '../db/consultasCache';
+import { consultaComCache, lerConsultaCache, salvarConsultaCache } from '../db/consultasCache';
+import { redeComPrazo } from '../redeComPrazo';
 import { apiClient } from './client';
 import { buscarParametros } from './parametros';
 
@@ -67,12 +68,22 @@ export interface OcorrenciasTrade {
   ocorrencias: OcorrenciaTrade[];
   dias: number;
   ciente_disponivel: boolean;
+  /** Só no app: a resposta veio do aparelho (sem rede ou rede lenta), não do servidor agora. */
+  doCache?: boolean;
 }
 
 export async function buscarOcorrenciasTrade(pontoVendaUuid: string): Promise<OcorrenciasTrade> {
-  return consultaComCache(`ocorrencias-trade:${pontoVendaUuid}`, async () =>
-    (await apiClient.get<OcorrenciasTrade>(`/pontos-venda/${pontoVendaUuid}/ocorrencias-trade`)).data,
-  );
+  // Mesmo cache das outras abas, marcando quando a resposta é a guardada: o aviso do push (docs/168
+  // §5) só diz que a ruptura "não está mais aberta" com a lista que acabou de vir do servidor.
+  const chave = `ocorrencias-trade:${pontoVendaUuid}`;
+  return redeComPrazo<OcorrenciasTrade>({
+    rede: async () => (await apiClient.get<OcorrenciasTrade>(`/pontos-venda/${pontoVendaUuid}/ocorrencias-trade`)).data,
+    salvar: (dados) => salvarConsultaCache(chave, dados),
+    lerCache: async () => {
+      const cache = await lerConsultaCache<OcorrenciasTrade>(chave);
+      return cache && { ...cache, doCache: true };
+    },
+  });
 }
 
 // CARTEIRA_DIAS_SEM_COMPRA (App\Support\CarteiraVendedor): chip e filtro "Sem compra +N dias".

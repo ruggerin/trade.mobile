@@ -20,6 +20,9 @@ import { AbaFecharVendedor } from './AbaFecharVendedor';
 import { CardProduto } from './AbaProdutosVendedor';
 import { FolhaOrcamento } from './FolhaOrcamento';
 import { PainelAlertas } from './PainelAlertas';
+import { RupturasDoTrade } from './RupturasDoTrade';
+import type { AlertaAberto } from '../../../lib/encerramentoVisita';
+import { motivosDisponiveis, rupturasDoPedido } from '../../../lib/rupturasPedido';
 
 const condicoes = { regiaoId: null, coluna: null, filialId: null, regras: undefined };
 
@@ -329,5 +332,70 @@ describe('folha do orçamento', () => {
     act(() => porTexto(r.root, 'Salvar orçamento').props.onPress());
     expect(onSalvar).toHaveBeenCalledWith('2026-12-22');
     jest.useRealTimers();
+  });
+});
+
+describe('RupturasDoTrade (docs/168)', () => {
+  const alerta = (id: string, produtoId: string, descricao: string): AlertaAberto => ({
+    id,
+    tipo: 'RUPTURA',
+    tipo_registro: null,
+    produto: { id: produtoId, descricao, codigo_barras: null, codigo_externo: null, preco_tabela: 10, desconto_maximo_pct: null, ativo: true, vendavel: true },
+    vinculo: null,
+    observacao: null,
+    foto_url: null,
+    promotor: 'Ana',
+    visita_id: 'v',
+    aberto_em: null,
+    visita_em: null,
+    expira_em: null,
+    validade: null,
+    dias_para_vencer: null,
+    quantidade_gondola: null,
+    quantidade_risco: null,
+    ciente_por_mim: false,
+    ciente_em: null,
+  });
+  const motivos = motivosDisponiveis([]);
+
+  function montar(editavel = true) {
+    const lista = rupturasDoPedido([alerta('r1', 'oleo', 'Óleo 900 ml'), alerta('r2', 'cafe', 'Café 500 g')], new Set(['oleo']), {});
+    const onMotivo = jest.fn();
+    const onIncluir = jest.fn();
+    let r!: ReturnType<typeof create>;
+    act(() => {
+      r = create(<RupturasDoTrade rupturas={lista} motivos={motivos} modo="IMPEDE" editavel={editavel} incluindo={null} onMotivo={onMotivo} onIncluir={onIncluir} />);
+    });
+    return { r, lista, onMotivo, onIncluir };
+  }
+
+  it('título "X de Y no pedido", selo na incluída e motivo pedido na que ficou fora', () => {
+    const { r, lista, onMotivo, onIncluir } = montar();
+    const t = textos(r.root);
+    expect(t).toContain('Rupturas do trade · 1 de 2 no pedido');
+    expect(t).toContain('No pedido');
+    expect(t).toContain('Por que ficou fora do pedido?');
+    expect(t).toContain('Sem estoque no CD');
+
+    act(() => porRotulo(r.root, 'Incluir Café 500 g no pedido')[0].props.onPress());
+    expect(onIncluir).toHaveBeenCalledWith(lista[1]);
+    expect(porRotulo(r.root, 'Incluir Óleo 900 ml no pedido')).toHaveLength(0);
+
+    const chips = r.root.findAll((n) => n.props.accessibilityRole === 'radio' && typeof n.type !== 'string' && !!n.props.onPress);
+    act(() => chips[1].props.onPress());
+    expect(onMotivo).toHaveBeenCalledWith(lista[1], { id: null, descricao: 'Cliente não quis' });
+  });
+
+  it('pedido já enviado: sem "Incluir no pedido"', () => {
+    const { r } = montar(false);
+    expect(porRotulo(r.root, /^Incluir /)).toHaveLength(0);
+  });
+
+  it('nenhuma ruptura vendável: o bloco some', () => {
+    let r!: ReturnType<typeof create>;
+    act(() => {
+      r = create(<RupturasDoTrade rupturas={[]} motivos={motivos} modo="NADA" editavel incluindo={null} onMotivo={jest.fn()} onIncluir={jest.fn()} />);
+    });
+    expect(r.toJSON()).toBeNull();
   });
 });

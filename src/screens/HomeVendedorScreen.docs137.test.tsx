@@ -6,6 +6,9 @@ let mockMetas: unknown = { metas: [] };
 
 jest.mock('../lib/api/historicoLoja', () => ({ buscarAvisosPedido: jest.fn(async () => ({ total: 1 })) }));
 jest.mock('../lib/api/comentarios', () => ({ buscarNaoLidos: jest.fn(async () => ({ total: 1 })) }));
+// Central de notificações (Praxis #602): null = API sem a central (o sino de antes).
+let mockContadorCentral: number | null = null;
+jest.mock('../lib/api/notificacoes', () => ({ buscarContadorNotificacoes: jest.fn(async () => mockContadorCentral) }));
 jest.mock('../lib/api/metas', () => ({ buscarMinhasMetas: jest.fn(async () => mockMetas) }));
 jest.mock('../lib/api/pontosVenda', () => ({ listarPontosVenda: jest.fn(async () => ({ pontos_venda: [] })) }));
 jest.mock('../lib/api/pedidosVenda', () => ({
@@ -21,6 +24,9 @@ jest.mock('../lib/api/pedidosVenda', () => ({
 }));
 jest.mock('../components/PedidosNaFila', () => ({ usePedidosNaFila: () => ({ pedidos: [], recarregar: jest.fn() }) }));
 jest.mock('../components/NaoVendasRecusadas', () => ({ NaoVendasRecusadas: () => null }));
+// docs/172: Prioridades e Minhas ações têm testes próprios (lib/prioridades.test.ts, lib/minhasAcoes.test.ts).
+jest.mock('../components/inicio/BlocoPrioridades', () => ({ BlocoPrioridades: () => null }));
+jest.mock('../components/inicio/BlocoMinhasAcoes', () => ({ BlocoMinhasAcoes: () => null }));
 jest.mock('../lib/filaEnvio', () => ({ processarFilaEnvio: jest.fn() }));
 jest.mock('../lib/network', () => ({ useEstaOnline: () => true }));
 jest.mock('../lib/useFilaEnvioAtualizada', () => ({ usePendenciasEnvio: () => ({ pendentes: 0, ultimaTentativaEm: null }) }));
@@ -45,6 +51,11 @@ const mockDoTrade = jest.fn();
 jest.mock('../lib/api/alertasCarteira', () => ({ buscarDoTrade: (...a: unknown[]) => mockDoTrade(...a) }));
 const mockLojaGuardada = { id: 'pv-1', fantasia: 'Mercantil Compensa', razao_social: 'Mercantil Compensa LTDA' };
 jest.mock('../lib/db/pontosVendaCache', () => ({ lerPontosVendaCache: jest.fn(async () => [mockLojaGuardada]) }));
+// docs/177 §D: cartões de ruptura (desligados por padrão) e a fila de pedidos do aparelho.
+let mockRupturas: unknown = { habilitado: false, cartoes: [] };
+jest.mock('../lib/api/rupturasAviso', () => ({ buscarCartoesRuptura: jest.fn(async () => mockRupturas) }));
+let mockFilaPedidos: unknown[] = [];
+jest.mock('../lib/db/filaPedidosVenda', () => ({ listarPedidosLocais: jest.fn(async () => mockFilaPedidos) }));
 
 // docs/160: cartão "Saldo flex" só com PEDIDO_VENDA_SALDO_FLEX ligado.
 let mockFlexLigado = false;
@@ -67,6 +78,9 @@ jest.mock('../lib/api/comissaoPrevista', () => ({
   buscarComissaoLigada: jest.fn(async () => mockComissaoLigada),
   buscarComissaoPrevista: jest.fn(async () => mockComissao),
 }));
+// docs/171: cartão "Pergunte ao assistente" só com o assistente disponível para o vendedor.
+let mockAssistente = { disponivel: false };
+jest.mock('../lib/api/assistente', () => ({ buscarSituacaoAssistente: jest.fn(async () => mockAssistente) }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
@@ -106,6 +120,8 @@ async function montar() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockRupturas = { habilitado: false, cartoes: [] };
+  mockFilaPedidos = [];
   mockMetas = { metas: [] };
   mockCadastroLigado = false;
   mockEmpresa = { nome_fantasia: 'Boa Mesa' };
@@ -123,6 +139,7 @@ beforeEach(() => {
     ],
   });
   mockFlexLigado = false;
+  mockContadorCentral = null;
   mockComissaoLigada = false;
   mockComissao = { habilitado: false };
 });
@@ -134,6 +151,16 @@ it('docs/159: tudo desligado = Início igual a hoje (sino abre as notificações
   expect(mockCaixa).not.toHaveBeenCalled();
   expect(mockDoTrade).not.toHaveBeenCalled();
   const sino = arvore.root.findAll((n) => n.props.accessibilityLabel === 'Notificações: 2 novas' && typeof n.props.onPress === 'function')[0];
+  await act(async () => sino.props.onPress());
+  expect(mockNavegarAbas).toHaveBeenCalledWith('Historico', { screen: 'Notificacoes' });
+});
+
+it('Praxis #602: com a central na API, o sino conta só as não lidas dela e abre sempre a central', async () => {
+  mockEmpresa = { nome_fantasia: 'Boa Mesa', comunicados_habilitado: true };
+  mockContadorCentral = 7;
+  const { arvore } = await montar();
+  const sino = arvore.root.findAll((n) => n.props.accessibilityLabel === 'Notificações: 7 novas' && typeof n.props.onPress === 'function')[0];
+  expect(sino).toBeDefined();
   await act(async () => sino.props.onPress());
   expect(mockNavegarAbas).toHaveBeenCalledWith('Historico', { screen: 'Notificacoes' });
 });
@@ -162,6 +189,34 @@ it('docs/159: com comunicados o sino soma os não lidos e abre a caixa; com o tr
   const verTodas = arvore.root.findAll((n) => n.props.accessibilityLabel === '2 abertas. Ver todas' && typeof n.props.onPress === 'function')[0];
   await act(async () => verTodas.props.onPress());
   expect(navigation.navigate).toHaveBeenCalledWith('DoTrade');
+});
+
+it('docs/177 §D: cartão de ruptura no Início abre o cliente na aba Trade com o produto; some com o item na fila', async () => {
+  const cartao = (id: string, cliente: string, produto: string) => ({
+    id, cliente: { id: 'pv-1', fantasia: cliente, codigo_externo: '77' }, produto: { id: produto, descricao: 'Óleo de Soja 900 ml' },
+    registrado_em: new Date(Date.now() - 3_600_000).toISOString(), expira_em: new Date(Date.now() + 3_600_000).toISOString(),
+  });
+  // Desligado (modo PUSH, padrão): nada no Início.
+  const desligado = await montar();
+  expect(textos(desligado.arvore)).not.toContain('Rupturas nas suas lojas');
+
+  mockRupturas = { habilitado: true, modo: 'CARTAO', cartoes: [cartao('r1', 'Mercantil Compensa', 'p2')] };
+  const { arvore, navigation } = await montar();
+  const t = textos(arvore);
+  expect(t).toContain('Rupturas nas suas lojas');
+  expect(t).toContain('1 ruptura');
+  expect(t).toContain('Óleo de Soja 900 ml em falta na gôndola');
+  const linha = arvore.root.findAll((n) => typeof n.props.accessibilityLabel === 'string' && n.props.accessibilityLabel.startsWith('Ruptura em Mercantil Compensa') && typeof n.props.onPress === 'function')[0];
+  await act(async () => {
+    linha.props.onPress();
+    await new Promise((r) => setTimeout(r, 10));
+  });
+  expect(navigation.navigate).toHaveBeenCalledWith('Cliente', { cliente: mockLojaGuardada, abrirAba: 'trade', produtoSugeridoId: 'p2' });
+
+  // Pedido com o produto na fila do aparelho (sem internet): o cartão some.
+  mockFilaPedidos = [{ pontoVenda: { id: 'pv-1', fantasia: 'Mercantil Compensa' }, itens: [{ produto_uuid: 'p2' }], criadoEm: new Date().toISOString() }];
+  const comPedido = await montar();
+  expect(textos(comPedido.arvore)).not.toContain('Rupturas nas suas lojas');
 });
 
 it('docs/159 (revisão): puxar para atualizar relê a caixa do sino e o bloco "Do trade"; desligados, não chama', async () => {
@@ -350,4 +405,16 @@ it('com meta: realizado, falta e quanto por dia útil', async () => {
   expect(t).toContain('Falta');
   expect(t.some((x) => x.startsWith('Por dia ('))).toBe(true);
   expect(t.some((x) => x.startsWith('meta semanal'))).toBe(true);
+});
+
+it('docs/171: cartão do assistente só quando disponível; a sugestão já abre a conversa perguntando', async () => {
+  const desligado = await montar();
+  expect(textos(desligado.arvore)).not.toContain('Pergunte ao assistente');
+
+  mockAssistente = { disponivel: true };
+  const { arvore, navigation } = await montar();
+  expect(textos(arvore)).toContain('Pergunte ao assistente');
+  const campo = arvore.root.findAll((n) => n.props.accessibilityLabel === 'Escrever pergunta ao assistente' && typeof n.props.onPress === 'function')[0];
+  await act(async () => campo.props.onPress());
+  expect(navigation.navigate).toHaveBeenCalledWith('Assistente', undefined);
 });

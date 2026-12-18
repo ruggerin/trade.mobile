@@ -19,6 +19,7 @@ import {
   reabrirVisitaLocal,
   type VisitaLocal,
 } from './db/filaVisitas';
+import { enviarAcoesPlanoPendentes } from './filaAcoesPlano';
 import {
   contarPendenciasEnvio,
   desligarRetentativaAutomatica,
@@ -111,6 +112,21 @@ jest.mock('./filaCorrecoesLocalizacao', () => ({
 jest.mock('./filaComunicados', () => ({
   enviarAcoesComunicadosPendentes: jest.fn().mockResolvedValue({ enviadas: 0 }),
   contarAcoesComunicadosPendentes: jest.fn().mockResolvedValue(0),
+}));
+jest.mock('./filaNotificacoes', () => ({
+  enviarNotificacoesPendentes: jest.fn().mockResolvedValue({ enviadas: 0 }),
+  contarNotificacoesPendentes: jest.fn().mockResolvedValue(0),
+}));
+// Material de apoio (tarefa #604): mesma regra dos comunicados.
+jest.mock('./filaMaterialApoio', () => ({
+  enviarAcoesMaterialPendentes: jest.fn().mockResolvedValue({ enviadas: 0 }),
+  contarAcoesMaterialPendentes: jest.fn().mockResolvedValue(0),
+}));
+jest.mock('./filaAcoesPlano', () => ({
+  enviarAcoesPlanoPendentes: jest.fn().mockResolvedValue({ enviadas: 0, comErro: 0 }),
+}));
+jest.mock('./db/filaAcoesPlano', () => ({
+  contarMovimentosPendentes: jest.fn().mockResolvedValue(0),
 }));
 
 const mockIniciarVisita = iniciarVisita as jest.MockedFunction<typeof iniciarVisita>;
@@ -221,6 +237,8 @@ describe('processarFilaEnvio', () => {
       pedidosComErro: 0,
       naoVendasEnviadas: 0,
       naoVendasComErro: 0,
+      acoesPlanoEnviadas: 0,
+      acoesPlanoComErro: 0,
     });
     expect(mockListarVisitasLocaisPendentesOuRejeitadas).not.toHaveBeenCalled();
   });
@@ -731,6 +749,18 @@ describe('processarFilaEnvio', () => {
       (jest.requireMock('./filaComunicados').contarAcoesComunicadosPendentes as jest.Mock).mockResolvedValueOnce(2);
       expect(await contarPendenciasEnvio('usuario-1')).toBe(2);
     });
+
+    it('conta lida/não lida da central de notificações ainda na fila (Praxis #602)', async () => {
+      mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([]);
+      (jest.requireMock('./filaNotificacoes').contarNotificacoesPendentes as jest.Mock).mockResolvedValueOnce(3);
+      expect(await contarPendenciasEnvio('usuario-1')).toBe(3);
+    });
+
+    it('conta o material de apoio lido sem internet (tarefa #604)', async () => {
+      mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([]);
+      (jest.requireMock('./filaMaterialApoio').contarAcoesMaterialPendentes as jest.Mock).mockResolvedValueOnce(3);
+      expect(await contarPendenciasEnvio('usuario-1')).toBe(3);
+    });
   });
 
   describe('retentativa automática (docs/51 §3.2)', () => {
@@ -814,6 +844,19 @@ describe('processarFilaEnvio', () => {
       expect(servidorMudou).toHaveBeenCalledTimes(1);
 
       filaEnvioEvents.removeEventListener(FILA_ENVIO_ATUALIZADA_EVENT, atualizada);
+      filaEnvioEvents.removeEventListener(FILA_ENVIO_SERVIDOR_MUDOU_EVENT, servidorMudou);
+    });
+
+    it('passada que só mandou etapa de plano de ação dispara SERVIDOR_MUDOU (Minhas ações relê o servidor)', async () => {
+      const servidorMudou = jest.fn();
+      filaEnvioEvents.addEventListener(FILA_ENVIO_SERVIDOR_MUDOU_EVENT, servidorMudou);
+      mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([]);
+      (enviarAcoesPlanoPendentes as jest.Mock).mockResolvedValueOnce({ enviadas: 1, comErro: 0 });
+
+      const resultado = await processarFilaEnvio('usuario-1');
+
+      expect(resultado.acoesPlanoEnviadas).toBe(1);
+      expect(servidorMudou).toHaveBeenCalledTimes(1);
       filaEnvioEvents.removeEventListener(FILA_ENVIO_SERVIDOR_MUDOU_EVENT, servidorMudou);
     });
   });

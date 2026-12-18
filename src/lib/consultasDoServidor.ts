@@ -13,6 +13,10 @@ export const CONSULTAS_DO_SERVIDOR = [
   'historico-loja',
   'pedidos-loja',
   'comentarios-nao-lidos',
+  // Sino e central de notificações (Praxis #602): a fila manda lida/não lida; relê a lista e o
+  // contador. `avisos-pedido` faltava: depois da fila, os avisos de pedido não eram relidos.
+  'notificacoes',
+  'avisos-pedido',
   'pedidos-venda-hoje',
   'nao-vendas',
   // Saldo flex (docs/160): o envio da fila lança no servidor; relê para o Início e o extrato.

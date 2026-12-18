@@ -1,4 +1,5 @@
 import type { PagamentoPedidoPayload } from '../api/pedidosVenda';
+import type { RupturaPedidoPayload } from '../rupturasPedido';
 import { escrever, getDatabase } from './database';
 
 // Fila do pedido de venda sem internet (docs/120). Cada linha é um pedido fechado no aparelho,
@@ -35,6 +36,8 @@ export interface PedidoLocal {
   // Saldo flex (docs/160): o líquido que o pedido vai lançar, calculado no aparelho. O saldo mostrado
   // desconta a fila até o servidor lançar no envio. Pedido antigo na fila não tem.
   flex?: { liquido: number };
+  // Rupturas do trade vistas no pedido (docs/168), já no formato da API. Pedido antigo na fila não tem.
+  rupturas?: RupturaPedidoPayload[];
   criadoEm: string;
   status: 'PENDENTE' | 'ERRO';
   erro: string | null;
@@ -44,7 +47,7 @@ export interface PedidoLocal {
 
 export type CabecalhoPedidoLocal = Pick<PagamentoPedidoPayload, 'filial_uuid' | 'tipo_venda_uuid' | 'numero_pedido_cliente' | 'previsao_entrega' | 'observacao_entrega'>;
 
-type Dados = Pick<PedidoLocal, 'pontoVenda' | 'visitaServidorId' | 'visitaLocalId' | 'observacao' | 'itens' | 'total' | 'planoPagamentoId' | 'cobrancaId' | 'cabecalho' | 'orcamento' | 'flex'>;
+type Dados = Pick<PedidoLocal, 'pontoVenda' | 'visitaServidorId' | 'visitaLocalId' | 'observacao' | 'itens' | 'total' | 'planoPagamentoId' | 'cobrancaId' | 'cabecalho' | 'orcamento' | 'flex' | 'rupturas'>;
 
 interface Linha {
   id: string;

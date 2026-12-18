@@ -44,6 +44,7 @@ export function AbaFecharVendedor({
   rascunhoDesabilitado,
   outrasAcoes,
   comissao = null,
+  rupturas = null,
 }: {
   situacao: ReactNode;
   editavel: boolean;
@@ -68,6 +69,8 @@ export function AbaFecharVendedor({
   outrasAcoes: AcaoFechar[];
   // Comissão prevista (docs/163): null = PEDIDO_VENDA_COMISSAO desligado, a linha não aparece.
   comissao?: { valor: string; sub: string } | null;
+  // Bloco "Rupturas do trade · X de Y no pedido" (docs/168), logo abaixo dos pontos antes de enviar.
+  rupturas?: ReactNode;
 }) {
   const grupos: GrupoAlerta[] = ['impede', 'atencao', 'autorizacao'];
   // Com o saldo flex no pedido, a comissão prevista vira o cartão ao lado do "Saldo flex", como no
@@ -121,6 +124,8 @@ export function AbaFecharVendedor({
           )}
         </Pressable>
       )}
+
+      {rupturas}
 
       <Grupo titulo="Resumo">
         <Celula primeira rotulo="Itens e volumes" valor={`${itens} ${itens === 1 ? 'item' : 'itens'} · ${numero(volumes)} ${volumes === 1 ? 'volume' : 'volumes'}`} />

@@ -42,6 +42,8 @@ export interface AutorizacaoPendente {
 export interface InicioSupervisor {
   periodo: string;
   hoje: string;
+  /** Feriados do mês para o ritmo (docs/177 §B); ausente em API antiga. */
+  feriados?: { data: string; nome: string }[];
   equipe: { vendedores: number; com_carteira: boolean };
   mes: {
     vendido: number;
@@ -75,6 +77,8 @@ export interface RankingEquipe {
   inicio: string;
   fim: string;
   hoje: string;
+  /** Feriados do mês para o ritmo (docs/177 §B); ausente em API antiga. */
+  feriados?: { data: string; nome: string }[];
   meta_mes: number | null;
   vendido: number;
   vendedores: LinhaRanking[];

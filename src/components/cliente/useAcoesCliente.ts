@@ -4,7 +4,7 @@ import { buscarPedidoPorFoto, buscarPedidoSemVisitaPermitido } from '../../lib/a
 import type { UltimaCompra } from '../../lib/api/pedidosVenda';
 import { buscarSugestaoPedidoLigada } from '../../lib/api/sugestaoPedido';
 import { useAuth } from '../../lib/auth/AuthContext';
-import { destinoIniciarPedido, rotaExiste, ROTA_SUGESTAO_PEDIDO } from '../../lib/navegacaoVendedor';
+import { destinoIniciarPedido, pedidoInicialDe, rotaExiste, ROTA_SUGESTAO_PEDIDO } from '../../lib/navegacaoVendedor';
 import { podeTirarPedido } from '../../lib/pedidoVenda';
 import type { VendasStackParamList } from '../../navigation/VendasStack';
 import type { OrdemServico, PontoVenda } from '../../types/api';
@@ -22,12 +22,15 @@ export function useAcoesCliente(cliente: PontoVenda | null, ordemServico?: Ordem
   const destino = destinoIniciarPedido(semVisitaQuery.data);
   const emitePedido = podeTirarPedido(usuario);
 
-  function iniciarPedido(extra?: { abrirPorFoto?: boolean; repetirItens?: UltimaCompra['itens']; soOrcamento?: boolean }) {
+  function iniciarPedido(extra?: { abrirPorFoto?: boolean; repetirItens?: UltimaCompra['itens']; soOrcamento?: boolean; doAssistente?: boolean }) {
     if (!cliente) return;
     if (destino === 'PedidoVenda') {
       navigation.navigate('PedidoVenda', { pontoVenda: { id: cliente.id, fantasia: cliente.fantasia }, ...extra });
     } else {
-      navigation.navigate('PontoVendaCheckin', { pontoVenda: cliente, ordemServico: ordemServico ?? undefined });
+      // Visita obrigatória: os itens (repetir pedido, rascunho do assistente) seguem pelo check-in até
+      // o pedido aberto dentro da visita (docs/171 §5). Foto e orçamento continuam como antes.
+      const pedidoInicial = pedidoInicialDe(extra);
+      navigation.navigate('PontoVendaCheckin', { pontoVenda: cliente, ordemServico: ordemServico ?? undefined, ...(pedidoInicial ? { pedidoInicial } : {}) });
     }
   }
 
@@ -52,6 +55,8 @@ export function useAcoesCliente(cliente: PontoVenda | null, ordemServico?: Ordem
 
   return {
     podeSemVisita,
+    // Texto do botão que leva itens ("Emitir pedido com N itens" do assistente) quando abre a visita.
+    dicaIncluir: pedeVisita ? 'Sua empresa pede a visita para emitir o pedido: o check-in abre primeiro e os itens seguem para o pedido da visita.' : null,
     // Texto de apoio do botão quando ele vai abrir a visita.
     dicaIniciar: pedeVisita ? `Sua empresa pede a visita para emitir o pedido: o check-in abre primeiro.${dicaPorFoto ? ` ${dicaPorFoto}` : ''}` : null,
     dicaPorFoto,
@@ -60,6 +65,8 @@ export function useAcoesCliente(cliente: PontoVenda | null, ordemServico?: Ordem
     // Cliente novo aguardando aprovação (docs/147): o pedido abre só com "Salvar como orçamento".
     iniciarOrcamento: () => iniciarPedido({ soOrcamento: true }),
     incluirNoPedido: (itens: UltimaCompra['itens']) => iniciarPedido({ repetirItens: itens }),
+    // Rascunho do assistente de IA (docs/171): o pedido novo nasce com os itens e o aviso de que vieram dele.
+    incluirDoAssistente: (itens: UltimaCompra['itens']) => iniciarPedido({ repetirItens: itens, doAssistente: true }),
     pedidoPorFoto: porFoto ? () => iniciarPedido({ abrirPorFoto: true }) : null,
     registrarNaoVenda: () => cliente && navigation.navigate('NaoVenda', { cliente: { id: cliente.id, fantasia: cliente.fantasia } }),
     abrirFicha: () => cliente && navigation.navigate('Cliente', { cliente, ordemServico: ordemServico ?? undefined }),

@@ -164,6 +164,18 @@ export async function buscarConfigOrcamento(): Promise<{ habilitado: boolean; va
   };
 }
 
+// Enviar por e-mail ao cliente (docs/176): PEDIDO_EMAIL_CLIENTE no pedido emitido e
+// ORCAMENTO_EMAIL_CLIENTE no orçamento, independentes. Ausente/inativo = desligado (sem a opção, como
+// antes). O servidor recusa (403) de qualquer jeito com o parâmetro desligado.
+export async function buscarEmailCliente(): Promise<{ pedido: boolean; orcamento: boolean }> {
+  const parametros = await buscarParametros();
+  const ligado = (chave: string) => {
+    const p = parametros.find((x) => x.chave === chave);
+    return !!p?.ativo && VALORES_VERDADEIROS.includes(p.valor.toLowerCase());
+  };
+  return { pedido: ligado('PEDIDO_EMAIL_CLIENTE'), orcamento: ligado('ORCAMENTO_EMAIL_CLIENTE') };
+}
+
 // Se o pedido aprovado vai pra fila do ERP (App\Support\PedidoVendaIntegracaoErp, docs/118). Com
 // ela ligada, produto sem código do ERP não entra no pedido — o app bloqueia na busca, como faz com
 // produto sem preço; o backend recusa no envio de qualquer jeito.
@@ -266,6 +278,34 @@ export async function buscarPromotorVeComprasLoja(): Promise<boolean> {
   const parametro = (await buscarParametros()).find((p) => p.chave === 'PROMOTOR_VE_COMPRAS_LOJA');
   if (!parametro) return true;
   return parametro.ativo && VALORES_VERDADEIROS.includes(parametro.valor.toLowerCase());
+}
+
+// Agenda de outros dias (App\Support\PromotorAgendaOutrosDias, tarefa #600): faixa da semana da
+// Agenda com os dias anteriores e o roteiro previsto. Ausente = ligado (servidor antigo ou empresa
+// sem a linha); inativo ou falso = a Agenda mostra só hoje. Para a faixa não aparecer e sumir ao
+// abrir, a tela começa pelo último valor lido nesta sessão (promotorVeAgendaOutrosDiasConhecido) ou
+// pelo cache do aparelho (lerPromotorVeAgendaOutrosDiasDoCache) enquanto a rede responde.
+let agendaOutrosDiasConhecido: boolean | undefined;
+
+function agendaOutrosDiasDe(parametros: ParametroApi[]): boolean {
+  const parametro = parametros.find((p) => p.chave === 'PROMOTOR_VE_AGENDA_OUTROS_DIAS');
+  if (!parametro) return true;
+  return parametro.ativo && VALORES_VERDADEIROS.includes(parametro.valor.trim().toLowerCase());
+}
+
+export function promotorVeAgendaOutrosDiasConhecido(): boolean | undefined {
+  return agendaOutrosDiasConhecido;
+}
+
+export async function buscarPromotorVeAgendaOutrosDias(): Promise<boolean> {
+  agendaOutrosDiasConhecido = agendaOutrosDiasDe(await buscarParametros());
+  return agendaOutrosDiasConhecido;
+}
+
+/** Só o cache do aparelho, sem rede; `null` quando nunca sincronizou. */
+export async function lerPromotorVeAgendaOutrosDiasDoCache(): Promise<boolean | null> {
+  const parametros = await lerParametrosCache().catch((): ParametroApi[] => []);
+  return parametros.length > 0 ? agendaOutrosDiasDe(parametros) : null;
 }
 
 export async function buscarParametros(): Promise<ParametroApi[]> {

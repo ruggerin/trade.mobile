@@ -10,6 +10,10 @@ import { CartaoComissao } from '../components/CartaoComissao';
 import { formatarIndicador, SeloSituacao, Trilho } from '../components/BarraMeta';
 import { NaoVendasRecusadas } from '../components/NaoVendasRecusadas';
 import { BlocoDoTrade } from '../components/inicio/BlocoDoTrade';
+import { BlocoRupturasDoAviso, CHAVE_CARTOES_RUPTURA } from '../components/inicio/BlocoRupturasDoAviso';
+import { CartaoAssistente, useAssistenteDisponivel } from '../components/inicio/CartaoAssistente';
+import { BlocoMinhasAcoes } from '../components/inicio/BlocoMinhasAcoes';
+import { BlocoPrioridades } from '../components/inicio/BlocoPrioridades';
 import { Blocos, type BlocoDoInicio } from '../components/inicio/Blocos';
 import { CartaoSaldoFlex } from '../components/CartaoSaldoFlex';
 import { usePedidosNaFila } from '../components/PedidosNaFila';
@@ -94,7 +98,7 @@ export function HomeVendedorScreen({ navigation }: Props) {
   // voltar para o Início (revisão docs/159). Query desligada pelo parâmetro não é chamada.
   const recarregarSinoEDoTrade = () =>
     Promise.allSettled(
-      [CHAVE_CAIXA, ['alertas-carteira'], ['comentarios-nao-lidos'], ['avisos-pedido']].map((queryKey) => queryClient.refetchQueries({ queryKey: [...queryKey] })),
+      [CHAVE_CAIXA, ['alertas-carteira'], [CHAVE_CARTOES_RUPTURA], ['comentarios-nao-lidos'], ['avisos-pedido'], ['prioridades'], ['prioridades-fila'], ['minhas-acoes'], ['minhas-acoes-fila']].map((queryKey) => queryClient.refetchQueries({ queryKey: [...queryKey] })),
     );
   const { atualizando, puxarParaAtualizar } = useRecarregarAoFocar(
     clientesQuery.refetch,
@@ -108,7 +112,7 @@ export function HomeVendedorScreen({ navigation }: Props) {
 
   const pedidos = pedidosQuery.data ?? [];
   const metaValor = indicadorGeral(metasQuery.data?.metas ?? [], 'valor');
-  const dias = diasUteis(periodoDe(agora), agora);
+  const dias = diasUteis(periodoDe(agora), agora, metasQuery.data?.feriados);
   const noHoje = transmitido(pedidos, hoje, hoje);
   const noMes = transmitido(pedidos, inicioMes, hoje);
   const semanas = vendaPorSemana(pedidos, agora);
@@ -120,6 +124,7 @@ export function HomeVendedorScreen({ navigation }: Props) {
   const notificacoes = sino.total;
   const pendenteEnvio = envio.pendentes + pedidosNaFila.length > 0;
   const semDados = pedidosQuery.isError && !pedidosQuery.data;
+  const assistenteDisponivel = useAssistenteDisponivel();
   const primeiroNome = (usuario?.nome ?? '').split(' ')[0];
   const saudacao = agora.getHours() < 12 ? 'Bom dia' : agora.getHours() < 18 ? 'Boa tarde' : 'Boa noite';
   const dataExtenso = agora.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -166,6 +171,12 @@ export function HomeVendedorScreen({ navigation }: Props) {
   // trade na sua carteira" e pontos abaixo dos atalhos (integração V3, docs/164).
   const cartoesDaMeta: BlocoDoInicio[] = [
     {
+      // Assistente de IA (docs/171): logo abaixo da meta, só com ASSISTENTE_VENDEDOR e a IA ligados.
+      chave: 'assistente',
+      visivel: assistenteDisponivel,
+      conteudo: <CartaoAssistente onAbrir={(pergunta) => navigation.navigate('Assistente', pergunta ? { pergunta } : undefined)} />,
+    },
+    {
       // Saldo flex (docs/160) e Comissão prevista (docs/163) dividem a linha, como no protótipo; cada
       // um só aparece com o próprio parâmetro (PEDIDO_VENDA_SALDO_FLEX, PEDIDO_VENDA_COMISSAO).
       // Com o flex desligado, a comissão vem sozinha, sem a linha (nada de View vazia no Início).
@@ -182,6 +193,11 @@ export function HomeVendedorScreen({ navigation }: Props) {
     },
   ];
   const blocosDaCarteira: BlocoDoInicio[] = [
+    {
+      // Aviso de ruptura em cartão (docs/177 §D): só com RUPTURA_AVISO_VENDEDOR_MODO = CARTAO ou AMBOS.
+      chave: 'rupturas-aviso',
+      conteudo: <BlocoRupturasDoAviso onAbrirCliente={(cliente, destino) => navigation.navigate('Cliente', { cliente, ...destino })} />,
+    },
     {
       chave: 'do-trade',
       conteudo: <BlocoDoTrade onAbrirFicha={(cliente) => navigation.navigate('Cliente', { cliente })} onVerTodas={() => navigation.navigate('DoTrade')} />,
@@ -279,6 +295,11 @@ export function HomeVendedorScreen({ navigation }: Props) {
         ) : (
           metasQuery.isSuccess && <Text style={s.semMeta}>Sem meta de valor para {MESES[agora.getMonth()]}. Quando a meta for cadastrada, ela aparece aqui.</Text>
         )}
+
+        {/* Entrega 3 (docs/172): o que o vendedor faz primeiro de manhã, logo abaixo da meta. Cada
+            bloco some com o parâmetro desligado (CARTEIRA_PRIORIZADA, PLANO_ACAO_NO_APP). */}
+        <BlocoPrioridades onAbrir={(clienteId) => navigation.navigate('Prioridades', { abrirClienteId: clienteId })} onVerTodas={() => navigation.navigate('Prioridades')} />
+        <BlocoMinhasAcoes onAbrir={(acao) => navigation.navigate('AcaoDetalhe', { etapaId: acao.id })} onVerTodas={() => navigation.navigate('MinhasAcoes')} />
 
         <Blocos lista={cartoesDaMeta} />
 

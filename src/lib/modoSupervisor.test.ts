@@ -52,6 +52,13 @@ describe('meta do período pelos dias úteis', () => {
     expect(diasUteisEntre('2026-12-21', '2026-12-27')).toBe(4);
   });
 
+  it('feriados da API entram na meta do dia e da semana (docs/177 §B)', () => {
+    const feriados = [{ data: '2026-12-08', nome: 'Conceição' }, { data: '2026-12-25', nome: 'Natal' }];
+    expect(diasUteisEntre('2026-12-07', '2026-12-13', feriados)).toBe(4);
+    expect(regraDoPeriodo({ periodo: 'hoje', mes: '2026-12', inicio: '2026-12-08', hoje: '2026-12-08', feriados }).fracaoDaMeta).toBeNull();
+    expect(regraDoPeriodo({ periodo: 'hoje', mes: '2026-12', inicio: '2026-12-09', hoje: '2026-12-09', feriados }).fracaoDaMeta).toBeCloseTo(1 / 21);
+  });
+
   it('mês: meta inteira e esperado = ritmo do mês', () => {
     const r = regraDoPeriodo({ periodo: 'mes', mes: '2026-12', inicio: '2026-12-01', hoje: '2026-12-07' });
     expect(r.fracaoDaMeta).toBe(1);

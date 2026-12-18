@@ -8,6 +8,7 @@ let mockTrade = true;
 let mockSugestao = false;
 let mockPendente: unknown = null;
 let mockOrcamento = false;
+let mockPermissoes = ['pedidos_venda.criar', 'pedidos_venda.modo_vendedor'];
 const mockMix = jest.fn();
 const mockOcorrencias = jest.fn();
 
@@ -34,7 +35,7 @@ jest.mock('../../lib/auth/AuthContext', () => ({
       nome: 'Vendedor',
       user_type: 'PROMOTOR',
       empresa: { pedidos_venda_habilitado: true, trade_habilitado: mockTrade },
-      perfil: { id: 'p', nome: 'Vendedor', permissoes: ['pedidos_venda.criar', 'pedidos_venda.modo_vendedor'] },
+      perfil: { id: 'p', nome: 'Vendedor', permissoes: mockPermissoes },
     },
   }),
 }));
@@ -107,6 +108,7 @@ beforeEach(() => {
   mockSemVisita = false;
   mockPorFoto = false;
   mockTrade = true;
+  mockPermissoes = ['pedidos_venda.criar', 'pedidos_venda.modo_vendedor'];
   mockMix.mockResolvedValue({
     sortimento_total: 4,
     comprando: 1,
@@ -237,6 +239,7 @@ describe('abas Mix e Trade', () => {
         erro={null}
         onTentar={() => {}}
         onIncluir={incluir}
+        onEmitirReposicao={null}
       />,
     );
     expect(textos()).toEqual(expect.arrayContaining(['Óleo 900 ml', 'Preço acima']));
@@ -244,13 +247,99 @@ describe('abas Mix e Trade', () => {
     expect(textos()).not.toContain('Ciente');
     await tocar('Incluir no pedido');
     expect(incluir).toHaveBeenCalledWith(oleo);
+    // Sem quem emita o pedido, nada de reposição.
+    expect(textos()).not.toContain('Emitir pedido de reposição');
+  });
+
+  it('Trade: "Emitir pedido de reposição" leva todas as rupturas vendáveis, sem repetir produto', async () => {
+    const emitir = jest.fn();
+    const oleo = { id: 'o', descricao: 'Óleo 900 ml', codigo_barras: null, codigo_externo: '1', preco_tabela: 8.5 as number | null, desconto_maximo_pct: null, ativo: true };
+    const arroz = { ...oleo, id: 'a', descricao: 'Arroz 5 kg', preco_tabela: 25 };
+    const ruptura = (id: string, produto: typeof oleo) => ({ id, tipo: 'RUPTURA' as const, tipo_registro: 'Ruptura', icone: null, produto, observacao: null, promotor: null, visita_em: null, ocorrido_em: null });
+    await montar(
+      <AbaTrade
+        dados={{
+          dias: 30,
+          ciente_disponivel: false,
+          ocorrencias: [ruptura('1', oleo), ruptura('2', arroz), ruptura('3', oleo), ruptura('4', { ...oleo, id: 'x', preco_tabela: null }), ruptura('5', { ...oleo, id: 'y', ativo: false })],
+        }}
+        carregando={false}
+        erro={null}
+        onTentar={() => {}}
+        onIncluir={() => {}}
+        onEmitirReposicao={emitir}
+      />,
+    );
+    expect(textos()).toContain('Abre o pedido com os 2 produtos em ruptura');
+    await tocar('Emitir pedido de reposição');
+    expect(emitir).toHaveBeenCalledWith([oleo, arroz]);
   });
 });
 
 describe('ficha do cliente', () => {
-  async function abrirFicha() {
-    await montar(<ClienteScreen navigation={{ navigate: mockNavigate, goBack: jest.fn(), setOptions: jest.fn(), getState: () => ({ routeNames: mockRotas }) } as never} route={{ key: 'k', name: 'Cliente', params: { cliente: CLIENTE } } as never} />);
+  async function abrirFicha(extra: object = {}) {
+    await montar(<ClienteScreen navigation={{ navigate: mockNavigate, goBack: jest.fn(), setOptions: jest.fn(), getState: () => ({ routeNames: mockRotas }) } as never} route={{ key: 'k', name: 'Cliente', params: { cliente: CLIENTE, ...extra } } as never} />);
   }
+  const PELO_PUSH = { abrirAba: 'trade', produtoSugeridoId: 'o' };
+  const OLEO = { id: 'o', descricao: 'Óleo 900 ml', codigo_barras: null, codigo_externo: '1', preco_tabela: 8.5, desconto_maximo_pct: null, ativo: true };
+  const ARROZ = { ...OLEO, id: 'a', descricao: 'Arroz 5 kg', codigo_externo: '2', preco_tabela: 25 };
+  const rupturaDe = (produto: typeof OLEO) => ({ id: `r-${produto.id}`, tipo: 'RUPTURA', tipo_registro: 'Ruptura', icone: null, produto, observacao: null, promotor: null, visita_em: null, ocorrido_em: null });
+  const NAO_ABERTA = 'A ruptura deste aviso não está mais aberta: alguém resolveu ou o produto voltou à gôndola.';
+
+  describe('aviso do push de ruptura (docs/168 §5)', () => {
+    it('com a ruptura aberta, mostra o produto; com a lista nova do servidor sem ela, diz que fechou', async () => {
+      mockOcorrencias.mockResolvedValue({ ocorrencias: [rupturaDe(OLEO)], dias: 30, ciente_disponivel: false });
+      await abrirFicha(PELO_PUSH);
+      expect(textos()).toContain('Óleo 900 ml está em ruptura nesta loja.');
+      act(() => tela.unmount());
+      queryClient.clear();
+
+      mockOcorrencias.mockResolvedValue({ ocorrencias: [], dias: 30, ciente_disponivel: false });
+      await abrirFicha(PELO_PUSH);
+      expect(textos()).toContain(NAO_ABERTA);
+    });
+
+    it('sem internet não afirma que a ruptura fechou', async () => {
+      mockOcorrencias.mockRejectedValue({ isAxiosError: true });
+      await abrirFicha(PELO_PUSH);
+      expect(textos()).not.toContain(NAO_ABERTA);
+      expect(textos().some((x) => x.startsWith('Sem conexão: não deu para conferir a ruptura deste aviso'))).toBe(true);
+      expect(textos()).toContain('Tentar de novo');
+    });
+
+    it('com a lista antiga guardada no aparelho (sem a ruptura nova) também não afirma', async () => {
+      mockOcorrencias.mockResolvedValue({ ocorrencias: [], dias: 30, ciente_disponivel: false, doCache: true });
+      await abrirFicha(PELO_PUSH);
+      expect(textos()).not.toContain(NAO_ABERTA);
+      expect(textos().some((x) => x.startsWith('Sem conexão: não deu para conferir'))).toBe(true);
+    });
+
+    it('erro do servidor: não deu para conferir, com "Tentar de novo"', async () => {
+      mockOcorrencias.mockRejectedValue({ isAxiosError: true, response: { status: 500 } });
+      await abrirFicha(PELO_PUSH);
+      expect(textos()).not.toContain(NAO_ABERTA);
+      expect(textos()).toContain('Não foi possível conferir a ruptura deste aviso agora.');
+    });
+
+    it('quem não emite pedido abre o Resumo, sem aba Trade nem aviso', async () => {
+      mockPermissoes = [];
+      mockOcorrencias.mockClear();
+      await abrirFicha(PELO_PUSH);
+      expect(textos()).not.toContain('Aviso do trade');
+      expect(textos()).not.toContain(NAO_ABERTA);
+      expect(textos()).not.toContain('Trade');
+      expect(mockOcorrencias).not.toHaveBeenCalled();
+    });
+  });
+
+  it('"Emitir pedido de reposição" na aba Trade abre um pedido com os produtos em ruptura', async () => {
+    mockSemVisita = true;
+    mockOcorrencias.mockResolvedValue({ ocorrencias: [rupturaDe(OLEO), rupturaDe(ARROZ)], dias: 30, ciente_disponivel: false });
+    await abrirFicha(PELO_PUSH);
+    await tocar('Emitir pedido de reposição');
+    const item = (p: typeof OLEO) => ({ produto: { id: p.id, descricao: p.descricao, codigo_barras: null, codigo_externo: p.codigo_externo, preco_tabela: p.preco_tabela, desconto_maximo_pct: null }, quantidade: 1 });
+    expect(mockNavigate).toHaveBeenLastCalledWith('PedidoVenda', { pontoVenda: { id: 'pdv-1', fantasia: CLIENTE.fantasia }, repetirItens: [item(OLEO), item(ARROZ)] });
+  });
 
   it('cliente novo aguardando aprovação: "Salvar orçamento" só com orçamento ligado, e abre só como orçamento', async () => {
     mockPendente = { id: 'cn-1', loja: { id: 'pdv-1' }, pedido_liberado: false };

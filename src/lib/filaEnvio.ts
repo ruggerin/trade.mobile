@@ -31,13 +31,19 @@ import { marcarOsConcluidaLocal } from './db/osConcluidasLocal';
 import type { Visita } from '../types/api';
 import { contarPedidosLocaisPendentes, listarPedidosLocais } from './db/filaPedidosVenda';
 import { enviarNaoVendasPendentes } from './filaNaoVendas';
+import { enviarAcoesPlanoPendentes } from './filaAcoesPlano';
+import { contarMovimentosPendentes } from './db/filaAcoesPlano';
 import { contarAcoesComunicadosPendentes, enviarAcoesComunicadosPendentes } from './filaComunicados';
+import { contarNotificacoesPendentes, enviarNotificacoesPendentes } from './filaNotificacoes';
+import { contarAcoesMaterialPendentes, enviarAcoesMaterialPendentes } from './filaMaterialApoio';
 import { contarClientesNovosLocaisPendentes } from './db/filaClientesNovos';
 import { enviarClientesNovosPendentes } from './filaClientesNovos';
 import { enviarCorrecoesPendentes } from './filaCorrecoesLocalizacao';
 import { contarCorrecoesLocaisPendentes } from './db/filaCorrecoesLocalizacao';
 import { enviarPedidosVendaPendentes, pedidoEhDaVisita } from './filaPedidosVenda';
 import { estaOnline } from './network';
+import { enviarReposicoesPendentes } from './filaReposicoes';
+import { contarReposicoesLocaisPendentes } from './db/filaReposicoes';
 
 // Mesmo padrão de lib/api/client.ts (authEvents) — telas assinam isso pra saber quando reler
 // suas queries locais (visita, registros, banner de "visita em andamento") sem precisar de
@@ -95,6 +101,9 @@ export interface ResultadoFilaEnvio {
   // "Não vendeu" feito sem internet (lib/filaNaoVendas.ts).
   naoVendasEnviadas: number;
   naoVendasComErro: number;
+  // Etapa de plano de ação movimentada no aparelho (docs/172, lib/filaAcoesPlano.ts).
+  acoesPlanoEnviadas: number;
+  acoesPlanoComErro: number;
 }
 
 const RESULTADO_VAZIO: ResultadoFilaEnvio = {
@@ -107,6 +116,8 @@ const RESULTADO_VAZIO: ResultadoFilaEnvio = {
   pedidosComErro: 0,
   naoVendasEnviadas: 0,
   naoVendasComErro: 0,
+  acoesPlanoEnviadas: 0,
+  acoesPlanoComErro: 0,
 };
 
 // Uma passada por vez (ex.: reconexão e volta de background quase juntas) — evita duplicar upload
@@ -167,12 +178,27 @@ export async function processarFilaEnvio(usuarioId: string): Promise<ResultadoFi
     const naoVendas = await enviarNaoVendasPendentes(usuarioId);
     resultado.naoVendasEnviadas += naoVendas.enviadas;
     resultado.naoVendasComErro += naoVendas.comErro;
+    // Etapa de plano de ação concluída/travada no aparelho (docs/172): depois das visitas e dos
+    // pedidos, que ela referencia. Falha aqui não segura o resto da fila.
+    // Conta no progresso: sem isso o SERVIDOR_MUDOU não saía numa passada que só mandou ações, e
+    // "Minhas ações" relia a fila (já sem o movimento) sobre a resposta antiga do servidor, com a
+    // etapa de volta em "Abertas".
+    const acoesPlano = await enviarAcoesPlanoPendentes(usuarioId).catch(() => ({ enviadas: 0, comErro: 0 }));
+    resultado.acoesPlanoEnviadas += acoesPlano.enviadas;
+    resultado.acoesPlanoComErro += acoesPlano.comErro;
     // Cliente novo cadastrado sem internet (docs/147): falha aqui não segura o resto da fila.
     await enviarClientesNovosPendentes(usuarioId).catch(() => undefined);
     // Correção de localização feita sem internet (docs/151): não muda nada na visita, só vai ao gestor.
     await enviarCorrecoesPendentes(usuarioId);
     // Comunicado lido/confirmado sem internet (docs/159): falha aqui não segura o resto da fila.
     await enviarAcoesComunicadosPendentes(usuarioId).catch(() => undefined);
+    // Central de notificações (Praxis #602): lida/não lida/marcar todas sem internet.
+    await enviarNotificacoesPendentes(usuarioId).catch(() => undefined);
+    // Material de apoio lido / "Li e entendi" sem internet (tarefa #604): idem.
+    await enviarAcoesMaterialPendentes(usuarioId).catch(() => undefined);
+    // Reposição depois da entrega concluída sem internet (docs/173 §2): depois das visitas, porque a
+    // conclusão aponta a visita. Falha aqui não segura o resto da fila.
+    await enviarReposicoesPendentes(usuarioId).catch(() => undefined);
   } catch (err) {
     // Rede/API já são tratadas passo a passo dentro de processarVisita (enviarCheckin/
     // enviarRegistro/enviarCheckout, cada um com seu próprio try/catch) — isso aqui é o piso de
@@ -206,7 +232,15 @@ export async function processarFilaEnvio(usuarioId: string): Promise<ResultadoFi
 }
 
 function houveProgresso(resultado: ResultadoFilaEnvio): boolean {
-  return resultado.visitasEnviadas + resultado.registrosEnviados + resultado.checkoutsConfirmados + resultado.pedidosEnviados + resultado.naoVendasEnviadas > 0;
+  return (
+    resultado.visitasEnviadas +
+      resultado.registrosEnviados +
+      resultado.checkoutsConfirmados +
+      resultado.pedidosEnviados +
+      resultado.naoVendasEnviadas +
+      resultado.acoesPlanoEnviadas >
+    0
+  );
 }
 
 // ——— Retentativa periódica (docs/51 §3.2 / Fase 1) ———
@@ -278,7 +312,7 @@ export async function contarPendenciasEnvio(usuarioId: string): Promise<number> 
     const registros = await listarRegistrosLocais(visita.id);
     if (registros.some((r) => r.status === 'PENDENTE')) total += 1;
   }
-  return total + (await contarPedidosLocaisPendentes(usuarioId)) + (await contarNaoVendasLocaisPendentes(usuarioId)) + (await contarClientesNovosLocaisPendentes(usuarioId).catch(() => 0)) + (await contarCorrecoesLocaisPendentes(usuarioId)) + (await contarAcoesComunicadosPendentes(usuarioId).catch(() => 0));
+  return total + (await contarPedidosLocaisPendentes(usuarioId)) + (await contarNaoVendasLocaisPendentes(usuarioId)) + (await contarClientesNovosLocaisPendentes(usuarioId).catch(() => 0)) + (await contarCorrecoesLocaisPendentes(usuarioId)) + (await contarAcoesComunicadosPendentes(usuarioId).catch(() => 0)) + (await contarNotificacoesPendentes(usuarioId).catch(() => 0)) + (await contarAcoesMaterialPendentes(usuarioId).catch(() => 0)) + (await contarMovimentosPendentes(usuarioId).catch(() => 0)) + (await contarReposicoesLocaisPendentes(usuarioId).catch(() => 0));
 }
 
 async function processarVisita(

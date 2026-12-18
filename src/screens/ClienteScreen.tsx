@@ -23,22 +23,34 @@ import { situacaoDoCliente } from '../lib/carteira';
 import { textoDoTituloParaCliente } from '../lib/financeiroCliente';
 import { ehErroDeRede } from '../lib/db/database';
 import { avisoDoCliente, chipsDoCliente, DIAS_SEM_COMPRA_PADRAO, resumoComercial, textoUltimaCompra } from '../lib/carteiraVendedor';
-import { diaMes } from '../lib/pedidoLoja';
+import { diaMes, diaMesInstante } from '../lib/pedidoLoja';
+import { seloReposicaoDoPedido } from '../lib/reposicao';
+import { apiClient } from '../lib/api/client';
+import { ImagemAutenticada } from '../components/ImagemAutenticada';
 import { formatarMoeda, paraCampo, seloErp, STATUS_PEDIDO_VENDA } from '../lib/pedidoVenda';
 import { indicadoresDoCliente } from '../lib/resumoVendedor';
 import { useRecarregarAoFocar } from '../lib/useRecarregarAoFocar';
 import type { VendasStackParamList } from '../navigation/VendasStack';
 import { cores, espaco, raio, tipografia } from '../theme';
 import type { OrdemServico, PedidoVenda, PontoVenda } from '../types/api';
+import { useAssistenteDisponivel } from '../components/inicio/CartaoAssistente';
+import { AbaAssistente } from './cliente/AbaAssistente';
 import { AbaFinanceiro } from './cliente/AbaFinanceiro';
 import { AbaMix } from './cliente/AbaMix';
 import { AbaTrade, podeIncluir } from './cliente/AbaTrade';
+import { AvisoRupturaDoPush, estadoDoAvisoRuptura } from './cliente/AvisoRupturaDoPush';
 import { LinhaLocalizacao } from './mapa/LinhaLocalizacao';
 import { Aviso, Celula, Etiqueta, Grupo } from './pedidoVenda/ui';
 
-export type ClienteParams = { cliente: PontoVenda; ordemServico?: OrdemServico };
+export type ClienteParams = {
+  cliente: PontoVenda;
+  ordemServico?: OrdemServico;
+  // Push "Ruptura numa loja da sua carteira" (docs/168 §5): abre na aba Trade com o produto do aviso.
+  abrirAba?: 'trade';
+  produtoSugeridoId?: string | null;
+};
 type Props = NativeStackScreenProps<VendasStackParamList, 'Cliente'>;
-type Aba = 'resumo' | 'financeiro' | 'pedidos' | 'mix' | 'trade';
+type Aba = 'resumo' | 'financeiro' | 'pedidos' | 'mix' | 'trade' | 'assistente';
 type FiltroPedidos = 'todos' | 'app' | 'erp';
 
 const STATUS_ERP: Record<PedidoLoja['status'], string> = { A_CAMINHO: 'A caminho', ATRASADO: 'Atrasado', ENTREGUE: 'Entregue', PENDENTE: 'A caminho' };
@@ -50,21 +62,26 @@ const STATUS_ERP: Record<PedidoLoja['status'], string> = { A_CAMINHO: 'A caminho
 // seja, só no modo vendedor. Cadastro ficou no Resumo (docs/138 §5); crédito e títulos foram para a
 // aba Financeiro (docs/150), e o Resumo mostra só o total vencido.
 export function ClienteScreen({ navigation, route }: Props) {
-  const { cliente, ordemServico } = route.params;
+  const { cliente, ordemServico, abrirAba, produtoSugeridoId } = route.params;
   const insets = useSafeAreaInsets();
   const hoje = useMemo(() => dataLocal(new Date()), []);
   const ha90 = useMemo(() => dataLocal(new Date(Date.now() - 90 * 24 * 60 * 60 * 1000)), []);
   const { usuario } = useAuth();
-  const [aba, setAba] = useState<Aba>('resumo');
+  const acoes = useAcoesCliente(cliente, ordemServico);
+  const comTrade = usuario?.empresa?.trade_habilitado !== false;
+  // Assistente de IA (docs/171): aba própria, com este cliente como assunto.
+  const comAssistente = useAssistenteDisponivel();
+  // A aba Trade só existe para quem emite pedido numa empresa com trade (lista de abas abaixo).
+  const [aba, setAba] = useState<Aba>(abrirAba === 'trade' && acoes.emitePedido && comTrade ? 'trade' : 'resumo');
+  // O aviso do push só diz "não está mais aberta" com a lista que chegou do servidor depois disto.
+  const [abertoEm] = useState(() => Date.now());
   const [filtro, setFiltro] = useState<FiltroPedidos>('todos');
   const [aberto, setAberto] = useState<string | null>(null);
-  const acoes = useAcoesCliente(cliente, ordemServico);
   // Cliente novo antes da aprovação (docs/147, decisão 1): só orçamento; o pedido libera ao aprovar.
   const cadastroPendente = useCadastroPendenteDaLoja(cliente.id, acoes.emitePedido);
   // O orçamento depende também de PEDIDO_VENDA_ORCAMENTO (docs/147 §2.5): sem ele, não há o que salvar.
   const orcamentoQuery = useQuery({ queryKey: ['pedido-venda-orcamento-config'], queryFn: buscarConfigOrcamento, enabled: !!cadastroPendente });
   const orcamentoPendente = !!cadastroPendente && (orcamentoQuery.data?.habilitado ?? false);
-  const comTrade = usuario?.empresa?.trade_habilitado !== false;
 
   useLayoutEffect(() => navigation.setOptions({ headerShown: false }), [navigation]);
 
@@ -171,21 +188,28 @@ export function ClienteScreen({ navigation, route }: Props) {
     else navigation.navigate('AcompanhamentoPedido', { pedidoId: p.id });
   }
 
+  const itemDoPedido = (produto: ProdutoFicha & { preco_tabela: number }) => ({
+    produto: {
+      id: produto.id,
+      descricao: produto.descricao,
+      codigo_barras: produto.codigo_barras,
+      codigo_externo: produto.codigo_externo,
+      preco_tabela: produto.preco_tabela,
+      desconto_maximo_pct: produto.desconto_maximo_pct,
+    },
+    quantidade: 1,
+  });
+
   function incluirNoPedido(produto: ProdutoFicha) {
     if (!podeIncluir(produto)) return;
-    acoes.incluirNoPedido([
-      {
-        produto: {
-          id: produto.id,
-          descricao: produto.descricao,
-          codigo_barras: produto.codigo_barras,
-          codigo_externo: produto.codigo_externo,
-          preco_tabela: produto.preco_tabela,
-          desconto_maximo_pct: produto.desconto_maximo_pct,
-        },
-        quantidade: 1,
-      },
-    ]);
+    acoes.incluirNoPedido([itemDoPedido(produto)]);
+  }
+
+  // "Emitir pedido de reposição" (docs/168 §5): um pedido novo com todos os produtos em ruptura da
+  // loja, 1 de cada; o vendedor acerta as quantidades no pedido. Mesmo caminho do "Incluir no pedido".
+  function emitirReposicao(produtos: ProdutoFicha[]) {
+    const itens = produtos.filter(podeIncluir).map(itemDoPedido);
+    if (itens.length > 0) acoes.incluirNoPedido(itens);
   }
 
   function navegar() {
@@ -229,6 +253,7 @@ export function ClienteScreen({ navigation, route }: Props) {
     ['pedidos', 'Pedidos'],
     ...(acoes.emitePedido ? ([['mix', 'Mix']] as [Aba, string][]) : []),
     ...(acoes.emitePedido && comTrade ? ([['trade', qtdTrade ? `Trade (${qtdTrade})` : 'Trade']] as [Aba, string][]) : []),
+    ...(acoes.emitePedido && comAssistente ? ([['assistente', 'Assistente']] as [Aba, string][]) : []),
   ];
 
   return (
@@ -448,9 +473,26 @@ export function ClienteScreen({ navigation, route }: Props) {
 
         {aba === 'mix' && <AbaMix mix={mixQuery.data} carregando={mixQuery.isLoading} erro={erroDaAba(mixQuery)} onTentar={() => void mixQuery.refetch()} onVerSugestao={acoes.verSugestao} />}
 
-        {aba === 'trade' && (
-          <AbaTrade dados={tradeQuery.data} carregando={tradeQuery.isLoading} erro={erroDaAba(tradeQuery)} onTentar={() => void tradeQuery.refetch()} onIncluir={acoes.emitePedido ? incluirNoPedido : null} />
+        {aba === 'trade' && !!produtoSugeridoId && (
+          <AvisoRupturaDoPush
+            ocorrencia={tradeQuery.data?.ocorrencias.find((o) => o.tipo === 'RUPTURA' && o.produto?.id === produtoSugeridoId) ?? null}
+            estado={estadoDoAvisoRuptura(tradeQuery, abertoEm)}
+            erro={tradeQuery.data?.doCache ? 'rede' : erroDaAba(tradeQuery)}
+            onTentar={() => void tradeQuery.refetch()}
+            onIncluir={acoes.emitePedido ? incluirNoPedido : null}
+          />
         )}
+        {aba === 'trade' && (
+          <AbaTrade
+            dados={tradeQuery.data}
+            carregando={tradeQuery.isLoading}
+            erro={erroDaAba(tradeQuery)}
+            onTentar={() => void tradeQuery.refetch()}
+            onIncluir={acoes.emitePedido ? incluirNoPedido : null}
+            onEmitirReposicao={acoes.emitePedido ? emitirReposicao : null}
+          />
+        )}
+        {aba === 'assistente' && <AbaAssistente fantasia={cliente.fantasia} onPerguntar={(pergunta) => navigation.navigate('Assistente', { cliente, pergunta })} />}
       </ScrollView>
 
       <View style={[s.rodape, { paddingBottom: Math.max(insets.bottom, espaco.md) }]}>
@@ -606,11 +648,12 @@ function PedidoErp({ pedido: p, aberto, onAlternar, primeiro }: { pedido: Pedido
           <Text style={s.pedidoData}>{diaMes(p.data_pedido)}</Text>
           <Text style={s.pedidoSub} numberOfLines={1}>
             Faturado · {p.numero_nf ? `NF ${p.numero_nf}` : `pedido ${p.numero_pedido}`}
-            {p.entregue_em ? ` · entregue em ${diaMes(p.entregue_em.slice(0, 10))}` : ''}
+            {p.entregue_em ? ` · entregue em ${diaMesInstante(p.entregue_em)}` : ''}
           </Text>
         </View>
         <Etiqueta nivel={p.status === 'ENTREGUE' ? 'info' : p.status === 'ATRASADO' ? 'impede' : 'avisa'}>{STATUS_ERP[p.status]}</Etiqueta>
       </Pressable>
+      {!!p.reposicao && <ReposicaoDoPedido reposicao={p.reposicao} aberto={aberto} />}
       {aberto && (
         <View style={s.itens}>
           {p.itens.map((i) => (
@@ -627,7 +670,32 @@ function PedidoErp({ pedido: p, aberto, onAlternar, primeiro }: { pedido: Pedido
   );
 }
 
+// Reposição do promotor depois da entrega (docs/173 §2, protótipo tela 12): o vendedor vê se a
+// mercadoria chegou à gôndola. Aberto, mostra a foto e o que não deu para repor.
+function ReposicaoDoPedido({ reposicao: r, aberto }: { reposicao: NonNullable<PedidoLoja['reposicao']>; aberto: boolean }) {
+  const selo = seloReposicaoDoPedido(r);
+  const base = String(apiClient.defaults.baseURL ?? '').replace(/\/$/, '');
+  return (
+    <View style={s.reposicao}>
+      <View style={s.chips}>
+        <Etiqueta nivel={selo.nivel}>{selo.texto}</Etiqueta>
+        {r.status === 'CONCLUIDA' && r.total > 0 && <Text style={s.pedidoSub}>{`${r.repostos} de ${r.total} repostos`}</Text>}
+      </View>
+      {aberto && r.tem_foto && <ImagemAutenticada uri={`${base}/reposicoes/${r.id}/foto`} style={s.reposicaoFoto} />}
+      {aberto &&
+        r.nao_repostos.map((i) => (
+          <Text key={i.descricao} style={s.reposicaoNaoDeu}>
+            {i.descricao}: não deu, {i.motivo.toLowerCase()}
+          </Text>
+        ))}
+    </View>
+  );
+}
+
 const s = StyleSheet.create({
+  reposicao: { paddingHorizontal: espaco.lg, paddingBottom: espaco.sm, gap: espaco.xs },
+  reposicaoFoto: { width: 120, height: 120, borderRadius: raio.md },
+  reposicaoNaoDeu: { ...tipografia.corpoSecundario, fontSize: 12, color: cores.erroTexto },
   tela: { flex: 1, backgroundColor: cores.fundo },
   topo: { backgroundColor: cores.primaria, paddingHorizontal: espaco.lg, paddingBottom: espaco.md, gap: espaco.sm },
   barra: { flexDirection: 'row', alignItems: 'center', gap: espaco.xs, marginLeft: -espaco.sm },

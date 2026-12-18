@@ -2,7 +2,8 @@ import type { IndicadorMeta, MetaDoVendedor, ResultadoIndicador } from './api/me
 
 // Ritmo e situação da meta (docs/123 §4, protótipo "Metas e ficha do cliente"). O ritmo é a fração
 // dos dias úteis do mês já passados: onde a barra deveria estar hoje. Dia útil = segunda a sexta,
-// fora os feriados nacionais.
+// fora os feriados. Os feriados vêm da API (docs/177 §B: o calendário da empresa ou, sem ele, os
+// nacionais) junto com as metas e ficam no cache; sem a lista (API antiga), os nacionais embutidos.
 
 /** Domingo de Páscoa (algoritmo de Meeus/Jones/Butcher). */
 function pascoa(ano: number): Date {
@@ -25,7 +26,18 @@ function pascoa(ano: number): Date {
 
 const FIXOS = ['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-25'];
 
-function feriado(d: Date): boolean {
+/** Feriados do mês como a API manda (`[{ data: 'AAAA-MM-DD' }]`); null/undefined = a lista embutida. */
+export type FeriadosDoMes = readonly { data: string }[] | null | undefined;
+
+function chaveDia(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function feriado(d: Date, feriados?: FeriadosDoMes): boolean {
+  if (feriados) {
+    const k = chaveDia(d);
+    return feriados.some((f) => f.data === k);
+  }
   const mmdd = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   if (FIXOS.includes(mmdd)) return true;
   const sextaSanta = pascoa(d.getFullYear());
@@ -33,9 +45,9 @@ function feriado(d: Date): boolean {
   return d.getMonth() === sextaSanta.getMonth() && d.getDate() === sextaSanta.getDate();
 }
 
-/** Segunda a sexta, fora os feriados nacionais (a régua do ritmo; usada também no modo supervisor). */
-export function diaUtil(d: Date): boolean {
-  return d.getDay() !== 0 && d.getDay() !== 6 && !feriado(d);
+/** Segunda a sexta, fora os feriados (a régua do ritmo; usada também no modo supervisor). */
+export function diaUtil(d: Date, feriados?: FeriadosDoMes): boolean {
+  return d.getDay() !== 0 && d.getDay() !== 6 && !feriado(d, feriados);
 }
 
 export interface DiasUteis {
@@ -49,7 +61,7 @@ export interface DiasUteis {
 }
 
 /** Dias úteis do mês `periodo` (AAAA-MM) até `hoje`, contando hoje como passado. */
-export function diasUteis(periodo: string, hoje: Date): DiasUteis {
+export function diasUteis(periodo: string, hoje: Date, feriados?: FeriadosDoMes): DiasUteis {
   const [ano, mes] = periodo.split('-').map(Number);
   const ultimo = new Date(ano, mes, 0).getDate();
   const chaveHoje = hoje.getFullYear() * 100 + hoje.getMonth() + 1;
@@ -59,7 +71,7 @@ export function diasUteis(periodo: string, hoje: Date): DiasUteis {
   let passados = 0;
   for (let dia = 1; dia <= ultimo; dia++) {
     const d = new Date(ano, mes - 1, dia);
-    if (d.getDay() === 0 || d.getDay() === 6 || feriado(d)) continue;
+    if (!diaUtil(d, feriados)) continue;
     total++;
     if (dia <= ate) passados++;
   }

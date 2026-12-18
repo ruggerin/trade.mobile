@@ -23,6 +23,14 @@ export interface Empresa {
   comunicados_habilitado?: boolean;
   // "Do trade na sua carteira" no Início do vendedor (docs/159, ALERTAS_TRADE_VENDEDOR).
   alertas_trade_vendedor?: boolean;
+  // "Prioridades de hoje" no app do vendedor (docs/172 §2, CARTEIRA_PRIORIZADA).
+  carteira_priorizada?: boolean;
+  // "Minhas ações": etapas de plano de ação com o usuário (docs/172 §3, PLANO_ACAO_NO_APP).
+  plano_acao_no_app?: boolean;
+  // Planogramas (tarefa #603, PLANOGRAMA_HABILITADO): false = some a aba e o atalho da Agenda. Ausente = ligado.
+  planograma_habilitado?: boolean;
+  // Material de apoio (tarefa #604, MATERIAL_APOIO_HABILITADO): true = entrada no app. Ausente = desligado.
+  material_apoio_habilitado?: boolean;
   ativo: boolean;
 }
 
@@ -344,6 +352,9 @@ export interface TipoRegistro {
   // (formulário pedido em OS continua abrindo). Ausente (servidor/cache antigo) = vale.
   perfis_uuids?: string[];
   vale_para_mim?: boolean;
+  // "Obrigatório para" (chamado #91, docs/180): o servidor já resolve para quem pediu. true = este
+  // formulário trava o fim da visita (onde a Ação vale, se for Ação). Ausente (servidor/cache antigo) = não.
+  obrigatorio_para_mim?: boolean;
   // Intervalo entre cobranças da Ação, em dias (docs/80 §5.2) — 0/ausente = toda visita.
   intervalo_dias?: number;
   // Lista predefinida de produtos (granularidade PRODUTO) — com ela, as opções de vínculo são só

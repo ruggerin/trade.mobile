@@ -21,6 +21,17 @@ describe('diasUteis', () => {
     expect(diasUteis('2026-04', new Date(2026, 5, 1)).total).toBe(20);
   });
 
+  it('com a lista da API usa os feriados da empresa no lugar dos nacionais (docs/177 §B)', () => {
+    // Dezembro/2026: 22 dias úteis com o Natal; a empresa cadastrou 08/12 (municipal) e não o Natal.
+    const d = diasUteis('2026-12', new Date(2026, 11, 9), [{ data: '2026-12-08' }]);
+    expect(d.total).toBe(22);
+    expect(d.passados).toBe(6);
+    // Lista vazia = a empresa não folga em nenhum dia do mês.
+    expect(diasUteis('2026-12', new Date(2026, 11, 9), []).total).toBe(23);
+    // Sem lista (API antiga): os nacionais embutidos.
+    expect(diasUteis('2026-12', new Date(2026, 11, 9)).total).toBe(22);
+  });
+
   it('mês fechado tem ritmo 100 e mês futuro 0', () => {
     expect(diasUteis('2026-10', new Date(2026, 10, 18))).toMatchObject({ ritmo: 100, aberto: false, restantes: 0 });
     expect(diasUteis('2026-12', new Date(2026, 10, 18))).toMatchObject({ ritmo: 0, aberto: true, passados: 0 });

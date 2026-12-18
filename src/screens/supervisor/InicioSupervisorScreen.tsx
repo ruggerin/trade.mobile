@@ -12,6 +12,7 @@ import { diasUteis } from '../../lib/metas';
 import { haQuanto } from '../../lib/modoSupervisor';
 import { useEstaOnline } from '../../lib/network';
 import { formatarMoeda, podeTirarPedido } from '../../lib/pedidoVenda';
+import { useContadorNotificacoes } from '../../lib/useNotificacoes';
 import { useRecarregarAoFocar } from '../../lib/useRecarregarAoFocar';
 import type { MainTabsParamList } from '../../navigation/MainTabs';
 import type { NavegacaoSupervisor } from '../../navigation/rotasSupervisor';
@@ -45,13 +46,16 @@ export function InicioSupervisorScreen() {
   const { usuario } = useAuth();
   const online = useEstaOnline();
   const query = useQuery({ queryKey: ['equipe-vendas', 'inicio'], queryFn: buscarInicioSupervisor, retry: false });
-  const { atualizando, puxarParaAtualizar } = useRecarregarAoFocar(query.refetch);
+  // Sino (Praxis #602): só as não lidas da central; a tela mostra o feed antigo se a API não tiver a central.
+  const notificacoes = useContadorNotificacoes();
+  const naoLidas = typeof notificacoes.data === 'number' ? notificacoes.data : 0;
+  const { atualizando, puxarParaAtualizar } = useRecarregarAoFocar(query.refetch, notificacoes.refetch);
 
   const agora = new Date();
   const dados = query.data;
   const primeiroNome = (usuario?.nome ?? '').split(' ')[0];
   const saudacao = agora.getHours() < 12 ? 'Bom dia' : agora.getHours() < 18 ? 'Boa tarde' : 'Boa noite';
-  const dias = dados ? diasUteis(dados.periodo, agora) : null;
+  const dias = dados ? diasUteis(dados.periodo, agora, dados.feriados) : null;
   const n = dados?.equipe.vendedores ?? 0;
   const semEquipe = !!dados && n === 0 && dados.contadores.autorizacoes === 0;
   const vende = podeTirarPedido(usuario);
@@ -70,7 +74,12 @@ export function InicioSupervisorScreen() {
           </Text>
         </View>
         <BotaoTopo icone="account-circle-outline" rotulo="Perfil" onPress={() => abas.navigate('Perfil')} />
-        <BotaoTopo icone="bell-outline" rotulo="Notificações" onPress={() => abas.navigate('Historico', { screen: 'Notificacoes' })} />
+        <BotaoTopo
+          icone="bell-outline"
+          rotulo={naoLidas ? `Notificações: ${naoLidas} não lidas` : 'Notificações'}
+          onPress={() => abas.navigate('Historico', { screen: 'Notificacoes' })}
+          contador={naoLidas}
+        />
       </View>
 
       <ScrollView contentContainerStyle={[s.corpo, { paddingBottom: insets.bottom + espaco.xl }]} refreshControl={<RefreshControl refreshing={atualizando} onRefresh={puxarParaAtualizar} />}>
@@ -174,10 +183,15 @@ export function InicioSupervisorScreen() {
   );
 }
 
-function BotaoTopo({ icone, rotulo, onPress }: { icone: Icone; rotulo: string; onPress: () => void }) {
+function BotaoTopo({ icone, rotulo, onPress, contador }: { icone: Icone; rotulo: string; onPress: () => void; contador?: number }) {
   return (
     <Pressable style={({ pressed }) => [s.botaoTopo, pressed && { backgroundColor: cores.ticketChip }]} onPress={onPress} hitSlop={4} accessibilityRole="button" accessibilityLabel={rotulo}>
       <MaterialCommunityIcons name={icone} size={24} color={cores.ticketTexto} />
+      {!!contador && (
+        <View style={[s.contador, s.contadorSino]}>
+          <Text style={s.contadorTexto}>{contador > 99 ? '99+' : contador}</Text>
+        </View>
+      )}
     </Pressable>
   );
 }
@@ -241,6 +255,7 @@ const s = StyleSheet.create({
   atalhoTitulo: { ...tipografia.legenda, fontSize: 12.5, color: cores.texto, textAlign: 'center' },
   contador: { position: 'absolute', top: -6, right: -10, minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 5, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: cores.fundoCard },
   contadorTexto: { fontSize: 10.5, fontWeight: '900', color: cores.branco },
+  contadorSino: { top: 2, right: 0, backgroundColor: cores.erro, borderColor: cores.ticket },
   secaoTopo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingHorizontal: 2 },
   secaoTitulo: { ...tipografia.subtitulo, color: cores.texto },
   secaoAcao: { ...tipografia.legenda, fontSize: 13, color: cores.primaria },

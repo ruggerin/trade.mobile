@@ -57,6 +57,21 @@ export interface PedidoLoja {
   entregue_em: string | null;
   itens: ItemPedido[];
   entregas?: { id: string; data_entrega: string; observacao: string | null }[];
+  // Reposição do promotor depois da entrega (docs/173 §2): o vendedor vê se repuseram e a foto.
+  reposicao?: ResumoReposicaoPedido | null;
+}
+
+export interface ResumoReposicaoPedido {
+  id: string;
+  status: 'ABERTA' | 'CONCLUIDA';
+  atrasada: boolean;
+  prazo: string | null;
+  concluida_em: string | null;
+  concluida_por: string | null;
+  tem_foto: boolean;
+  repostos: number;
+  total: number;
+  nao_repostos: { descricao: string; motivo: string }[];
 }
 
 // Pedidos do ERP gravados por um integrador — nunca têm valor monetário (promotor não vê preço).

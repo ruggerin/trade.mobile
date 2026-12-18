@@ -17,6 +17,9 @@ import { buscarPontuacaoHoje } from '../lib/api/xp';
 import { useAuth } from '../lib/auth/AuthContext';
 import { modoVendas, podeTirarPedido } from '../lib/pedidoVenda';
 import { modoSupervisor } from '../lib/modoSupervisor';
+import { planogramaLigado } from '../lib/planograma';
+import { entradaMaterial } from '../lib/materialApoio';
+import { useMaterialApoio } from '../lib/useMaterialApoio';
 import { listarVisitasLocaisPendentesOuRejeitadas } from '../lib/db/filaVisitas';
 import { desligarRetentativaAutomatica, ligarRetentativaAutomatica, processarFilaEnvio } from '../lib/filaEnvio';
 import { aoReconectar } from '../lib/network';
@@ -31,7 +34,8 @@ import { PontosScreen } from '../screens/PontosScreen';
 import { cores, neutro } from '../theme';
 import { AgendaStack, type AgendaStackParamList } from './AgendaStack';
 import { HistoricoStack, type HistoricoStackParamList } from './HistoricoStack';
-import { PlanogramasStack } from './PlanogramasStack';
+import { MaterialApoioStack, type MaterialApoioStackParamList } from './MaterialApoioStack';
+import { PlanogramasStack, type PlanogramasStackParamList } from './PlanogramasStack';
 import { PedidosStack, type PedidosStackParamList } from './PedidosStack';
 import { PontosVendaStack } from './PontosVendaStack';
 import { VendasStack, type VendasStackParamList } from './VendasStack';
@@ -44,6 +48,7 @@ const ICONES_TAB: Record<keyof MainTabsParamList, IconeMdi> = {
   PontosVenda: 'storefront-outline',
   Pedidos: 'cart-outline',
   Planogramas: 'view-grid-outline',
+  MaterialApoio: 'book-open-variant',
   Historico: 'clock-time-four-outline',
   Pontos: 'trophy-outline',
   Perfil: 'account-circle-outline',
@@ -63,7 +68,10 @@ export type MainTabsParamList = {
   Carteira: NavigatorScreenParams<VendasStackParamList> | undefined;
   // Só existe no "modo Vendedor" (perfil com pedidos_venda.criar), ver docs/38-PEDIDO-VENDEDOR.md §4.
   Pedidos: NavigatorScreenParams<PedidosStackParamList> | undefined;
-  Planogramas: undefined;
+  // Aninhado: com o material de apoio ligado, a linha no topo leva para a lista dele (tarefa #604).
+  Planogramas: NavigatorScreenParams<PlanogramasStackParamList> | undefined;
+  // Material de apoio (tarefa #604): aba própria só com o planograma desligado (lib/materialApoio.ts).
+  MaterialApoio: NavigatorScreenParams<MaterialApoioStackParamList> | undefined;
   // Aninhado (não `undefined`) desde que o sino de notificações passou a navegar direto pra
   // dentro desta aba de qualquer lugar do app — ver components/BotaoNotificacoes.tsx e
   // docs/29-NOTIFICACOES-MOBILE.md §4.
@@ -194,6 +202,9 @@ export function MainTabs() {
   const xpHoje = xpHojeQuery.data?.total ?? 0;
   // Modo supervisor (docs/149) usa o app de vendas, sem barra de abas, mesmo sem emitir pedido.
   const vendas = modoVendas(usuario) || modoSupervisor(usuario);
+  // Material de apoio (tarefa #604): a lista já vem ao entrar (fica guardada para usar sem internet).
+  const material = useMaterialApoio();
+  const entrada = entradaMaterial(usuario, vendas);
 
   return (
     <View style={styles.raiz}>
@@ -259,12 +270,26 @@ export function MainTabs() {
       {podeTirarPedido(usuario) && (
         <Tab.Screen name="Pedidos" component={PedidosStack} options={{ title: 'Pedidos', headerShown: false }} />
       )}
-      {/* Planograma é do trade — some no modo vendas. */}
-      {!vendas && (
+      {/* Planograma é do trade — some no modo vendas e com PLANOGRAMA_HABILITADO desligado (tarefa #603). */}
+      {!vendas && planogramaLigado(usuario) && (
         <Tab.Screen
           name="Planogramas"
           component={PlanogramasStack}
           options={{ title: 'Planogramas', headerShown: false }}
+        />
+      )}
+      {/* Material de apoio no lugar da aba Planogramas quando ela está desligada (tarefa #604). Com
+          os dois ligados, o material entra como linha no topo da aba Planogramas. */}
+      {entrada === 'aba' && (
+        <Tab.Screen
+          name="MaterialApoio"
+          component={MaterialApoioStack}
+          options={{
+            title: 'Material',
+            headerShown: false,
+            tabBarBadge: material.selo > 0 ? material.selo : undefined,
+            tabBarBadgeStyle: styles.selo,
+          }}
         />
       )}
       {/* No modo vendas o Histórico sai da barra, mas a rota fica: o sino e o toque no push abrem

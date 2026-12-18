@@ -7,6 +7,7 @@ import { baixarAnexo } from './anexoComunicado';
 import { useAuth } from './auth/AuthContext';
 import { aplicarAcoesLocais, contarNaoLidos, type AcaoComunicado, type CaixaComunicados } from './comunicados';
 import { caixaComAcoesLocais, registrarAcaoComunicado } from './filaComunicados';
+import { useContadorNotificacoes } from './useNotificacoes';
 import type { MainTabsParamList } from '../navigation/MainTabs';
 
 // Caixa de comunicados e sino (docs/159). Tudo só com COMUNICADOS ligado na empresa (vem no usuário,
@@ -55,19 +56,38 @@ export function useAgirNoComunicado() {
 }
 
 /**
- * Sino do topo: comentários + avisos de pedido (docs/29) e, com COMUNICADOS ligado, os comunicados
- * não lidos. Com comunicados, o toque abre a caixa (que tem o atalho para os avisos); sem, abre as
- * notificações, como antes.
+ * Sino do topo. Com a central de notificações na API (Praxis #602): o número é o das não lidas da
+ * central (comentários, pedidos, comunicados e alertas juntos) e o toque abre sempre a central.
+ *
+ * API ainda sem a central (404) ou sem resposta: o sino de antes — comentários + avisos de pedido
+ * (docs/29) e, com COMUNICADOS ligado, os comunicados não lidos; com comunicados, o toque abre a
+ * caixa (que tem o atalho para os avisos); sem, abre as notificações.
  */
 export function useSino() {
   const navigation = useNavigation<NavigationProp<MainTabsParamList>>();
-  const naoLidosQuery = useQuery({ queryKey: ['comentarios-nao-lidos'], queryFn: buscarNaoLidos, retry: false });
-  const avisosQuery = useQuery({ queryKey: ['avisos-pedido'], queryFn: buscarAvisosPedido, retry: false });
+  const contador = useContadorNotificacoes();
+  const central = typeof contador.data === 'number';
+  const legado = !central && (contador.isError || contador.data === null);
+  const naoLidosQuery = useQuery({ queryKey: ['comentarios-nao-lidos'], queryFn: buscarNaoLidos, retry: false, enabled: legado });
+  const avisosQuery = useQuery({ queryKey: ['avisos-pedido'], queryFn: buscarAvisosPedido, retry: false, enabled: legado });
   const caixa = useCaixaComunicados();
+
+  if (!legado) {
+    const total = central ? (contador.data as number) : 0;
+    return {
+      central: true,
+      total,
+      avisos: total,
+      comunicados: 0,
+      abrir: () => navigation.navigate('Historico', { screen: 'Notificacoes' }),
+    };
+  }
+
   const avisos = (naoLidosQuery.data?.total ?? 0) + (avisosQuery.data?.total ?? 0);
   const comunicados = caixa.ligado ? contarNaoLidos(caixa.data?.comunicados ?? []) : 0;
 
   return {
+    central: false,
     total: avisos + comunicados,
     avisos,
     comunicados,

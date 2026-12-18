@@ -3,8 +3,12 @@
 // botões travados. Agora a ação só roda depois que a folha fecha (onDismiss ou, na falta dele, um
 // tempo de espera), e o "carregando" não depende do compartilhar voltar.
 
-jest.mock('../../lib/api/pedidosVenda', () => ({ gerarLinkEspelho: jest.fn() }));
-jest.mock('../../lib/network', () => ({ useEstaOnline: () => true }));
+jest.mock('../../lib/api/pedidosVenda', () => ({ gerarLinkEspelho: jest.fn(), buscarEmailPedido: jest.fn(), enviarEmailPedido: jest.fn() }));
+// docs/176: parâmetros do envio por e-mail (padrão desligado, como antes).
+jest.mock('../../lib/api/parametros', () => ({ buscarEmailCliente: jest.fn(async () => ({ pedido: false, orcamento: false })) }));
+let mockOnline = true;
+jest.mock('../../lib/network', () => ({ useEstaOnline: () => mockOnline }));
+jest.mock('../../lib/uuid', () => ({ gerarUuidLocal: () => 'uuid-envio-1' }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
 jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn(async () => ({ type: 'dismiss' })) }));
@@ -12,7 +16,8 @@ jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn(async () => ({ 
 import * as WebBrowser from 'expo-web-browser';
 import { Alert, Linking, Modal, Share, Text } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
-import { gerarLinkEspelho } from '../../lib/api/pedidosVenda';
+import { buscarEmailCliente } from '../../lib/api/parametros';
+import { buscarEmailPedido, enviarEmailPedido, gerarLinkEspelho } from '../../lib/api/pedidosVenda';
 import { abrirEspelhoNoCelular, ajudaVerEspelho } from '../../lib/espelhoPedido';
 import type { PedidoVenda } from '../../types/api';
 import { CompartilharPedido, ESPERA_FECHAR_FOLHA_MS } from './CompartilharPedido';
@@ -36,6 +41,8 @@ let alerta: jest.SpyInstance;
 
 beforeEach(() => {
   jest.useRealTimers();
+  mockOnline = true;
+  (buscarEmailCliente as jest.Mock).mockResolvedValue({ pedido: false, orcamento: false });
   gerar.mockReset().mockResolvedValue(LINK);
   share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
   alerta = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
@@ -48,11 +55,11 @@ afterEach(() => {
 });
 
 // A tela: abre e fecha a folha como o PedidoVendaScreen (estado "compartilhando").
-function montar() {
+function montar(p: PedidoVenda = pedido) {
   const onFechar = jest.fn();
   let arvore!: ReactTestRenderer;
   const render = (visivel: boolean) => (
-    <CompartilharPedido visivel={visivel} pedido={pedido} empresa="Boa Mesa" onFechar={onFechar} />
+    <CompartilharPedido visivel={visivel} pedido={p} empresa="Boa Mesa" onFechar={onFechar} />
   );
   act(() => {
     arvore = create(render(true));
@@ -214,5 +221,129 @@ describe('"Ver espelho" por plataforma', () => {
   it('texto de apoio avisa no Android que o arquivo pode ser baixado', () => {
     expect(ajudaVerEspelho('android')).toContain('aviso de download');
     expect(ajudaVerEspelho('ios')).toBe('Abre o PDF no navegador para conferir antes.');
+  });
+});
+
+// docs/176 — "Enviar por e-mail" na mesma folha, só com o parâmetro ligado e com internet.
+const TELA_EMAIL = {
+  habilitado: true,
+  motivo: null,
+  tipo: 'PEDIDO',
+  para_sugerido: 'compras@mercado.com.br',
+  copia_para: 'vendedor@boamesa.com.br',
+  limite_dia: 30,
+  restantes_hoje: 30,
+  envios: [],
+};
+
+function textos(arvore: ReactTestRenderer): string {
+  return arvore.root
+    .findAll((n) => n.type === Text)
+    .map((n) => [n.props.children].flat().join(''))
+    .join(' | ');
+}
+
+async function montarComEmail(p: PedidoVenda = pedido) {
+  const t = montar(p);
+  await act(async () => {}); // carrega os parâmetros
+  return t;
+}
+
+describe('Enviar por e-mail (docs/176)', () => {
+  beforeEach(() => {
+    (buscarEmailPedido as jest.Mock).mockReset().mockResolvedValue(TELA_EMAIL);
+    (enviarEmailPedido as jest.Mock).mockReset();
+  });
+
+  it('desligado (padrão): a opção não aparece', async () => {
+    const t = await montarComEmail();
+    expect(textos(t.arvore)).not.toContain('Enviar por e-mail');
+  });
+
+  it('pedido emitido com PEDIDO_EMAIL_CLIENTE: abre o formulário com o e-mail do cadastro e envia', async () => {
+    (buscarEmailCliente as jest.Mock).mockResolvedValue({ pedido: true, orcamento: false });
+    (enviarEmailPedido as jest.Mock).mockResolvedValue({ id: 'e1', para: 'compras@mercado.com.br', situacao: 'PENDENTE', erro: null });
+    const t = await montarComEmail();
+
+    await tocar(t.arvore, 'Enviar por e-mail');
+    await act(async () => {});
+    expect(buscarEmailPedido).toHaveBeenCalledWith('p1');
+    const campo = t.arvore.root.find((n) => n.props.accessibilityLabel === 'E-mail do cliente' && n.props.onChangeText);
+    expect(campo.props.value).toBe('compras@mercado.com.br');
+    expect(textos(t.arvore)).toContain('Cópia para você: vendedor@boamesa.com.br.');
+
+    await act(async () => {
+      campo.props.onChangeText('dono@mercado.com.br');
+    });
+    await tocar(t.arvore, 'Enviar');
+    expect(enviarEmailPedido).toHaveBeenCalledWith('p1', 'dono@mercado.com.br', 'uuid-envio-1');
+    expect(textos(t.arvore)).toContain('sai em instantes');
+
+    await tocar(t.arvore, 'Fechar');
+    expect(t.onFechar).toHaveBeenCalledTimes(1);
+    expect(share).not.toHaveBeenCalled();
+  });
+
+  it('e-mail com vírgula não deixa enviar; erro do servidor aparece na folha', async () => {
+    (buscarEmailCliente as jest.Mock).mockResolvedValue({ pedido: true, orcamento: false });
+    (buscarEmailPedido as jest.Mock).mockResolvedValue({ ...TELA_EMAIL, para_sugerido: null });
+    const erro = Object.assign(new Error('422'), {
+      isAxiosError: true,
+      response: { status: 422, data: { message: 'x', errors: { para: ['Este e-mail é de outro cliente da empresa. Confira o endereço.'] } } },
+    });
+    (enviarEmailPedido as jest.Mock).mockRejectedValue(erro);
+    const t = await montarComEmail();
+    await tocar(t.arvore, 'Enviar por e-mail');
+    await act(async () => {});
+    expect(textos(t.arvore)).toContain('O cliente não tem e-mail no cadastro');
+
+    const campo = () => t.arvore.root.find((n) => n.props.accessibilityLabel === 'E-mail do cliente' && n.props.onChangeText);
+    await act(async () => {
+      campo().props.onChangeText('a@b.com, c@d.com');
+    });
+    expect(botao(t.arvore, 'Enviar').props.disabled).toBe(true);
+
+    await act(async () => {
+      campo().props.onChangeText('outro@loja.com.br');
+    });
+    await tocar(t.arvore, 'Enviar');
+    expect(textos(t.arvore)).toContain('Este e-mail é de outro cliente da empresa. Confira o endereço.');
+
+    // "Voltar" volta para as opções.
+    await tocar(t.arvore, 'Voltar');
+    expect(textos(t.arvore)).toContain('Enviar resumo em texto');
+  });
+
+  it('sem internet: a opção avisa que precisa de conexão e não abre o formulário', async () => {
+    (buscarEmailCliente as jest.Mock).mockResolvedValue({ pedido: true, orcamento: false });
+    mockOnline = false;
+    const t = await montarComEmail();
+    expect(textos(t.arvore)).toContain('Precisa de internet.');
+    await tocar(t.arvore, 'Enviar por e-mail');
+    expect(buscarEmailPedido).not.toHaveBeenCalled();
+    expect(textos(t.arvore)).toContain('o e-mail sai do servidor e precisa de conexão');
+  });
+
+  it('orçamento usa o parâmetro próprio e os rótulos de orçamento', async () => {
+    const orcamento = { ...pedido, status: 'RASCUNHO', orcamento: true, orcamento_validade: '2026-12-23' } as unknown as PedidoVenda;
+    (buscarEmailCliente as jest.Mock).mockResolvedValue({ pedido: true, orcamento: false });
+    let t = await montarComEmail(orcamento);
+    expect(textos(t.arvore)).toContain('Enviar orçamento em PDF');
+    expect(textos(t.arvore)).toContain('Ver orçamento');
+    expect(textos(t.arvore)).not.toContain('Enviar por e-mail');
+
+    (buscarEmailCliente as jest.Mock).mockResolvedValue({ pedido: false, orcamento: true });
+    t = await montarComEmail(orcamento);
+    expect(textos(t.arvore)).toContain('Enviar por e-mail');
+  });
+
+  it('com mudanças não salvas não oferece o e-mail (o PDF sairia com a versão anterior)', async () => {
+    (buscarEmailCliente as jest.Mock).mockResolvedValue({ pedido: true, orcamento: true });
+    const onFechar = jest.fn();
+    let arvore!: ReactTestRenderer;
+    await act(async () => {
+      arvore = create(<CompartilharPedido visivel pedido={pedido} empresa="Boa Mesa" semEspelhoMotivo="Salve antes." onFechar={onFechar} />);
+    });
+    expect(textos(arvore)).not.toContain('Enviar por e-mail');
   });
 });

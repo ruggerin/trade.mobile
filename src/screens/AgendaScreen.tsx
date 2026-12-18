@@ -2,20 +2,28 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { type NavigationProp, useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BotaoNotificacoes } from '../components/BotaoNotificacoes';
 import { FaixaSaidaDetectada } from '../components/FaixaSaidaDetectada';
 import { obterUltimaSincronizacao } from '../lib/db/database';
 import { listarOrdensServicoAgenda } from '../lib/api/ordensServico';
-import { buscarRoteiroPorSequencia } from '../lib/api/parametros';
+import {
+  buscarPromotorVeAgendaOutrosDias,
+  buscarRoteiroPorSequencia,
+  lerPromotorVeAgendaOutrosDiasDoCache,
+  promotorVeAgendaOutrosDiasConhecido,
+} from '../lib/api/parametros';
 import { janelaAgenda } from '../lib/prazoAgenda';
 import { buscarAgendaPrevista, type VisitaPrevista } from '../lib/api/agendaPrevista';
-import { ddmm, inicioDaSemana, ordensDoDia, somarDias, tipoDoDia, tituloDoDia } from '../lib/agendaDias';
+import { ddmm, inicioDaSemana, ordensDoDia, rotuloDoDia, somarDias, tipoDoDia } from '../lib/agendaDias';
 import { FaixaSemana, type MarcaDia } from '../components/FaixaSemana';
 import { buscarPontuacaoHoje } from '../lib/api/xp';
 import { formatarXp, xpVisivel } from '../lib/xp';
+import { planogramaLigado } from '../lib/planograma';
+import { entradaMaterial } from '../lib/materialApoio';
+import { useMaterialApoio } from '../lib/useMaterialApoio';
 import { buscarPontoVenda, listarPontosVenda } from '../lib/api/pontosVenda';
 import { useAuth } from '../lib/auth/AuthContext';
 import { useEstaOnline } from '../lib/network';
@@ -24,11 +32,15 @@ import { buscarVisitaEmAndamento } from '../lib/visitaLocal';
 import { aplicarConclusoesLocais, useOsConcluidasLocal } from '../lib/osConcluida';
 import { useSelosEnvio, visitaParaAbrirDoCompromisso, type SeloEnvio } from '../lib/statusEnvioVisita';
 import { SeloEnvioVisita } from '../components/SeloEnvioVisita';
+import { BlocoMinhasAcoes } from '../components/inicio/BlocoMinhasAcoes';
 import type { AgendaStackParamList } from '../navigation/AgendaStack';
 import type { MainTabsParamList } from '../navigation/MainTabs';
 import type { OrdemServico, StatusOrdemServico } from '../types/api';
 import { amber, cores, espaco, indigo, neutro, raio, sombraCard, tipografia, verde, vermelho } from '../theme';
 import { antesDaVez, compararRoteiro, exigeSequencia, filaDoDia, mensagemAntesDaVez } from '../lib/rotaObrigatoria';
+import { BlocoReposicaoRota, CartaoDestaqueReposicao } from '../components/reposicao/ReposicaoRota';
+import { abertasDaLoja, destaquesDaRota, type ReposicaoNaTela } from '../lib/reposicao';
+import { useReposicoes } from '../lib/useReposicoes';
 
 type Props = NativeStackScreenProps<AgendaStackParamList, 'AgendaLista'>;
 
@@ -132,6 +144,26 @@ export function AgendaScreen({ navigation }: Props) {
   // Ordem do roteiro da empresa (ROTEIRO_ORDEM): por sequência ou, o padrão, por horário.
   const roteiroQuery = useQuery({ queryKey: ['parametros', 'roteiro-ordem'], queryFn: buscarRoteiroPorSequencia });
   const porSequencia = roteiroQuery.data ?? false;
+  // Agenda de outros dias (PROMOTOR_VE_AGENDA_OUTROS_DIAS, tarefa #600): desligado = só hoje, sem a
+  // faixa da semana. Enquanto a rede responde, vale o último valor lido nesta sessão ou o do cache do
+  // aparelho (milissegundos), para a faixa não aparecer e sumir; sem nenhum dos dois, o padrão (ligado).
+  const outrosDiasQuery = useQuery({
+    queryKey: ['parametros', 'agenda-outros-dias'],
+    queryFn: buscarPromotorVeAgendaOutrosDias,
+    placeholderData: promotorVeAgendaOutrosDiasConhecido,
+  });
+  const outrosDiasCacheQuery = useQuery({
+    queryKey: ['parametros', 'agenda-outros-dias', 'cache'],
+    queryFn: lerPromotorVeAgendaOutrosDiasDoCache,
+    staleTime: Infinity,
+  });
+  const outrosDiasSabido = outrosDiasQuery.data ?? outrosDiasCacheQuery.data ?? undefined;
+  const outrosDias = outrosDiasSabido ?? true;
+  // A semana e o roteiro previsto só são buscados quando já se sabe que estão ligados. Se o parâmetro
+  // não veio (sem rede e sem cache, ou erro do servidor), vale o padrão: a faixa aparece e busca.
+  const buscarOutrosDias = outrosDiasSabido === true || (outrosDiasSabido === undefined && outrosDiasQuery.isError);
+  const buscarOutrosDiasRef = useRef(buscarOutrosDias);
+  buscarOutrosDiasRef.current = buscarOutrosDias;
   const [ultimaSincronizacao, setUltimaSincronizacao] = useState<string | null>(null);
 
   // Recalculado a cada render: com o app aberto de um dia para o outro, "hoje" acompanha a data.
@@ -141,6 +173,8 @@ export function AgendaScreen({ navigation }: Props) {
   const [diaSel, setDiaSel] = useState(hoje);
   const [inicioSemana, setInicioSemana] = useState(() => inicioDaSemana(hoje));
   const fimSemana = somarDias(inicioSemana, 6);
+  // Com o parâmetro desligado (mesmo que mude com o app aberto em outro dia), tudo segue hoje.
+  const diaEfetivo = outrosDias ? diaSel : hoje;
 
   const agendaQuery = useQuery({
     queryKey: ['ordens-servico-agenda', janela],
@@ -164,13 +198,14 @@ export function AgendaScreen({ navigation }: Props) {
   const semanaQuery = useQuery({
     queryKey: ['ordens-servico-agenda', { prazoDe: inicioSemana, prazoAte: fimSemana }],
     queryFn: () => listarOrdensServicoAgenda({ prazoDe: inicioSemana, prazoAte: fimSemana }),
+    enabled: buscarOutrosDias,
   });
   const ordensSemana = useMemo(() => aplicarConclusoesLocais(semanaQuery.data ?? [], concluidasLocal.ids), [semanaQuery.data, concluidasLocal.ids]);
   const inicioPrevisto = inicioSemana > hoje ? inicioSemana : somarDias(hoje, 1);
   const previstaQuery = useQuery({
     queryKey: ['agenda-prevista', inicioPrevisto, fimSemana],
     queryFn: () => buscarAgendaPrevista(inicioPrevisto, fimSemana),
-    enabled: inicioPrevisto <= fimSemana,
+    enabled: buscarOutrosDias && inicioPrevisto <= fimSemana,
     retry: false,
   });
   const ordensDoDiaVisivel = useCallback(
@@ -216,7 +251,9 @@ export function AgendaScreen({ navigation }: Props) {
   useFocusEffect(
     useCallback(() => {
       void recarregarAgenda();
-      void recarregarSemana();
+      // Pela ref: saber o parâmetro depois de abrir não recarrega a agenda de novo (o enabled da
+      // semana já busca).
+      if (buscarOutrosDiasRef.current) void recarregarSemana();
       if (comXp) void recarregarXp();
       void obterUltimaSincronizacao().then(setUltimaSincronizacao);
     }, [recarregarAgenda, recarregarSemana, recarregarXp, comXp]),
@@ -274,11 +311,11 @@ export function AgendaScreen({ navigation }: Props) {
     });
   }
 
-  const tipoSel = tipoDoDia(diaSel, hoje);
-  const ordensSel = ordensDoDiaVisivel(diaSel);
+  const tipoSel = tipoDoDia(diaEfetivo, hoje);
+  const ordensSel = ordensDoDiaVisivel(diaEfetivo);
   const grupos = agrupar(ordensSel, porSequencia);
-  const previstasSel = previstasDoDia(diaSel, ordensSel);
-  const carregandoDia = diaSel !== hoje && semanaQuery.isLoading;
+  const previstasSel = previstasDoDia(diaEfetivo, ordensSel);
+  const carregandoDia = diaEfetivo !== hoje && semanaQuery.isLoading;
 
   // Dia passado é só consulta (tarefa #308): mostra o que aconteceu, sem abrir check-in.
   function mostrarPassada(os: OrdemServico) {
@@ -315,6 +352,36 @@ export function AgendaScreen({ navigation }: Props) {
   const pctHoje = totalHoje > 0 ? Math.round((feitasHoje / totalHoje) * 100) : 0;
 
   const navegacaoAbas = navigation.getParent<NavigationProp<MainTabsParamList>>();
+
+  // Material de apoio (tarefa #604): com o planograma desligado o atalho vira "Material" (com o selo
+  // de novos e obrigatórios); com os dois ligados ele mora dentro da aba Planogramas.
+  const material = useMaterialApoio();
+  const entradaDoMaterial = entradaMaterial(usuario);
+  const irParaMaterial = () =>
+    entradaDoMaterial === 'aba'
+      ? navegacaoAbas?.navigate('MaterialApoio', { screen: 'MaterialApoioLista' })
+      : navegacaoAbas?.navigate('Planogramas', { screen: 'MaterialApoioLista' });
+
+  // Reposição depois da entrega (docs/173 §2): bloco âmbar no card da loja e, no topo, as que não
+  // estão na rota de hoje (visita extra e atrasada, que não some até alguém repor).
+  const reposicoes = useReposicoes(usuario);
+  const destaquesReposicao = useMemo(
+    () => destaquesDaRota(reposicoes.lista, new Set(ordensDeHoje.map((os) => os.ponto_venda.id)), new Set(ordensDeHoje.map((os) => os.id))),
+    [reposicoes.lista, ordensDeHoje],
+  );
+  async function abrirLojaDaReposicao(r: ReposicaoNaTela) {
+    const os = ordensDeHoje.find((o) => o.id === r.ordem_servico_id);
+    if (os) {
+      await abrirCompromisso(os);
+      return;
+    }
+    const pontoVenda = pontosVendaPorId.get(r.ponto_venda_id) ?? (await buscarPontoVenda(r.ponto_venda_id).catch(() => undefined));
+    if (!pontoVenda) {
+      Alert.alert('Loja não encontrada', 'Abra a aba "Lojas" pra sincronizar e tente de novo.');
+      return;
+    }
+    navigation.navigate('PontoVendaCheckin', { pontoVenda });
+  }
 
   return (
     <View style={styles.container}>
@@ -387,6 +454,17 @@ export function AgendaScreen({ navigation }: Props) {
                 )
               )}
 
+              {destaquesReposicao.map((r) => (
+                <CartaoDestaqueReposicao key={r.id} reposicao={r} onAbrir={() => void abrirLojaDaReposicao(r)} />
+              ))}
+
+              {/* docs/172: etapas de plano de ação com o promotor (some com PLANO_ACAO_NO_APP desligado). */}
+              <BlocoMinhasAcoes
+                estilo={styles.blocoAcoes}
+                onAbrir={(acao) => navigation.navigate('AcaoDetalhe', { etapaId: acao.id })}
+                onVerTodas={() => navigation.navigate('MinhasAcoes')}
+              />
+
               {totalHoje > 0 && (
                 <View style={styles.progressoCard}>
                   <View style={styles.progressoTopo}>
@@ -417,6 +495,21 @@ export function AgendaScreen({ navigation }: Props) {
                 </View>
               )}
 
+              {entradaDoMaterial !== 'nenhuma' && material.pendentes.length > 0 && (
+                <View style={styles.avisoMaterial}>
+                  <MaterialCommunityIcons name="alert-outline" size={18} color={vermelho[700]} />
+                  <Text style={styles.avisoMaterialTexto}>
+                    <Text style={styles.avisoMaterialNegrito}>
+                      {material.pendentes.length} {material.pendentes.length > 1 ? 'leituras obrigatórias' : 'leitura obrigatória'}
+                    </Text>{' '}
+                    no Material de apoio.{' '}
+                    <Text style={styles.avisoMaterialLink} onPress={irParaMaterial} accessibilityRole="link">
+                      Ver agora
+                    </Text>
+                  </Text>
+                </View>
+              )}
+
               <View style={styles.atalhosLinha}>
                 <AtalhoBotao
                   icone="plus"
@@ -424,29 +517,42 @@ export function AgendaScreen({ navigation }: Props) {
                   onPress={() => navigation.navigate('NovoCompromisso')}
                 />
                 <AtalhoBotao icone="storefront-outline" label="Lojas" onPress={() => navegacaoAbas?.navigate('PontosVenda')} />
-                <AtalhoBotao
-                  icone="view-grid-outline"
-                  label="Planogramas"
-                  onPress={() => navegacaoAbas?.navigate('Planogramas')}
-                />
+                {/* Some com PLANOGRAMA_HABILITADO desligado (tarefa #603); os outros dois dividem a linha.
+                    Com o Material de apoio ligado (tarefa #604), o lugar vira "Material". */}
+                {planogramaLigado(usuario) ? (
+                  <AtalhoBotao
+                    icone="view-grid-outline"
+                    label="Planogramas"
+                    onPress={() => navegacaoAbas?.navigate('Planogramas')}
+                  />
+                ) : (
+                  entradaDoMaterial === 'aba' && (
+                    <AtalhoBotao icone="book-open-variant" label="Material" selo={material.selo} onPress={irParaMaterial} />
+                  )
+                )}
               </View>
 
               <View style={styles.secaoTopo}>
-                <Text style={styles.secaoTituloGrande}>{tituloDoDia(diaSel, hoje)}</Text>
-                {diaSel !== hoje && (
+                <View style={styles.secaoTituloBloco}>
+                  <Text style={styles.secaoTituloGrande}>Agenda</Text>
+                  {diaEfetivo !== hoje && <Text style={styles.secaoSubtitulo}>{rotuloDoDia(diaEfetivo, hoje)}</Text>}
+                </View>
+                {diaEfetivo !== hoje && (
                   <Pressable style={styles.voltarHoje} onPress={() => selecionarDia(hoje)} accessibilityRole="button">
                     <Text style={styles.voltarHojeTexto}>Voltar para hoje</Text>
                   </Pressable>
                 )}
               </View>
-              <FaixaSemana
-                inicioSemana={inicioSemana}
-                hoje={hoje}
-                selecionado={diaSel}
-                marcas={marcas}
-                onSelecionar={selecionarDia}
-                onTrocarSemana={(d) => setInicioSemana(somarDias(inicioSemana, d * 7))}
-              />
+              {outrosDias && (
+                <FaixaSemana
+                  inicioSemana={inicioSemana}
+                  hoje={hoje}
+                  selecionado={diaEfetivo}
+                  marcas={marcas}
+                  onSelecionar={selecionarDia}
+                  onTrocarSemana={(d) => setInicioSemana(somarDias(inicioSemana, d * 7))}
+                />
+              )}
               {tipoSel === 'passado' && grupos.length > 0 && (
                 <Text style={styles.avisoDia}>
                   {grupos[0].itens.filter((os) => os.status === 'CONCLUIDA').length} de {grupos[0].itens.length} realizadas. Dias passados são só para consulta.
@@ -470,7 +576,7 @@ export function AgendaScreen({ navigation }: Props) {
                 </View>
               )}
 
-              {(diaSel === hoje ? agendaQuery.isSuccess : semanaQuery.isSuccess) && grupos.length === 0 && previstasSel.length === 0 && (
+              {(diaEfetivo === hoje ? agendaQuery.isSuccess : semanaQuery.isSuccess) && grupos.length === 0 && previstasSel.length === 0 && (
                 <Text style={styles.vazioTexto}>
                   {tipoSel === 'hoje' ? 'Nada mais agendado pra hoje.' : 'Nenhuma visita neste dia.'}
                 </Text>
@@ -487,6 +593,7 @@ export function AgendaScreen({ navigation }: Props) {
                   aguardando={antesDaVez(os, fila)?.ponto_venda.fantasia}
                   seloEnvio={selos.porOrdemServico.get(os.id)}
                   passado={tipoSel === 'passado'}
+                  reposicao={tipoSel === 'passado' ? undefined : abertasDaLoja(reposicoes.lista, os.ponto_venda.id)[0]}
                   onPress={() => (tipoSel === 'passado' ? mostrarPassada(os) : void abrirCompromisso(os))}
                 />
               ))}
@@ -544,15 +651,23 @@ function AtalhoBotao({
   icone,
   label,
   onPress,
+  selo = 0,
 }: {
   icone: keyof typeof MaterialCommunityIcons.glyphMap;
   label: string;
   onPress: () => void;
+  /** Número no canto do ícone (Material de apoio: novos e obrigatórios). 0 = sem selo. */
+  selo?: number;
 }) {
   return (
     <Pressable style={({ pressed }) => [styles.atalhoBotao, pressed && styles.atalhoBotaoPressionado]} onPress={onPress}>
       <View style={styles.atalhoIcone}>
         <MaterialCommunityIcons name={icone} size={20} color={cores.primaria} />
+        {selo > 0 && (
+          <View style={styles.atalhoSelo}>
+            <Text style={styles.atalhoSeloTexto}>{selo > 99 ? '99+' : selo}</Text>
+          </View>
+        )}
       </View>
       <Text style={styles.atalhoTexto}>{label}</Text>
     </Pressable>
@@ -620,9 +735,12 @@ function CompromissoCard({
   xp,
   seloEnvio,
   passado,
+  reposicao,
   onPress,
 }: {
   ordemServico: OrdemServico;
+  /** Reposição aberta da loja (docs/173 §2): "Repor o que chegou" dentro do card. */
+  reposicao?: ReposicaoNaTela;
   /** Dia passado na faixa (tarefa #308): pendente vira "Não realizada". */
   passado?: boolean;
   /** Estado da visita na fila do celular (docs/110) — vale mais que o status do servidor enquanto existir. */
@@ -656,6 +774,7 @@ function CompromissoCard({
           </Text>
         </View>
       )}
+      {reposicao && <BlocoReposicaoRota reposicao={reposicao} />}
 
       <View style={styles.cardLinhaInferior}>
         {seloEnvio ? (
@@ -691,6 +810,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: cores.fundo,
   },
+  blocoAcoes: { marginHorizontal: espaco.lg, marginTop: espaco.md },
   listaConteudo: {
     paddingBottom: espaco.xl,
   },
@@ -965,6 +1085,48 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  atalhoSelo: {
+    position: 'absolute',
+    top: -6,
+    right: -8,
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 4,
+    borderRadius: raio.pill,
+    backgroundColor: amber[500],
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  atalhoSeloTexto: {
+    fontSize: 10,
+    fontWeight: '900',
+    color: neutro[900],
+  },
+  avisoMaterial: {
+    flexDirection: 'row',
+    gap: espaco.sm,
+    alignItems: 'flex-start',
+    marginHorizontal: espaco.lg,
+    marginTop: espaco.lg,
+    padding: espaco.md,
+    borderRadius: raio.md,
+    borderWidth: 1,
+    borderColor: cores.erroBorda,
+    backgroundColor: cores.erroFundo,
+  },
+  avisoMaterialTexto: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 18,
+    color: vermelho[700],
+  },
+  avisoMaterialNegrito: {
+    fontWeight: '700',
+  },
+  avisoMaterialLink: {
+    fontWeight: '700',
+    textDecorationLine: 'underline',
+  },
   atalhoTexto: {
     fontSize: 12,
     fontWeight: '600',
@@ -978,9 +1140,17 @@ const styles = StyleSheet.create({
     marginTop: espaco.xl,
     marginBottom: espaco.sm,
   },
+  secaoTituloBloco: {
+    flex: 1,
+  },
   secaoTituloGrande: {
     ...tipografia.subtitulo,
     color: cores.texto,
+  },
+  secaoSubtitulo: {
+    ...tipografia.corpoSecundario,
+    color: cores.textoSecundario,
+    marginTop: 2,
   },
   voltarHoje: {
     backgroundColor: cores.primaria,

@@ -10,7 +10,7 @@ import { AbasLoja, type AbaLoja } from '../components/AbasLoja';
 import { ComentariosRegistroModal } from '../components/ComentariosRegistroModal';
 import { PainelLoja, type AbaPainelLoja } from '../components/PainelLoja';
 import { ConfirmarRupturaModal } from '../components/ConfirmarRupturaModal';
-import { FinalizarVisitaModal } from '../components/FinalizarVisitaModal';
+import { FinalizarVisitaModal, type ItemBloqueado } from '../components/FinalizarVisitaModal';
 import { ProdutoDetalheModal, type ProdutoDetalhe } from '../components/ProdutoDetalheModal';
 import { VisitaConcluida, type ResumoVisita } from '../components/VisitaConcluida';
 import { PontosDaVisita } from '../components/pontos/PontosDaVisita';
@@ -40,7 +40,7 @@ import { buscarSortimento } from '../lib/api/sortimentoPontoVenda';
 import { lerUltimosRegistrosCache, lerUltimosRegistrosNaFila } from '../lib/db/ultimosRegistrosCache';
 import { listarTiposRegistro } from '../lib/api/tiposRegistro';
 import { useAuth } from '../lib/auth/AuthContext';
-import { acaoConcluida, acaoValeNestaVisita, juntarUltimosRegistros, progressoLista, valeParaMim } from '../lib/acaoObrigatoria';
+import { acaoConcluida, entraNasAcoes, formulariosDaOsForaDaPessoa, juntarUltimosRegistros, obrigatoriasQueTravam, obrigatorioParaMim, progressoLista, valeParaMim } from '../lib/acaoObrigatoria';
 import { motivoExclusaoVisita } from '../lib/db/filaVisitas';
 import { descartarRascunhoRegistro, listarRascunhosRegistro, type RascunhoRegistro } from '../lib/db/rascunhosRegistro';
 import { resumoRascunho } from '../lib/rascunhoRegistro';
@@ -51,6 +51,7 @@ import { modoVendas, podeTirarPedido } from '../lib/pedidoVenda';
 import { CartaoPedidoDaVisita, OcorrenciasDaVisita } from '../components/encerramento/ocorrencias';
 import { EncerrarVisitaVendedor } from '../components/encerramento/EncerrarVisitaVendedor';
 import { useVisitaVendedor } from '../lib/useVisitaVendedor';
+import { AcoesNestaLoja } from '../components/acoes/AcoesNestaLoja';
 import {
   etapasEncerramento,
   precisaEtapaCiente,
@@ -90,7 +91,11 @@ import { useAoAtualizarFilaEnvio } from '../lib/useFilaEnvioAtualizada';
 import { descreverEmbalagem } from '../lib/embalagem';
 import { useDescarteVisita } from '../lib/useDescarteVisita';
 import { useReenvioAutorizado } from '../lib/useReenvioAutorizado';
+import { avisoPedidoInicial, paramsPedidoDaVisita } from '../lib/navegacaoVendedor';
 import { IconeTipoRegistro } from '../components/IconeTipoRegistro';
+import { ReposicaoVisita } from '../components/reposicao/ReposicaoVisita';
+import { daVisita, obrigatoriasDaReposicao } from '../lib/reposicao';
+import { useReposicoes } from '../lib/useReposicoes';
 import { amber, cores, espaco, indigo, neutro, raio, sombraCard, sombraFlutuante, tipografia, verde, vermelho } from '../theme';
 
 type Props = NativeStackScreenProps<PontosVendaStackParamList, 'VisitaAndamento'>;
@@ -179,7 +184,7 @@ function textosSaida(saiuEmISO: string, inicioISO: string) {
 }
 
 export function VisitaAndamentoScreen({ route, navigation }: Props) {
-  const { visitaLocalId } = route.params;
+  const { visitaLocalId, pedidoInicial } = route.params;
   const { usuario } = useAuth();
   const queryClient = useQueryClient();
   const online = useEstaOnline();
@@ -490,7 +495,9 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
   );
   // Formulário sem ícone não aparece pro promotor (pedido explícito — o ícone é o que identifica
   // o formulário na lista/ações). Só o tipo de ruptura escapa dessa regra, ver tipoRuptura.
-  const tiposRegistro = useMemo(() => tiposRegistroAtivos.filter((t) => !!t.icone), [tiposRegistroAtivos]);
+  // Formulário obrigatório para a pessoa (docs/180) entra mesmo sem ícone: senão travaria o fim da
+  // visita sem ter como preencher.
+  const tiposRegistro = useMemo(() => tiposRegistroAtivos.filter((t) => !!t.icone || obrigatorioParaMim(t)), [tiposRegistroAtivos]);
   // Dropdown de "Registro geral" — só os tipos que podem aparecer soltos (decisão 8 de
   // docs/20-FORMULARIO-DINAMICO-CAMPANHA.md). Um tipo com disponivel_registro_livre=false ainda
   // aparece normalmente via Ação obrigatória (acoesPendentes, abaixo usa `tiposRegistro` cheio,
@@ -563,8 +570,9 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
   });
   const acoesPendentes = useMemo(
     () =>
+      // Ações de sempre + formulários "obrigatório para" a pessoa (chamado #91, docs/180).
       tiposRegistro.filter((t) =>
-        acaoValeNestaVisita(t, pontoVenda, campanhasDaVisita, sortimentoQuery.data, {
+        entraNasAcoes(t, pontoVenda, campanhasDaVisita, sortimentoQuery.data, {
           ultimosRegistros: ultimosRegistrosQuery.data,
           inicioVisita: visita?.inicioEm,
         }),
@@ -633,14 +641,26 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
     () => (ordemServicoQuery.data?.formularios ?? []).filter((f) => f.obrigatorio),
     [ordemServicoQuery.data],
   );
-  const totalObrigatorias = acoesPendentes.length + formulariosObrigatoriosOS.length;
+  // Reposição depois da entrega (docs/173 §2): a aberta da loja fica no topo da visita e conta como
+  // obrigatória; a feita hoje continua ali como "Reposição feita".
+  const reposicoes = useReposicoes(usuario);
+  const reposicoesDaVisita = useMemo(() => (pontoVendaUuid ? daVisita(reposicoes.lista, pontoVendaUuid) : []), [reposicoes.lista, pontoVendaUuid]);
+  const obrigatoriasReposicao = obrigatoriasDaReposicao(reposicoesDaVisita);
+  const reposicoesAbertas = useMemo(() => reposicoesDaVisita.filter((r) => r.status === 'ABERTA'), [reposicoesDaVisita]);
+  const totalObrigatorias = acoesPendentes.length + formulariosObrigatoriosOS.length + obrigatoriasReposicao.total;
   const feitasObrigatorias =
+    obrigatoriasReposicao.feitas +
     acoesPendentes.filter((a) => acaoConcluida(a, registrosPorTipoRegistro.get(a.id) ?? [], sortimentoQuery.data)).length +
     formulariosObrigatoriosOS.filter((f) => f.respondido_em || (registrosPorTipoRegistro.get(f.tipo_registro.id)?.length ?? 0) > 0)
       .length;
 
   const abasDaVisita: AbaLoja<Aba>[] = [
-    { chave: 'ACOES', rotulo: 'Ações', icone: 'clipboard-check-outline', selo: acoesPendentes.length + formulariosPendentesOS.length + acompanhamentosPendentes.length },
+    {
+      chave: 'ACOES',
+      rotulo: 'Ações',
+      icone: 'clipboard-check-outline',
+      selo: acoesPendentes.length + formulariosPendentesOS.length + acompanhamentosPendentes.length + reposicoesAbertas.length,
+    },
     // Aba Trade do vendedor (PEDIDO_VENDA_ALERTAS_TRADE, docs/161): ocorrências que faltam resolver.
     ...(vendedor && vv.parametros.alertasTrade
       ? [{ chave: 'TRADE' as const, rotulo: 'Trade', icone: 'alert-decagram-outline' as const, selo: progressoCiente(vv.alertas, vv.pedido.produtosNoPedido, ciencias).faltam }]
@@ -839,6 +859,8 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
         latitude: coords.latitude,
         longitude: coords.longitude,
         obrigatorias: { feitas: feitasObrigatorias, total: totalObrigatorias },
+        // A trava do "Obrigatório para" (docs/180) já é a do FinalizarVisitaModal, com "Preencher".
+        obrigatoriasConferidas: true,
         usarSaidaDetectada,
         ...(encerramento ? { encerramento } : {}),
       });
@@ -951,13 +973,19 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
       Alert.alert('Pedido na fila', 'O pedido desta visita está guardado no celular e é enviado sozinho quando a internet voltar.');
       return;
     }
-    navigation.navigate('PedidoVenda', {
-      ...(p.uuid && (p.estado === 'RASCUNHO' || p.estado === 'ENVIADO') ? { pedidoId: p.uuid } : {}),
-      pontoVenda: { id: pontoVenda.id, fantasia: pontoVenda.fantasia },
-      visitaServidorId: visita.servidorId ?? null,
-      visitaLocalId: visita.id,
-      ...(abaPedido ? { abrirAba: abaPedido } : {}),
-    });
+    // Itens que vieram de fora (rascunho do assistente, repetir pedido) entram só no pedido novo.
+    navigation.navigate(
+      'PedidoVenda',
+      paramsPedidoDaVisita({
+        pedidoUuid: p.uuid,
+        estado: p.estado,
+        pontoVenda: { id: pontoVenda.id, fantasia: pontoVenda.fantasia },
+        visitaServidorId: visita.servidorId ?? null,
+        visitaLocalId: visita.id,
+        abrirAba: abaPedido,
+        pedidoInicial,
+      }),
+    );
   }
 
   function abrirModalGeral() {
@@ -1168,8 +1196,10 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
   );
   const faltandoFinalizar = useMemo(
     () => [
+      ...reposicoesAbertas.map((r) => (r.continuacao ? 'Repor o que ficou da última visita' : 'Repor o que chegou')),
       ...acoesPendentes
-        .filter((a) => !acaoConcluida(a, registrosPorTipoRegistro.get(a.id) ?? [], sortimentoQuery.data))
+        // "Obrigatório para" (docs/180) sai daqui e vai pra `bloqueandoFinalizar`.
+        .filter((a) => !obrigatorioParaMim(a) && !acaoConcluida(a, registrosPorTipoRegistro.get(a.id) ?? [], sortimentoQuery.data))
         .map((a) => {
           // Lista de produtos: nomeia quanto falta ("Pesquisa de Preço (2 de 4)").
           const progresso = progressoLista(a, (registrosPorTipoRegistro.get(a.id) ?? []).map((r) => r.produtoAuditoriaUuid), sortimentoQuery.data);
@@ -1180,11 +1210,37 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
       ...produtosChaveFaltando.map((nome) => `${nome} (produto-chave)`),
       ...acompanhamentosPendentes.map((c) => `Conferir: ${c.acompanhamento.tipo_registro.descricao}`),
     ],
-    [acoesPendentes, formulariosObrigatoriosPendentes, bloqueiaCheckout, registrosPorTipoRegistro, sortimentoQuery.data, produtosChaveFaltando, acompanhamentosPendentes],
+    [reposicoesAbertas, acoesPendentes, formulariosObrigatoriosPendentes, bloqueiaCheckout, registrosPorTipoRegistro, sortimentoQuery.data, produtosChaveFaltando, acompanhamentosPendentes],
   );
   // Mesma regra do servidor (VisitaController::checkout): com DIRECIONAMENTO_BLOQUEIA_CHECKOUT, o
   // check-out seria recusado depois, com o promotor já fora da loja — então trava aqui.
-  const bloqueandoFinalizar = bloqueiaCheckout ? formulariosObrigatoriosPendentes : [];
+  // "Obrigatório para" (chamado #91, docs/180): o formulário obrigatório para esta pessoa trava o fim
+  // da visita sempre (offline, com o catálogo baixado), com atalho para preencher.
+  const obrigatoriasDaPessoa = useMemo(
+    () => obrigatoriasQueTravam(acoesPendentes, registrosPorTipoRegistro, sortimentoQuery.data),
+    [acoesPendentes, registrosPorTipoRegistro, sortimentoQuery.data],
+  );
+  const bloqueandoFinalizar: ItemBloqueado[] = [
+    // Formulário da OS que também é "obrigatório para" a pessoa entra uma vez só, com "Preencher".
+    ...(bloqueiaCheckout
+      ? formulariosDaOsForaDaPessoa(
+          formulariosPendentesOS.filter((f) => f.obrigatorio),
+          obrigatoriasDaPessoa,
+        ).map((f) => tipoRegistroPorUuid.get(f.tipo_registro.id)?.descricao ?? 'Formulário obrigatório')
+      : []),
+    ...obrigatoriasDaPessoa.map((a) => {
+      const progresso = progressoLista(a, (registrosPorTipoRegistro.get(a.id) ?? []).map((r) => r.produtoAuditoriaUuid), sortimentoQuery.data);
+      return {
+        rotulo: progresso ? `${a.descricao} (${progresso.feitos} de ${progresso.total})` : a.descricao,
+        onPreencher: () => {
+          setFinalizarAberto(false);
+          setAba('ACOES');
+          // Ação de um card por linha (docs/103): a pessoa escolhe a linha na aba Ações.
+          if (!nivelDoCardPorLinha(a)) abrirModalAcao(a);
+        },
+      };
+    }),
+  ];
   const nRupturasFinalizar = registrosLocais.filter((r) => r.ruptura).length;
 
   function confirmarDescarte() {
@@ -1484,7 +1540,7 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
         {/* Vendedor (docs/161): o pedido fica sempre dentro da visita — "Continuar pedido · N itens · R$",
             "Iniciar pedido" ou "Ver pedido". Nunca no Início. */}
         {vendedor && !!pontoVenda && visita.status !== 'REJEITADA' && visita.status !== 'FINALIZADA_LOCAL' && (
-          <CartaoPedidoDaVisita pedido={vv.pedido} onAbrir={() => abrirPedidoDaVisita(null)} />
+          <CartaoPedidoDaVisita pedido={vv.pedido} onAbrir={() => abrirPedidoDaVisita(null)} aviso={avisoPedidoInicial(pedidoInicial, vv.pedido.estado)} />
         )}
         {!vendedor && podeTirarPedido(usuario) && !!pontoVenda && visita.status !== 'REJEITADA' && (
           <Pressable
@@ -1500,6 +1556,16 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
             <MaterialCommunityIcons name="cart-plus" size={18} color={cores.primaria} />
             <Text style={styles.botaoEmitirPedidoTexto}>Emitir pedido</Text>
           </Pressable>
+        )}
+        {/* docs/172: etapas de plano de ação com o usuário nesta loja (PLANO_ACAO_NO_APP). */}
+        {!!pontoVenda && visita.status !== 'REJEITADA' && visita.status !== 'FINALIZADA_LOCAL' && (
+          <AcoesNestaLoja
+            pontoVendaId={pontoVenda.id}
+            visitaLocalId={visita.id}
+            pedidoDaVisita={
+              vv.pedido.estado === 'ENVIADO' ? { uuid: vv.pedido.uuid, uuidAparelho: vv.pedido.uuidAparelho ?? null, numero: vv.pedido.numero, total: vv.pedido.total } : null
+            }
+          />
         )}
       </View>
 
@@ -1532,6 +1598,15 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
         </ScrollView>
       ) : aba === 'ACOES' ? (
         <ScrollView contentContainerStyle={styles.lista}>
+          {reposicoesDaVisita.map((r) => (
+            <View key={r.id} style={styles.secao}>
+              <ReposicaoVisita
+                reposicao={r}
+                motivos={reposicoes.motivos}
+                onConcluir={(marcas, foto) => reposicoes.concluir(r, marcas, foto, visitaLocalId)}
+              />
+            </View>
+          ))}
           <View style={styles.secao}>
             <Text style={styles.secaoTitulo}>Ações</Text>
             <Text style={styles.secaoSubtitulo}>Tarefas obrigatórias desta visita — toque pra registrar.</Text>
@@ -1560,6 +1635,7 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
                             icone={acao.icone}
                             nome={nomeDoCardDaLinha(acao.descricao, l)}
                             sub={emAndamento ? 'Em andamento' : acao.exige_foto ? 'Exige foto' : undefined}
+                            tag={obrigatorioParaMim(acao) ? { label: 'Obrigatório para finalizar', obrigatoria: true } : undefined}
                             registros={registrosDaLinha(doFormulario, nivel, l.uuid)}
                             onPress={() => abrirLinhaDaAcao(acao, l)}
                           />
@@ -1574,6 +1650,7 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
                     icone={acao.icone}
                     nome={acao.descricao}
                     sub={acao.exige_foto ? 'Exige foto' : undefined}
+                    tag={obrigatorioParaMim(acao) ? { label: 'Obrigatório para finalizar', obrigatoria: true } : undefined}
                     registros={registrosPorTipoRegistro.get(acao.id) ?? []}
                     progresso={progressoLista(acao, (registrosPorTipoRegistro.get(acao.id) ?? []).map((r) => r.produtoAuditoriaUuid), sortimentoQuery.data)}
                     onPress={() => abrirModalAcao(acao)}
