@@ -47,6 +47,8 @@ export interface CorrecaoNaHora {
   vezes_por_loja: number;
   vezes_usadas: number;
   vez_disponivel: boolean;
+  /** Por que não há vez: as vezes da loja acabaram ou o admin conferiu a coordenada. Ausente = API antiga. */
+  sem_vez_motivo?: 'VEZ_USADA' | 'CONFIRMADA_ADMIN' | null;
   /** 0 = sem limite. */
   distancia_maxima_metros: number;
   ultima: { por: { id: string; nome: string } | null; em: string | null } | null;

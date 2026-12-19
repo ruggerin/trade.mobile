@@ -107,6 +107,9 @@ export function caminhoDaCorrecao(estado: EstadoCorrecaoLoja | null | undefined,
   const naHora = estado?.na_hora;
   if (!naHora?.habilitado) return { tipo: 'fila' };
   if (!naHora.vez_disponivel) {
+    if (naHora.sem_vez_motivo === 'CONFIRMADA_ADMIN') {
+      return { tipo: 'admin', motivo: 'vez_usada', texto: 'A localização desta loja foi conferida pelo admin. Agora a correção passa pelo admin.' };
+    }
     const quem = naHora.ultima?.por?.nome;
     const quando = naHora.ultima?.em ? new Date(naHora.ultima.em).toLocaleDateString('pt-BR') : null;
     const detalhe = [quem, quando].filter(Boolean).join(', ');

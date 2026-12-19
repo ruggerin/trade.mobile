@@ -1,5 +1,5 @@
 import type { CorrecaoLocalizacao, EstadoCorrecaoLoja } from './api/correcoesLocalizacao';
-import { avaliarLeitura, correcaoFoiAplicada, correcaoHabilitada, motivosDaLoja, raioDoCheckinNaLoja, textoConfianca, podePedirCorrecao, precisaoMaximaMetros, situacaoLocalizacao, textoDistancia } from './correcaoLocalizacao';
+import { avaliarLeitura, caminhoDaCorrecao, correcaoFoiAplicada, correcaoHabilitada, motivosDaLoja, raioDoCheckinNaLoja, textoConfianca, podePedirCorrecao, precisaoMaximaMetros, situacaoLocalizacao, textoDistancia } from './correcaoLocalizacao';
 import type { CorrecaoLocal } from './db/filaCorrecoesLocalizacao';
 
 // docs/151 — regras da correção de localização no app.
@@ -108,5 +108,27 @@ describe('raioDoCheckinNaLoja (cerca travada, docs/185 §2.6)', () => {
     expect(raioDoCheckinNaLoja(Infinity, [CERCA, { chave: 'CHECKIN_RAIO_METROS', valor: '120', ativo: false }], true)).toEqual({ raio: 120, cerca: true });
     expect(raioDoCheckinNaLoja(Infinity, [CERCA], true)).toEqual({ raio: 200, cerca: true });
     expect(raioDoCheckinNaLoja(80, [CERCA], true)).toEqual({ raio: 80, cerca: true });
+  });
+});
+
+describe('caminhoDaCorrecao (docs/185 §4)', () => {
+  const NA_HORA = { habilitado: true, vezes_por_loja: 1, vezes_usadas: 0, vez_disponivel: true, distancia_maxima_metros: 5000, ultima: null };
+  const estado = (naHora: Partial<typeof NA_HORA> & { sem_vez_motivo?: 'VEZ_USADA' | 'CONFIRMADA_ADMIN' | null }) =>
+    ({ na_hora: { ...NA_HORA, ...naHora } }) as unknown as EstadoCorrecaoLoja;
+
+  it('vez livre e perto: na hora; longe demais: pelo admin', () => {
+    expect(caminhoDaCorrecao(estado({}), 800)).toEqual({ tipo: 'na_hora' });
+    expect(caminhoDaCorrecao(estado({}), 6000)).toMatchObject({ tipo: 'admin', motivo: 'distancia' });
+  });
+
+  it('loja conferida pelo admin: pelo admin, sem dizer que o app já corrigiu', () => {
+    const caminho = caminhoDaCorrecao(estado({ vez_disponivel: false, sem_vez_motivo: 'CONFIRMADA_ADMIN' }), 100);
+    expect(caminho).toMatchObject({ tipo: 'admin', motivo: 'vez_usada' });
+    expect(caminho.tipo === 'admin' && caminho.texto).toContain('conferida pelo admin');
+  });
+
+  it('vez usada: diz quem corrigiu', () => {
+    const caminho = caminhoDaCorrecao(estado({ vez_disponivel: false, vezes_usadas: 1, sem_vez_motivo: 'VEZ_USADA', ultima: { por: { id: 'u', nome: 'Bruno' }, em: null } } as never), 100);
+    expect(caminho.tipo === 'admin' && caminho.texto).toContain('já foi corrigida pelo app (Bruno)');
   });
 });
