@@ -1,7 +1,8 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet } from 'react-native';
+import { Text } from '../../components/base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ConteudoComunicado } from '../../components/comunicados/ConteudoComunicado';
 import { buscarComunicado } from '../../lib/api/comunicados';

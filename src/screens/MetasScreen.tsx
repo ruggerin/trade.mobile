@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../components/base/Texto';
 import { formatarIndicador, LinhaMeta, SeloSituacao, Trilho } from '../components/BarraMeta';
 import { buscarMinhasMetas, type MetaDoVendedor } from '../lib/api/metas';
 import { diasUteis, faltaPorDia, indicadorGeral, percentualBarra, periodoDe, ROTULO_INDICADOR, situacaoMeta } from '../lib/metas';

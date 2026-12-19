@@ -3,7 +3,8 @@ import { type NavigationProp, useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../components/base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BotaoNotificacoes } from '../components/BotaoNotificacoes';
 import { FaixaSaidaDetectada } from '../components/FaixaSaidaDetectada';
@@ -36,7 +37,7 @@ import { BlocoMinhasAcoes } from '../components/inicio/BlocoMinhasAcoes';
 import type { AgendaStackParamList } from '../navigation/AgendaStack';
 import type { MainTabsParamList } from '../navigation/MainTabs';
 import type { OrdemServico, StatusOrdemServico } from '../types/api';
-import { amber, cores, espaco, indigo, neutro, raio, sombraCard, tipografia, verde, vermelho } from '../theme';
+import { amber, cores, espaco, primaria, neutro, raio, sombraCard, tipografia, verde, vermelho } from '../theme';
 import { antesDaVez, compararRoteiro, exigeSequencia, filaDoDia, mensagemAntesDaVez } from '../lib/rotaObrigatoria';
 import { BlocoReposicaoRota, CartaoDestaqueReposicao } from '../components/reposicao/ReposicaoRota';
 import { abertasDaLoja, destaquesDaRota, type ReposicaoNaTela } from '../lib/reposicao';
@@ -71,7 +72,7 @@ function marcaDaOs(os: OrdemServico, passado: boolean): MarcaDia {
 
 const STATUS_INFO: Record<StatusOrdemServico, { label: string; cor: string } | null> = {
   PENDENTE: null, // sem selo — só o quadrado colorido, item futuro normal
-  EM_ANDAMENTO: { label: 'Em andamento', cor: indigo[600] },
+  EM_ANDAMENTO: { label: 'Em andamento', cor: primaria[600] },
   CONCLUIDA: { label: 'Realizada', cor: verde[600] },
   CANCELADA: { label: 'Cancelada', cor: neutro[500] },
   AGUARDANDO_APROVACAO: { label: 'Aguardando aprovação', cor: amber[600] },
@@ -720,7 +721,7 @@ function ProximaVisitaCard({ ordemServico: os, xp, onAbrir }: { ordemServico: Or
         )}
       </View>
       <Pressable style={({ pressed }) => [styles.heroBotao, pressed && { opacity: 0.9 }]} onPress={onAbrir}>
-        <MaterialCommunityIcons name={emAndamento ? 'arrow-right-circle-outline' : 'map-marker-check-outline'} size={19} color={cores.texto} />
+        <MaterialCommunityIcons name={emAndamento ? 'arrow-right-circle-outline' : 'map-marker-check-outline'} size={19} color={cores.onAcento} />
         <Text style={styles.heroBotaoTexto}>{emAndamento ? 'Continuar visita' : 'Fazer check-in'}</Text>
       </Pressable>
     </View>
@@ -903,7 +904,7 @@ const styles = StyleSheet.create({
     padding: espaco.lg,
     gap: espaco.md,
     ...sombraCard,
-    shadowColor: indigo[800],
+    shadowColor: primaria[800],
     shadowOpacity: 0.35,
     shadowRadius: 16,
   },
@@ -917,7 +918,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 0.4,
     textTransform: 'uppercase',
-    color: indigo[200],
+    color: primaria[200],
   },
   heroChip: {
     flexDirection: 'row',
@@ -942,7 +943,7 @@ const styles = StyleSheet.create({
   },
   heroEndereco: {
     fontSize: 14,
-    color: indigo[200],
+    color: primaria[200],
     marginTop: -8,
   },
   heroTagsLinha: {
@@ -981,7 +982,7 @@ const styles = StyleSheet.create({
   heroBotaoTexto: {
     fontSize: 16,
     fontWeight: '700',
-    color: cores.texto,
+    color: cores.onAcento,
   },
   progressoCard: {
     marginHorizontal: espaco.lg,
@@ -1034,7 +1035,7 @@ const styles = StyleSheet.create({
     borderTopColor: cores.divisor,
   },
   progressoXpTexto: { flex: 1, fontSize: 14, fontWeight: '800', color: cores.texto },
-  progressoXpLink: { fontSize: 13, fontWeight: '700', color: indigo[600] },
+  progressoXpLink: { fontSize: 13, fontWeight: '700', color: primaria[600] },
   cardXp: { marginLeft: 'auto', fontSize: 12, fontWeight: '800', color: amber[700] },
   progressoLegenda: {
     flexDirection: 'row',
@@ -1100,7 +1101,7 @@ const styles = StyleSheet.create({
   atalhoSeloTexto: {
     fontSize: 10,
     fontWeight: '900',
-    color: neutro[900],
+    color: cores.onAcento,
   },
   avisoMaterial: {
     flexDirection: 'row',
@@ -1180,14 +1181,14 @@ const styles = StyleSheet.create({
     width: 22,
     height: 22,
     borderRadius: 6,
-    backgroundColor: indigo[50],
+    backgroundColor: primaria[50],
     alignItems: 'center',
     justifyContent: 'center',
   },
   ordemPrevistaTexto: {
     fontSize: 12,
     fontWeight: '700',
-    color: indigo[700],
+    color: primaria[700],
   },
   centro: {
     flex: 1,

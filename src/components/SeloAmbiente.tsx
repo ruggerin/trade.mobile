@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from './base/Texto';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { textoSeloAmbiente, useAmbienteApi } from '../lib/ambiente';
 import { cores } from '../theme/cores';
@@ -33,5 +34,5 @@ export function ComSeloAmbiente({ children }: { children: ReactNode }) {
 const styles = StyleSheet.create({
   raiz: { flex: 1 },
   faixa: { backgroundColor: cores.acento, paddingBottom: 4, alignItems: 'center' },
-  texto: { color: cores.texto, fontSize: 12, fontWeight: '700', letterSpacing: 0.5 },
+  texto: { color: cores.onAcento, fontSize: 12, fontWeight: '700', letterSpacing: 0.5 },
 });

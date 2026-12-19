@@ -8,10 +8,9 @@ import {
   Platform,
   Pressable,
   StyleSheet,
-  Text,
-  TextInput,
   View,
 } from 'react-native';
+import { Text, TextInput } from './base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { criarComentario, listarComentarios } from '../lib/api/comentarios';
 import { cores, espaco, neutro, raio } from '../theme';

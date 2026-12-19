@@ -1,7 +1,8 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { lojaParaFicha } from '../inicio/BlocoDoTrade';
 import { formatarMoeda } from '../../lib/pedidoVenda';

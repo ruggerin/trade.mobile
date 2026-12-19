@@ -1,7 +1,8 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import type { ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COR_DO_TOM, type Tom } from '../../lib/esteiraPedido';
 import { cores, espaco, raio, tipografia } from '../../theme';

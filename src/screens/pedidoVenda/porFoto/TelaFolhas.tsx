@@ -1,7 +1,8 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useState } from 'react';
-import { Alert, Image, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Image, Linking, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../../../components/base/Texto';
 import { comprimirFolhaPedido } from '../../../lib/compressaoFoto';
 import { MAX_CARACTERES_TEXTO, MAX_FOLHAS, type AutorLeitura } from '../../../lib/pedidoPorFoto';
 import { tamanhoDoArquivo } from '../../../lib/timeoutEnvio';

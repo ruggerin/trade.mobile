@@ -1,6 +1,7 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/base/Texto';
 import { buscarClienteNovo, buscarOrcamentoParaPendente } from '../../lib/api/clientesNovos';
 import { buscarConfigOrcamento, buscarPedidoSemVisitaPermitido } from '../../lib/api/parametros';
 import { listarMeusPedidosVenda } from '../../lib/api/pedidosVenda';

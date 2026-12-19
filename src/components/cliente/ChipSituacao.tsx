@@ -1,5 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from '../base/Texto';
 import type { Chip } from '../../lib/carteiraVendedor';
 import { raio } from '../../theme';
 

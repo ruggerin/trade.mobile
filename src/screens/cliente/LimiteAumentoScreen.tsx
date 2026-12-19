@@ -1,7 +1,8 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../../components/base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { dataLocal } from '../../lib/acompanhamentos';
 import { buscarPedidosLimite, pedirAumentoLimite, type PedidoLimiteCredito } from '../../lib/api/limiteCredito';

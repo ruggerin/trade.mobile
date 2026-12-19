@@ -1,7 +1,8 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../components/base/Texto';
 import { ClasseTag } from '../components/xp/ClasseTag';
 import { buscarPontuacaoVisita } from '../lib/api/xp';
 import { formatarXp } from '../lib/xp';

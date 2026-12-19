@@ -1,5 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from './base/Texto';
 import { diaMes } from '../lib/acompanhamentos';
 import type { AcompanhamentoAberto, RespostaAcompanhamento } from '../types/api';
 import { amber, cores, espaco, neutro, raio, verde } from '../theme';

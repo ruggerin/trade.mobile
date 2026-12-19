@@ -1,21 +1,26 @@
 /**
- * Paleta única do app — índigo como cor primária (ações, links, seleção), âmbar como cor de
- * destaque/acento (pendências, chaves, indicadores que precisam chamar atenção sem ser erro).
- * Escalas seguem a mesma numeração do Tailwind (50 claro → 900 escuro) pra facilitar referência
- * cruzada com o admin web, que já usa índigo/âmbar via MUI.
+ * Paleta única do app — roxo da marca como cor primária (ações, links, seleção), âmbar como cor
+ * de destaque/acento (pendências, chaves, indicadores que precisam chamar atenção sem ser erro).
+ * Escala D3 do docs/182: a mesma tabela no admin e no mobile, com o 600 = primária do admin
+ * (#6d28d9, 7,10:1 com branco). O 950 é o roxo profundo da marca (#1e0e47).
+ * Texto sobre âmbar é sempre roxo profundo (primaria[950]), nunca branco.
  */
-export const indigo = {
-  50: '#eef2ff',
-  100: '#e0e7ff',
-  200: '#c7d2fe',
-  300: '#a5b4fc',
-  400: '#818cf8',
-  500: '#6366f1',
-  600: '#4f46e5',
-  700: '#4338ca',
-  800: '#3730a3',
-  900: '#312e81',
+export const primaria = {
+  50: '#f5f3ff',
+  100: '#ede9fe',
+  200: '#ddd6fe',
+  300: '#c4b5fd',
+  400: '#a78bfa',
+  500: '#8b5cf6',
+  600: '#6d28d9',
+  700: '#5b21b6',
+  800: '#4c1d95',
+  900: '#2e1065',
+  950: '#1e0e47',
 } as const;
+
+/** @deprecated Nome antigo da escala primária (antes da marca nova). Use `primaria`. */
+export const indigo = primaria;
 
 export const amber = {
   50: '#fffbeb',
@@ -23,7 +28,7 @@ export const amber = {
   200: '#fde68a',
   300: '#fcd34d',
   400: '#fbbf24',
-  500: '#f59e0b',
+  500: '#f5a524',
   600: '#d97706',
   700: '#b45309',
   800: '#92400e',
@@ -61,12 +66,14 @@ export const verde = {
 
 /** Tokens semânticos — o que cada tela deveria importar, em vez da escala numérica direto. */
 export const cores = {
-  primaria: indigo[600],
-  primariaEscura: indigo[700],
-  primariaClara: indigo[50],
-  primariaMedia: indigo[100],
-  primariaBorda: indigo[300],
+  primaria: primaria[600],
+  primariaEscura: primaria[700],
+  primariaClara: primaria[50],
+  primariaMedia: primaria[100],
+  primariaBorda: primaria[300],
   onPrimaria: neutro[0],
+  /** Roxo profundo da marca: superfícies de marca e texto sobre âmbar. */
+  marca: primaria[950],
 
   acento: amber[500],
   acentoEscuro: amber[700],
@@ -74,6 +81,7 @@ export const cores = {
   acentoClaro: amber[50],
   acentoMedio: amber[100],
   acentoBorda: amber[200],
+  onAcento: primaria[950],
 
   texto: neutro[900],
   textoSecundario: neutro[500],
@@ -98,10 +106,10 @@ export const cores = {
   branco: neutro[0],
   preto: '#000000',
 
-  // Topo do pedido de venda (docs/121): cartão índigo escuro com o total e a linha âmbar do mínimo.
-  ticket: indigo[900],
+  // Topo do pedido de venda (docs/121): cartão roxo escuro com o total e a linha âmbar do mínimo.
+  ticket: primaria[900],
   ticketTexto: neutro[0],
-  ticketTextoSecundario: indigo[200],
+  ticketTextoSecundario: primaria[200],
   ticketChip: 'rgba(255,255,255,0.12)',
   ticketChipBorda: 'rgba(255,255,255,0.24)',
   ticketChipMarcado: amber[300],
@@ -112,7 +120,7 @@ export const cores = {
   sobreFoto: 'rgba(17,24,39,0.7)',
 
   // Carteira e ficha do cliente do vendedor (docs/138): chips de situação e véu da folha rápida.
-  primariaTexto: indigo[800],
+  primariaTexto: primaria[800],
   erroMedio: vermelho[100],
   veu: 'rgba(17,24,39,0.45)',
 } as const;

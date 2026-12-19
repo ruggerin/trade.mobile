@@ -1,5 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/base/Texto';
 import type { ErroDaAba } from '../../lib/api/fichaCliente';
 import type { PedidosLimiteCliente } from '../../lib/api/limiteCredito';
 import type { ResumoTitulos, TituloCliente } from '../../lib/api/pontosVenda';

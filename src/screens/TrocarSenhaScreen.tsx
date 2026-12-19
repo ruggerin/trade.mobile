@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { useState } from 'react';
-import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../components/base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { trocarSenha } from '../lib/api/auth';
 import { useAuth } from '../lib/auth/AuthContext';
@@ -92,7 +93,7 @@ export function TrocarSenhaScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: cores.fundoCard },
   conteudo: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: espaco.xl },
-  logo: { width: 160, height: 43, alignSelf: 'center', marginBottom: espaco.xl },
+  logo: { width: 200, height: 54, alignSelf: 'center', marginBottom: espaco.xl },
   titulo: { fontSize: 20, fontWeight: '700', color: cores.texto, marginBottom: espaco.sm },
   texto: { fontSize: 15, color: cores.textoSecundario, marginBottom: espaco.lg, lineHeight: 21 },
   erroBox: {

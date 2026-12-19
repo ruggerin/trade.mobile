@@ -2,7 +2,8 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Pressable, RefreshControl, SectionList, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Pressable, RefreshControl, SectionList, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../../components/base/Texto';
 import { MiniaturaMaterial, SelosMaterial } from '../../components/materialApoio/PecasMaterial';
 import { baixarMaterial, baixarVarios, useProgressoDownloads } from '../../lib/arquivoMaterial';
 import {

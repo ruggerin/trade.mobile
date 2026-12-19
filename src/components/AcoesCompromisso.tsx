@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import axios from 'axios';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from './base/Texto';
 import { cancelarOrdemServico, listarMotivosNaoExecucao } from '../lib/api/ordensServico';
 import { useAuth } from '../lib/auth/AuthContext';
 import { exigeSequencia } from '../lib/rotaObrigatoria';

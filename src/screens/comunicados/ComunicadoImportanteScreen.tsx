@@ -1,7 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ConteudoComunicado } from '../../components/comunicados/ConteudoComunicado';
 import { useAuth } from '../../lib/auth/AuthContext';

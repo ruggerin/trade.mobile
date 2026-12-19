@@ -6,10 +6,9 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
   View,
 } from 'react-native';
+import { Text, TextInput } from '../components/base/Texto';
 import axios from 'axios';
 import { useAuth } from '../lib/auth/AuthContext';
 import { abrirDocumento } from '../lib/api/documentosLegais';
@@ -227,10 +226,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: espaco.xl,
     paddingVertical: espaco.xl,
   },
-  // Logo horizontal oficial da marca (assets/horus-logo.png, proporção 1600 x 428).
+  // Logo horizontal da marca (assets/horus-logo.png): canvas 1600 x 428, desenho 4,89:1 com margem
+  // (ocupa ~94% da largura e ~70% da altura). Caixa maior que a do logo antigo para manter a altura.
   logo: {
-    width: 180,
-    height: 48,
+    width: 224,
+    height: 60,
     alignSelf: 'center',
     marginBottom: espaco.md,
   },

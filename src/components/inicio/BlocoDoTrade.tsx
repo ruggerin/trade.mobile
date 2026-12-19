@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../base/Texto';
 import { buscarDoTrade } from '../../lib/api/alertasCarteira';
 import { buscarPontoVenda } from '../../lib/api/pontosVenda';
 import { useAuth } from '../../lib/auth/AuthContext';

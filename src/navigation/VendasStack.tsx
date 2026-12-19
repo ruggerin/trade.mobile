@@ -1,4 +1,5 @@
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { fonteDoPeso } from '../theme/fonte';
 import { BotaoNotificacoes } from '../components/BotaoNotificacoes';
 import { AlertasPedidoScreen, type AlertasPedidoParams } from '../screens/AlertasPedidoScreen';
 import { AssistenteScreen, type AssistenteParams } from '../screens/AssistenteScreen';
@@ -92,7 +93,7 @@ export function VendasStack() {
   const { usuario } = useAuth();
   return (
     // Modo supervisor (docs/149): quem aprova pedido abre no Início do supervisor.
-    <Stack.Navigator initialRouteName={modoSupervisor(usuario) ? 'InicioSupervisor' : 'Inicio'} screenOptions={{ headerTitleStyle: { fontWeight: '700' } }}>
+    <Stack.Navigator initialRouteName={modoSupervisor(usuario) ? 'InicioSupervisor' : 'Inicio'} screenOptions={{ headerTitleStyle: fonteDoPeso('700') }}>
       <Stack.Screen name="Inicio" component={HomeVendedorScreen} options={{ headerShown: false }} />
       <Stack.Screen name="Carteira" component={CarteiraScreen} options={{ title: 'Clientes', headerRight: () => <BotaoNotificacoes /> }} />
       <Stack.Screen name="Produtos" component={ProdutosConsultaScreen} options={{ title: 'Produtos' }} />

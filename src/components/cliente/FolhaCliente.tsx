@@ -1,5 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { avisoDoCliente, chipsDoCliente, resumoComercial, textoUltimaCompra } from '../../lib/carteiraVendedor';
 import type { ItemCarteira } from '../../lib/carteira';

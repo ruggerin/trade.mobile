@@ -1,4 +1,5 @@
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../../../components/base/Texto';
 import { ChipTipo } from '../../../components/encerramento/ocorrencias';
 import { infoAlerta, nomeAlerta, origemDasOcorrencias, rupturaVendavel, type AlertaAberto } from '../../../lib/encerramentoVisita';
 import { cores, espaco, raio, tipografia } from '../../../theme';

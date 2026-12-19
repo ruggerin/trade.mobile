@@ -1,5 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../../../components/base/Texto';
 import { cores, espaco, raio, tipografia } from '../../../theme';
 import { Aviso } from '../ui';
 import { Botao, pf } from './comum';

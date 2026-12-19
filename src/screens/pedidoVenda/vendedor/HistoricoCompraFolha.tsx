@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../../../components/base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { buscarHistoricoCompraProduto, type CompraDoProduto } from '../../../lib/api/pedidoVendedor';
 import { formatarMoeda } from '../../../lib/pedidoVenda';

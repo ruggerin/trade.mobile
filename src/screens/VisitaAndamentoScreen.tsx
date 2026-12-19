@@ -2,7 +2,8 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../components/base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useEspacoInferior } from '../lib/useEspacoInferior';
 import { AdicionarProdutoSortimentoModal } from '../components/AdicionarProdutoSortimentoModal';
@@ -97,7 +98,7 @@ import { IconeTipoRegistro } from '../components/IconeTipoRegistro';
 import { ReposicaoVisita } from '../components/reposicao/ReposicaoVisita';
 import { daVisita, obrigatoriasDaReposicao } from '../lib/reposicao';
 import { useReposicoes } from '../lib/useReposicoes';
-import { amber, cores, espaco, indigo, neutro, raio, sombraCard, sombraFlutuante, tipografia, verde, vermelho } from '../theme';
+import { amber, cores, espaco, primaria, neutro, raio, sombraCard, sombraFlutuante, tipografia, verde, vermelho } from '../theme';
 
 type Props = NativeStackScreenProps<PontosVendaStackParamList, 'VisitaAndamento'>;
 // Só 4 abas — Dados cadastrais e Histórico da loja vivem JUNTOS em "Loja" (uma rolagem só, dados
@@ -2804,7 +2805,7 @@ const styles = StyleSheet.create({
     borderStyle: 'dashed',
   },
   acaoCardPendente: {
-    borderColor: indigo[300],
+    borderColor: primaria[300],
   },
   acaoIconeCirculo: {
     width: 42,
@@ -2958,7 +2959,7 @@ const styles = StyleSheet.create({
   badgeNovaTexto: {
     fontSize: 10,
     fontWeight: '800',
-    color: cores.texto,
+    color: cores.onAcento,
   },
 });
 
@@ -2981,7 +2982,7 @@ function PassosEnvio({
   const envio = comErro
     ? { texto: 'Envio ao servidor · precisa de atenção', cor: vermelho[600], icone: 'alert-circle' as const }
     : online
-      ? { texto: total > 0 ? `Enviando ao servidor · ${enviados} de ${total} registros` : 'Enviando ao servidor', cor: indigo[600], icone: 'cloud-upload' as const }
+      ? { texto: total > 0 ? `Enviando ao servidor · ${enviados} de ${total} registros` : 'Enviando ao servidor', cor: primaria[600], icone: 'cloud-upload' as const }
       : { texto: 'Envio ao servidor · aguardando internet', cor: amber[700], icone: 'cloud-off-outline' as const };
   return (
     <View style={{ gap: 6, marginBottom: espaco.sm }}>

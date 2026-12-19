@@ -1,13 +1,14 @@
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { Text } from './base/Texto';
 import type { SeloEnvio, TipoSeloEnvio } from '../lib/statusEnvioVisita';
-import { amber, cores, espaco, indigo, verde, vermelho } from '../theme';
+import { amber, cores, espaco, primaria, verde, vermelho } from '../theme';
 
 // docs/110 — mesma linguagem do mockup: âmbar = guardada no celular, índigo = enviando/aberta,
 // verde = confirmada, vermelho = precisa de ação.
 const CORES: Record<TipoSeloEnvio, string> = {
   SALVA: amber[700],
-  ENVIANDO: indigo[600],
-  EM_ANDAMENTO: indigo[600],
+  ENVIANDO: primaria[600],
+  EM_ANDAMENTO: primaria[600],
   ENVIADA: verde[700],
   NAO_ENVIADA: vermelho[600],
 };

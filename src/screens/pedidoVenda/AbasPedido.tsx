@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/base/Texto';
 import { cores, espaco, raio, tipografia } from '../../theme';
 
 // 'trade': ocorrências do trade na loja, só no modo vendedor com PEDIDO_VENDA_ALERTAS_TRADE (docs/161).

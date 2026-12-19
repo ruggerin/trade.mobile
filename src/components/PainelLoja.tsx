@@ -1,6 +1,7 @@
 import { type NavigationProp, useNavigation } from '@react-navigation/native';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from './base/Texto';
 import { buscarMixCliente, type ErroDaAba } from '../lib/api/fichaCliente';
 import { buscarPedidosLojaPagina } from '../lib/api/historicoLoja';
 import { buscarPromotorVeComprasLoja } from '../lib/api/parametros';

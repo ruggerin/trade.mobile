@@ -1,5 +1,6 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../components/base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { estilosDoTrade, LinhaDoTrade, useAbrirFichaDoAlerta, useDoTrade } from '../components/inicio/BlocoDoTrade';
 import { rotuloAbertas } from '../lib/doTrade';

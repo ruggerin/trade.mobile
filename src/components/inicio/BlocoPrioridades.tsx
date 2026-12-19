@@ -1,5 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../base/Texto';
 import { comAcao, contar, seloDaAcao } from '../../lib/prioridades';
 import { usePrioridades } from '../../lib/usePrioridades';
 import { cores, espaco, raio, tipografia } from '../../theme';

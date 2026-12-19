@@ -1,6 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from './base/Texto';
 import { buscarConfigCheckout } from '../lib/api/parametros';
 import { buscarSaidaDetectada } from '../lib/api/visitas';
 import { useEstaOnline } from '../lib/network';

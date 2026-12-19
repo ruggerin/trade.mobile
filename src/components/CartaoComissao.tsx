@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { Pressable, StyleSheet } from 'react-native';
+import { Text } from './base/Texto';
 import { buscarComissaoLigada, buscarComissaoPrevista } from '../lib/api/comissaoPrevista';
 import { cartaoInicio, mesesDaTela } from '../lib/comissaoPrevista';
 import { cores, espaco, raio, tipografia } from '../theme';

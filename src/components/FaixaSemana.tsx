@@ -1,7 +1,8 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from './base/Texto';
 import { dentroDoLimite, diaDoMes, diaSemanaCurto, somarDias } from '../lib/agendaDias';
-import { cores, espaco, indigo, neutro } from '../theme';
+import { cores, espaco, primaria, neutro } from '../theme';
 
 /** Cor de cada bolinha do dia: verde feita, vermelho não realizada, cinza prevista/a fazer. */
 export type MarcaDia = 'feita' | 'nao_realizada' | 'prevista' | 'andamento';
@@ -10,7 +11,7 @@ const COR_MARCA: Record<MarcaDia, string> = {
   feita: '#16a34a',
   nao_realizada: '#dc2626',
   prevista: neutro[300],
-  andamento: indigo[600],
+  andamento: primaria[600],
 };
 
 /**

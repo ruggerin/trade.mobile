@@ -1,4 +1,5 @@
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { fonteDoPeso } from '../theme/fonte';
 import { HistoricoScreen } from '../screens/HistoricoScreen';
 import { ComunicadoDetalheScreen, type ComunicadoDetalheParams } from '../screens/comunicados/ComunicadoDetalheScreen';
 import { ComunicadosScreen } from '../screens/comunicados/ComunicadosScreen';
@@ -27,7 +28,7 @@ const Stack = createNativeStackNavigator<HistoricoStackParamList>();
 
 export function HistoricoStack() {
   return (
-    <Stack.Navigator screenOptions={{ headerTitleStyle: { fontWeight: '700' } }}>
+    <Stack.Navigator screenOptions={{ headerTitleStyle: fonteDoPeso('700') }}>
       {/* Header nativo escondido: mesmo padrão de AgendaStack/PontosVendaStack — a própria tela
           já tem cabeçalho (título + busca + sino), ver HistoricoScreen.tsx. */}
       <Stack.Screen name="HistoricoLista" component={HistoricoScreen} options={{ headerShown: false }} />

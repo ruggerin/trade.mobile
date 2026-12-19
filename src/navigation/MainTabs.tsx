@@ -32,6 +32,7 @@ import { formatarXp, xpVisivel } from '../lib/xp';
 import { PerfilScreen } from '../screens/PerfilScreen';
 import { PontosScreen } from '../screens/PontosScreen';
 import { cores, neutro } from '../theme';
+import { estiloDaFonte } from '../theme/fonte';
 import { AgendaStack, type AgendaStackParamList } from './AgendaStack';
 import { HistoricoStack, type HistoricoStackParamList } from './HistoricoStack';
 import { MaterialApoioStack, type MaterialApoioStackParamList } from './MaterialApoioStack';
@@ -241,7 +242,7 @@ export function MainTabs() {
       screenOptions={({ route }) => ({
         tabBarActiveTintColor: cores.primaria,
         tabBarInactiveTintColor: neutro[400],
-        tabBarLabelStyle: styles.tabLabel,
+        tabBarLabelStyle: estiloDaFonte(styles.tabLabel),
         tabBarStyle: [styles.tabBar, { height: 56 + insets.bottom, paddingBottom: 8 + insets.bottom }],
         // Ícone ativo ganha uma "pill" de fundo (índigo claro) atrás — mesmo destaque do
         // protótipo Claude Design (Home.dc.html), só decorativo, não muda a área de toque.
@@ -250,7 +251,7 @@ export function MainTabs() {
             <MaterialCommunityIcons name={ICONES_TAB[route.name]} size={size} color={color} />
           </View>
         ),
-        headerTitleStyle: styles.headerTitulo,
+        headerTitleStyle: estiloDaFonte(styles.headerTitulo),
       })}
     >
       {vendas ? (
@@ -350,8 +351,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   selo: {
-    backgroundColor: '#f59e0b',
-    color: '#111827',
+    backgroundColor: cores.acento,
+    color: cores.onAcento,
     fontSize: 10,
     fontWeight: '900',
   },

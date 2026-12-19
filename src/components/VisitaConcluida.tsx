@@ -2,7 +2,8 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, ActivityIndicator, Alert, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Alert, Animated, Easing, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from './base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { listarOrdensServicoAgenda } from '../lib/api/ordensServico';
 import { buscarRoteiroPorSequencia } from '../lib/api/parametros';
@@ -13,7 +14,7 @@ import { useAuth } from '../lib/auth/AuthContext';
 import { compararRoteiro, exigeSequencia, filaDoDia } from '../lib/rotaObrigatoria';
 import { aplicarConclusoesLocais, useOsConcluidasLocal } from '../lib/osConcluida';
 import type { OrdemServico, PontoVenda, Usuario } from '../types/api';
-import { amber, cores, espaco, indigo, neutro, raio, verde } from '../theme';
+import { amber, cores, espaco, primaria, neutro, raio, verde } from '../theme';
 
 /** Números da visita guardados na hora do check-out — depois de enviada, a visita some do aparelho. */
 export interface ResumoVisita {
@@ -249,7 +250,7 @@ export function VisitaConcluida({ resumo, enviado, online, onVoltarAgenda, onIrP
                 disabled={abrindoProxima}
               >
                 {abrindoProxima ? (
-                  <ActivityIndicator color={neutro[900]} />
+                  <ActivityIndicator color={cores.onAcento} />
                 ) : (
                   <Text style={styles.botaoProximaTexto}>{vendedor ? 'Ir para o próximo cliente' : 'Ir para a próxima loja'}</Text>
                 )}
@@ -323,8 +324,8 @@ function useReduzirMovimento(): boolean | null {
   return reduzir;
 }
 
-const CORES_CONFETE = [amber[500], amber[200], '#22c55e', indigo[300], neutro[0], '#f472b6'];
-const CORES_CONFETE_PARCIAL = [neutro[400], neutro[300], indigo[300]];
+const CORES_CONFETE = [amber[500], amber[200], '#22c55e', primaria[300], neutro[0], '#f472b6'];
+const CORES_CONFETE_PARCIAL = [neutro[400], neutro[300], primaria[300]];
 
 /** Explosão de confete saindo do selo — cada pedaço é uma animação nativa de 0 a 1. */
 function Confete({ cheio }: { cheio: boolean }) {
@@ -429,7 +430,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: espaco.md, paddingVertical: 6, borderRadius: raio.pill, backgroundColor: BRANCO_15,
   },
   seloDesfechoTexto: { color: cores.branco, fontSize: 14, fontWeight: '700' },
-  tela: { flex: 1, backgroundColor: indigo[900], overflow: 'hidden' },
+  tela: { flex: 1, backgroundColor: primaria[900], overflow: 'hidden' },
   telaParcial: { backgroundColor: neutro[800] },
   brilho: {
     position: 'absolute',
@@ -438,7 +439,7 @@ const styles = StyleSheet.create({
     width: 620,
     height: 620,
     borderRadius: 310,
-    backgroundColor: indigo[600],
+    backgroundColor: primaria[600],
     opacity: 0.85,
   },
   brilhoParcial: { backgroundColor: neutro[600], opacity: 0.6 },
@@ -510,7 +511,7 @@ const styles = StyleSheet.create({
   proxRotulo: { fontSize: 12, color: cores.textoSecundario },
   proxNome: { fontSize: 16, fontWeight: '700', color: cores.texto },
   botaoProxima: { minHeight: 54, borderRadius: raio.md, backgroundColor: amber[500], alignItems: 'center', justifyContent: 'center' },
-  botaoProximaTexto: { fontSize: 16, fontWeight: '800', color: neutro[900] },
+  botaoProximaTexto: { fontSize: 16, fontWeight: '800', color: cores.onAcento },
   botaoAgenda: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   botaoAgendaTexto: { fontSize: 15, fontWeight: '600', color: 'rgba(255,255,255,0.85)' },
   botaoAgendaCheio: { minHeight: 54, borderRadius: raio.md, backgroundColor: cores.branco, alignItems: 'center', justifyContent: 'center' },

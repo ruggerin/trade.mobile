@@ -1,6 +1,7 @@
 import { PontuacaoVisitaScreen, type PontuacaoVisitaParams } from '../screens/PontuacaoVisitaScreen';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { CorrigirLocalizacaoScreen, type CorrigirLocalizacaoParams, type RetornoCorrecao } from '../screens/mapa/CorrigirLocalizacaoScreen';
+import { fonteDoPeso } from '../theme/fonte';
 import { PontoVendaCheckinScreen } from '../screens/PontoVendaCheckinScreen';
 import { PontosVendaListScreen } from '../screens/PontosVendaListScreen';
 import { ReagendarCompromissoScreen } from '../screens/ReagendarCompromissoScreen';
@@ -51,7 +52,7 @@ const Stack = createNativeStackNavigator<PontosVendaStackParamList>();
 
 export function PontosVendaStack() {
   return (
-    <Stack.Navigator screenOptions={{ headerTitleStyle: { fontWeight: '700' } }}>
+    <Stack.Navigator screenOptions={{ headerTitleStyle: fonteDoPeso('700') }}>
       {/* Header nativo escondido: a própria tela já tem cabeçalho (título + sino), ver
           PontosVendaListScreen.tsx — deixar os dois juntos duplicava o sino de notificações. */}
       <Stack.Screen name="PontosVendaLista" component={PontosVendaListScreen} options={{ headerShown: false }} />

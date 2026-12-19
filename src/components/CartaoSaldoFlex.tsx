@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from './base/Texto';
 import { buscarPoliticaSaldoFlex } from '../lib/api/parametros';
 import { buscarMeuSaldoFlex } from '../lib/api/saldoFlex';
 import { formatarMoeda } from '../lib/pedidoVenda';

@@ -1,7 +1,8 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/base/Texto';
 import { dataLocal } from '../../lib/acompanhamentos';
 import { listarPontosVenda } from '../../lib/api/pontosVenda';
 import { buscarPositivacao, type FiltroPeriodo } from '../../lib/api/relatoriosVendedor';

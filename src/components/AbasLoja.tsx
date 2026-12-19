@@ -1,6 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect, useRef } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from './base/Texto';
 import { cores, espaco, neutro } from '../theme';
 
 type IconeMdi = keyof typeof MaterialCommunityIcons.glyphMap;
@@ -104,5 +105,5 @@ const styles = StyleSheet.create({
     minWidth: 18,
     alignItems: 'center',
   },
-  seloTexto: { fontSize: 10, fontWeight: '800', color: cores.branco },
+  seloTexto: { fontSize: 10, fontWeight: '800', color: cores.onAcento },
 });

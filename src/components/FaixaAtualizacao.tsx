@@ -2,11 +2,12 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import * as Updates from 'expo-updates';
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from './base/Texto';
 import { atualizacaoDisponivelNoBuild } from '../lib/atualizacao';
 import { useAuth } from '../lib/auth/AuthContext';
 import { buscarVisitaEmAndamento } from '../lib/visitaLocal';
-import { cores, espaco, indigo } from '../theme';
+import { cores, espaco, primaria } from '../theme';
 
 /**
  * "Nova versão pronta" (docs/107 §4.5, docs/112). O update OTA baixa sozinho, mas só entrava numa
@@ -69,10 +70,10 @@ const styles = StyleSheet.create({
     gap: espaco.sm,
     paddingHorizontal: espaco.lg,
     paddingVertical: espaco.sm,
-    backgroundColor: indigo[600],
+    backgroundColor: primaria[600],
   },
   pressionada: { opacity: 0.9 },
   texto: { flex: 1, color: cores.onPrimaria, fontSize: 14, fontWeight: '600' },
   botao: { backgroundColor: cores.onPrimaria, borderRadius: 999, paddingHorizontal: espaco.md, paddingVertical: 4 },
-  botaoTexto: { color: indigo[700], fontWeight: '700', fontSize: 13 },
+  botaoTexto: { color: primaria[700], fontWeight: '700', fontSize: 13 },
 });

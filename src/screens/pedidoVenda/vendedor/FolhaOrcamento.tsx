@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../../../components/base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { opcoesDeValidade, textoValidade, validadeEmDias } from '../../../lib/orcamentoPedido';
 import { cores, espaco, raio, tipografia } from '../../../theme';

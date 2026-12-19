@@ -2,7 +2,8 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../components/base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ComentariosRegistroModal } from '../components/ComentariosRegistroModal';
 import { ImagemAutenticada } from '../components/ImagemAutenticada';
@@ -10,7 +11,7 @@ import { buscarNaoLidos } from '../lib/api/comentarios';
 import { buscarVisita, cancelarRegistro } from '../lib/api/visitas';
 import { buscarCancelamentoRegistroPermitido } from '../lib/api/parametros';
 import type { StatusVisita, Visita, VisitaRegistro } from '../types/api';
-import { amber, cores, espaco, indigo, neutro, raio, sombraCard, tipografia, vermelho } from '../theme';
+import { amber, cores, espaco, primaria, neutro, raio, sombraCard, tipografia, vermelho } from '../theme';
 
 // Tipo mínimo dos params, não importado de HistoricoStackParamList — esta tela é registrada em
 // mais de uma stack (Histórico, Lojas, Agenda — ver PontosVendaStack.tsx/AgendaStack.tsx) pra
@@ -204,7 +205,7 @@ export function VisitaDetalheScreen({ route }: Props) {
                         registroComNovaResposta.tipo_registro.descricao}
                     </Text>
                   </View>
-                  <MaterialCommunityIcons name="chevron-right" size={20} color={indigo[600]} />
+                  <MaterialCommunityIcons name="chevron-right" size={20} color={primaria[600]} />
                 </Pressable>
               )}
 
@@ -570,8 +571,8 @@ const styles = StyleSheet.create({
   timelineDuracao: {
     fontSize: 12,
     fontWeight: '700',
-    color: indigo[700],
-    backgroundColor: indigo[100],
+    color: primaria[700],
+    backgroundColor: primaria[100],
     borderRadius: raio.pill,
     paddingHorizontal: espaco.sm,
     paddingVertical: 3,
@@ -590,7 +591,7 @@ const styles = StyleSheet.create({
   timelineTraco: {
     width: 32,
     height: 2,
-    backgroundColor: indigo[200],
+    backgroundColor: primaria[200],
   },
   statsLinha: {
     flexDirection: 'row',
@@ -637,9 +638,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: espaco.md,
-    backgroundColor: indigo[50],
+    backgroundColor: primaria[50],
     borderWidth: 1,
-    borderColor: indigo[200],
+    borderColor: primaria[200],
     borderRadius: raio.lg,
     padding: espaco.md,
   },
@@ -654,11 +655,11 @@ const styles = StyleSheet.create({
   novaRespostaTitulo: {
     fontSize: 14,
     fontWeight: '700',
-    color: indigo[900],
+    color: primaria[900],
   },
   novaRespostaTexto: {
     fontSize: 13,
-    color: indigo[700],
+    color: primaria[700],
   },
   secaoTopo: {
     marginTop: espaco.sm,
@@ -829,7 +830,7 @@ const styles = StyleSheet.create({
   badgeNovaTexto: {
     fontSize: 10,
     fontWeight: '800',
-    color: cores.texto,
+    color: cores.onAcento,
   },
   linkCancelar: {
     fontSize: 12,

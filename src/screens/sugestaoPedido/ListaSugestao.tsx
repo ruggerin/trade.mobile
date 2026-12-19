@@ -1,5 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../../components/base/Texto';
 import type { ItemForaSugestao } from '../../lib/api/sugestaoPedido';
 import { formatarMoeda } from '../../lib/pedidoVenda';
 import { marcarTodos, resumo, SELO_MOTIVO, somarUm, subtotalDoItem, todosMarcados, type ItemEscolha } from '../../lib/sugestaoPedido';

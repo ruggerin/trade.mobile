@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../components/base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { abrirDocumento, aceitarDocumentos, TITULO_DOCUMENTO, versaoLegivel } from '../lib/api/documentosLegais';
 import { useAuth } from '../lib/auth/AuthContext';
@@ -107,7 +108,9 @@ export function AceiteTermosScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: cores.fundoCard },
   conteudo: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: espaco.xl },
-  logo: { width: 160, height: 43, alignSelf: 'center', marginBottom: espaco.xl },
+  // Logo horizontal da marca (assets/horus-logo.png): canvas 1600 x 428, desenho 4,89:1 com margem
+  // (ocupa ~94% da largura e ~70% da altura). Caixa maior que a do logo antigo para manter a altura.
+  logo: { width: 200, height: 54, alignSelf: 'center', marginBottom: espaco.xl },
   titulo: { fontSize: 20, fontWeight: '700', color: cores.texto, marginBottom: espaco.sm },
   texto: { fontSize: 15, color: cores.textoSecundario, marginBottom: espaco.lg, lineHeight: 21 },
   erroBox: {

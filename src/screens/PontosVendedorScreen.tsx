@@ -1,14 +1,15 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../components/base/Texto';
 import { buscarPontuacaoVendedor, buscarRankingVendedor } from '../lib/api/pontosVendedor';
 import { useAuth } from '../lib/auth/AuthContext';
 import { useEstaOnline } from '../lib/network';
 import { formatarPontos, ligaVendedorVisivel, placar, progressoDesafio, textoFechamento, type PeriodoPontos } from '../lib/pontosVendedor';
 import { useRecarregarAoFocar } from '../lib/useRecarregarAoFocar';
 import { formatarXp } from '../lib/xp';
-import { amber, cores, espaco, indigo, raio, tipografia, verde } from '../theme';
+import { amber, cores, espaco, primaria, raio, tipografia, verde } from '../theme';
 import type { DesafioVendedor, PontuacaoVendedor, RankingVendedor } from '../types/api';
 
 const PERIODOS: { chave: PeriodoPontos; rotulo: string }[] = [
@@ -115,7 +116,7 @@ export function PontosVendedorScreen() {
                   <Text style={s.linhaTitulo}>{r.nome}</Text>
                   <Text style={s.linhaSub}>{r.sub}</Text>
                 </View>
-                <Text style={[s.linhaPontos, s.indigo]}>
+                <Text style={[s.linhaPontos, s.primaria]}>
                   +{formatarXp(r.pontos)}
                   {r.por_produto ? '/produto' : ''}
                 </Text>
@@ -174,10 +175,10 @@ function Liga({ r, carregando }: { r: RankingVendedor | undefined; carregando: b
               {i > 0 && r.escondidos > 0 && r.linhas[i - 1].posicao + 1 < l.posicao && <Text style={s.reticencias}>…</Text>}
               <View style={[s.linha, l.eu && s.linhaEu]}>
                 <Text style={s.posicao}>{l.posicao}º</Text>
-                <Text style={[s.linhaTitulo, { flex: 1 }, l.eu && { color: indigo[800] }]} numberOfLines={1}>
+                <Text style={[s.linhaTitulo, { flex: 1 }, l.eu && { color: primaria[800] }]} numberOfLines={1}>
                   {l.eu ? 'Você' : l.nome}
                 </Text>
-                <Text style={[s.linhaPontos, s.indigo]}>{formatarPontos(l.pontos)}</Text>
+                <Text style={[s.linhaPontos, s.primaria]}>{formatarPontos(l.pontos)}</Text>
               </View>
             </View>
           ))}
@@ -210,12 +211,12 @@ const s = StyleSheet.create({
   periodos: { flexDirection: 'row', backgroundColor: cores.primariaMedia, borderRadius: raio.pill, padding: 4 },
   periodo: { flex: 1, minHeight: 40, borderRadius: raio.pill, alignItems: 'center', justifyContent: 'center' },
   periodoAtivo: { backgroundColor: cores.fundoCard },
-  periodoTexto: { fontSize: 15, fontWeight: '700', color: indigo[700] },
-  periodoTextoAtivo: { color: indigo[900] },
+  periodoTexto: { fontSize: 15, fontWeight: '700', color: primaria[700] },
+  periodoTextoAtivo: { color: primaria[900] },
   placar: { backgroundColor: cores.primaria, borderRadius: raio.xl, padding: espaco.lg, gap: 2 },
-  placarRotulo: { fontSize: 13, fontWeight: '700', color: indigo[100], textTransform: 'uppercase', letterSpacing: 0.4 },
+  placarRotulo: { fontSize: 13, fontWeight: '700', color: primaria[100], textTransform: 'uppercase', letterSpacing: 0.4 },
   placarTotal: { fontSize: 36, fontWeight: '900', color: cores.onPrimaria },
-  placarDetalhe: { fontSize: 14, color: indigo[100] },
+  placarDetalhe: { fontSize: 14, color: primaria[100] },
   dica: { flexDirection: 'row', gap: espaco.sm, alignItems: 'flex-start', backgroundColor: cores.acentoClaro, borderRadius: raio.md, padding: espaco.md },
   dicaTexto: { flex: 1, fontSize: 14, color: cores.acentoTexto },
   secao: { gap: espaco.sm },
@@ -231,7 +232,7 @@ const s = StyleSheet.create({
   linhaEntre: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: espaco.sm },
   verde: { color: verde[700] },
   cinza: { color: cores.textoSecundario },
-  indigo: { color: indigo[700] },
+  primaria: { color: primaria[700] },
   posicao: { width: 32, fontSize: 15, fontWeight: '800', color: cores.textoSecundario },
   reticencias: { textAlign: 'center', color: cores.textoTerciario },
   desafio: { gap: 6, paddingVertical: 4 },

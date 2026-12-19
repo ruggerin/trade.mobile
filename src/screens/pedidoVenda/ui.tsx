@@ -1,6 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Text } from '../../components/base/Texto';
 import type { NivelConferencia } from '../../lib/conferenciaPedido';
 import { cores, espaco, raio, tipografia } from '../../theme';
 

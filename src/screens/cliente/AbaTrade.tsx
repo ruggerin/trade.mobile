@@ -1,4 +1,5 @@
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../../components/base/Texto';
 import type { ErroDaAba, OcorrenciasTrade, OcorrenciaTrade, ProdutoFicha } from '../../lib/api/fichaCliente';
 import { cores, espaco, raio, tipografia } from '../../theme';
 

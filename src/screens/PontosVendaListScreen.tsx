@@ -10,10 +10,9 @@ import {
   Pressable,
   RefreshControl,
   StyleSheet,
-  Text,
-  TextInput,
   View,
 } from 'react-native';
+import { Text, TextInput } from '../components/base/Texto';
 import MapView, { Marker } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { escolherOrdemDaLoja, listarOrdensServicoPendentes } from '../lib/api/ordensServico';
@@ -28,7 +27,7 @@ import { useAoAtualizarFilaEnvio } from '../lib/useFilaEnvioAtualizada';
 import { useRecarregarAoFocar } from '../lib/useRecarregarAoFocar';
 import type { PontosVendaStackParamList } from '../navigation/PontosVendaStack';
 import type { OrdemServico, PontoVenda } from '../types/api';
-import { cores, espaco, indigo, neutro, raio, tipografia } from '../theme';
+import { cores, espaco, primaria, neutro, raio, tipografia } from '../theme';
 
 type Props = NativeStackScreenProps<PontosVendaStackParamList, 'PontosVendaLista'>;
 type ModoExibicao = 'lista' | 'mapa';
@@ -559,7 +558,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.4,
     textTransform: 'uppercase',
-    color: indigo[200],
+    color: primaria[200],
   },
   bannerNome: {
     fontSize: 15,

@@ -4,7 +4,8 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { StatusBar } from 'expo-status-bar';
 import { useMemo, useState, type ReactNode } from 'react';
-import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../components/base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CartaoComissao } from '../components/CartaoComissao';
 import { formatarIndicador, SeloSituacao, Trilho } from '../components/BarraMeta';
@@ -465,7 +466,7 @@ const s = StyleSheet.create({
   botaoTopo: { width: 44, height: 44, borderRadius: raio.md, alignItems: 'center', justifyContent: 'center' },
   ponto: { position: 'absolute', top: 9, right: 9, width: 10, height: 10, borderRadius: 5, backgroundColor: cores.ticketMeta, borderWidth: 2, borderColor: cores.ticket },
   contador: { position: 'absolute', top: 4, right: 2, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, backgroundColor: cores.ticketMeta, alignItems: 'center', justifyContent: 'center' },
-  contadorTexto: { fontSize: 10, fontWeight: '900', color: cores.texto },
+  contadorTexto: { fontSize: 10, fontWeight: '900', color: cores.onAcento },
   corpo: { padding: espaco.lg, gap: espaco.lg },
   cartao: { backgroundColor: cores.fundoCard, borderWidth: 1, borderColor: cores.borda, borderRadius: raio.lg, padding: espaco.lg, gap: espaco.sm },
   cartaoPressionado: { backgroundColor: cores.primariaClara, borderColor: cores.primariaMedia },
