@@ -15,6 +15,8 @@ export interface AlertasDaLoja {
   ciente_obrigatorio: ModoCiente;
   /** PEDIDO_VENDA_ALERTAS_TRADE (docs/161). Ausente = servidor anterior: não mostra. */
   mostrar_ao_vendedor?: boolean;
+  /** PENDENCIAS_NA_VISITA (docs/186): aba Pendências na visita do promotor. Ausente = desligado. */
+  pendencias_na_visita?: boolean;
   total: number;
   alertas: AlertaAberto[];
 }
@@ -29,6 +31,28 @@ export function juntarResposta(resposta: Resposta, guardada: AlertasDaLoja | nul
   if (!alterado && guardada) return { ...guardada, ...cabecalho };
   const lista = alertas ?? [];
   return { ...cabecalho, total: total ?? lista.length, alertas: lista };
+}
+
+/** Resposta do promotor na aba Pendências (docs/186), como a fila manda. */
+export interface ConferenciaEnvio {
+  uuid: string;
+  registro_id: string;
+  visita_id: string;
+  resposta: 'RESOLVIDO' | 'CONTINUA' | 'NAO_VIU';
+  pedido?: string | null;
+  respondido_em: string;
+}
+
+export interface ConferenciaResultado {
+  uuid: string | null;
+  registro_id: string | null;
+  situacao: 'REGISTRADO' | 'JA_REGISTRADO' | 'IGNORADO';
+  motivo?: string;
+}
+
+export async function enviarConferencias(conferencias: ConferenciaEnvio[]): Promise<ConferenciaResultado[]> {
+  const { data } = await apiClient.post<{ conferencias: ConferenciaResultado[] }>('/alertas/conferencias', { conferencias });
+  return data.conferencias;
 }
 
 export function buscarAlertasAbertos(pontoVendaUuid: string): Promise<AlertasDaLoja> {

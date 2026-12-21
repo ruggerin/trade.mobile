@@ -4,6 +4,8 @@ import axios from 'axios';
 import { type CheckinPayload, criarRegistro, enviarImagemRegistro, finalizarVisita, iniciarVisita, responderAcompanhamento } from './api/visitas';
 import { mensagemVisitaAvulsa } from './visitaAvulsa';
 import { listarRespostasDaVisita, marcarRespostaComErro, marcarRespostaEnviada } from './db/filaAcompanhamentos';
+import { listarConferenciasDaVisita, marcarConferenciaEnviada } from './db/filaConferencias';
+import { enviarConferencias } from './api/alertasAbertos';
 import { ehErroDeRede, ehErroTransitorio } from './db/database';
 import {
   descartarRegistrosDaVisita,
@@ -348,6 +350,8 @@ async function processarVisita(
   // "Ainda está lá?" (docs/83): depois dos registros (a resposta pode apontar pro do formulário) e
   // antes do checkout (que apaga a visita do aparelho). Não espera as fotos.
   if (!(await enviarRespostasAcompanhamento(visita))) return;
+  // Aba Pendências (docs/186): também antes do checkout, que apaga a visita do aparelho.
+  if (!(await enviarConferenciasDaVisita(visita))) return;
 
   // Fotos antes do check-out: ele apaga a visita do aparelho, e as fotos junto.
   for (const registro of await listarRegistrosLocais(visita.id)) {
@@ -397,6 +401,34 @@ async function enviarRespostasAcompanhamento(visita: VisitaLocal): Promise<boole
       await marcarRespostaComErro(r.id, mensagemDeErroServidor(err) ?? 'Resposta recusada pelo servidor.');
       await marcarRespostaEnviada(r.id);
     }
+  }
+  return true;
+}
+
+/** Respostas da aba Pendências, num lote. @returns false só com falha transitória. */
+async function enviarConferenciasDaVisita(visita: VisitaLocal): Promise<boolean> {
+  const pendentes = (await listarConferenciasDaVisita(visita.id)).filter((c) => c.status === 'PENDENTE');
+  if (pendentes.length === 0) return true;
+  try {
+    const resultado = await enviarConferencias(
+      pendentes.map((c) => ({
+        uuid: c.id,
+        registro_id: c.registroUuid,
+        visita_id: visita.servidorId!,
+        resposta: c.resposta,
+        pedido: c.pedido,
+        respondido_em: c.criadoEm,
+      })),
+    );
+    for (const c of pendentes) {
+      const r = resultado.find((x) => x.uuid === c.id);
+      // Recusa (alerta sumiu, parâmetro desligado...): não trava a visita nem o checkout.
+      await marcarConferenciaEnviada(c.id, r?.situacao === 'IGNORADO' ? (r.motivo ?? 'Resposta recusada pelo servidor.') : null);
+    }
+  } catch (err) {
+    if (ehErroTransitorio(err)) return false;
+    reportarRecusaFila('registro', err);
+    for (const c of pendentes) await marcarConferenciaEnviada(c.id, mensagemDeErroServidor(err) ?? 'Resposta recusada pelo servidor.');
   }
   return true;
 }

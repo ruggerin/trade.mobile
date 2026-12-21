@@ -52,7 +52,18 @@ import { chaveRascunho } from '../lib/rascunhoRegistro';
 import { modoVendas, podeTirarPedido } from '../lib/pedidoVenda';
 import { CartaoPedidoDaVisita, OcorrenciasDaVisita } from '../components/encerramento/ocorrencias';
 import { EncerrarVisitaVendedor } from '../components/encerramento/EncerrarVisitaVendedor';
-import { useVisitaVendedor } from '../lib/useVisitaVendedor';
+import { useAlertasDaLoja, useVisitaVendedor } from '../lib/useVisitaVendedor';
+import { AbaPendencias } from '../components/pendencias/AbaPendencias';
+import { montarPendencias, type Pendencia } from '../lib/pendencias';
+import {
+  criarConferenciaLocal,
+  desfazerConferenciaPendente,
+  listarConferenciasDaVisita,
+  resolvidosEmOutrasVisitas,
+  type ConferenciaLocal,
+  type RespostaConferencia,
+} from '../lib/db/filaConferencias';
+import { gerarUuidLocal } from '../lib/uuid';
 import { AcoesNestaLoja } from '../components/acoes/AcoesNestaLoja';
 import {
   etapasEncerramento,
@@ -107,7 +118,7 @@ type Props = NativeStackScreenProps<PontosVendaStackParamList, 'VisitaAndamento'
 // mesma tela, que tinha Dados e Histórico como abas separadas; o check-in (`PontoVendaCheckinScreen`)
 // continua com as duas separadas, porque lá elas cabem cada uma na própria tela sem concorrer com
 // Ações/Mix/Registros.
-type Aba = 'LOJA' | 'ACOES' | 'TRADE' | 'PRODUTOS' | 'REGISTROS';
+type Aba = 'LOJA' | 'ACOES' | 'PENDENCIAS' | 'TRADE' | 'PRODUTOS' | 'REGISTROS';
 
 interface GrupoCampanha {
   campanhaUuid: string;
@@ -621,6 +632,34 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
   );
   const acompanhamentosPendentes = cartoesAcompanhamento.filter((c) => !c.respostaNestaVisita);
 
+  // Aba Pendências do promotor (PENDENCIAS_NA_VISITA, docs/186): os alertas abertos da loja (lista
+  // guardada no aparelho) e as respostas desta visita na fila local. O "Ainda está lá?" vem junto.
+  const alertasLojaQuery = useAlertasDaLoja(pontoVendaUuid, !vendedor);
+  const pendenciasLigadas = !vendedor && !!alertasLojaQuery.data?.pendencias_na_visita;
+  const conferenciasQuery = useQuery({
+    queryKey: ['conferencias-alerta', visitaLocalId],
+    queryFn: async () => ({
+      destaVisita: await listarConferenciasDaVisita(visitaLocalId),
+      resolvidosFora: await resolvidosEmOutrasVisitas(visitaLocalId),
+    }),
+    enabled: pendenciasLigadas,
+  });
+  const gruposPendencias = useMemo(
+    () =>
+      pendenciasLigadas
+        ? montarPendencias(alertasLojaQuery.data?.alertas ?? [], {
+            origensAcompanhamento: new Set(cartoesAcompanhamento.map((c) => c.acompanhamento.origem.id).filter((id): id is string => !!id)),
+            resolvidosEmOutrasVisitas: conferenciasQuery.data?.resolvidosFora,
+          })
+        : [],
+    [pendenciasLigadas, alertasLojaQuery.data, cartoesAcompanhamento, conferenciasQuery.data?.resolvidosFora],
+  );
+  const conferenciasPorAlerta = useMemo(
+    () => new Map((conferenciasQuery.data?.destaVisita ?? []).map((c) => [c.registroUuid, c] as const)),
+    [conferenciasQuery.data?.destaVisita],
+  );
+  const pendenciasSemResposta = gruposPendencias.reduce((n, g) => n + g.itens.filter((p) => !conferenciasPorAlerta.has(p.alerta.id)).length, 0);
+
   // Formulários da Ordem de Serviço ainda não respondidos — soma "de servidor" (respondido_em)
   // com "local, ainda não sincronizado" (já existe um RegistroLocal pra esse tipo_registro,
   // mesmo que a fila de envio não tenha confirmado com o servidor ainda) pra não mostrar de
@@ -661,8 +700,12 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
       chave: 'ACOES',
       rotulo: 'Ações',
       icone: 'clipboard-check-outline',
-      selo: acoesPendentes.length + formulariosPendentesOS.length + acompanhamentosPendentes.length + reposicoesAbertas.length,
+      // Com a aba Pendências, o "Ainda está lá?" conta lá.
+      selo: acoesPendentes.length + formulariosPendentesOS.length + (pendenciasLigadas ? 0 : acompanhamentosPendentes.length) + reposicoesAbertas.length,
     },
+    ...(pendenciasLigadas
+      ? [{ chave: 'PENDENCIAS' as const, rotulo: 'Pendências', icone: 'alert-outline' as const, selo: pendenciasSemResposta + acompanhamentosPendentes.length }]
+      : []),
     // Aba Trade do vendedor (PEDIDO_VENDA_ALERTAS_TRADE, docs/161): ocorrências que faltam resolver.
     ...(vendedor && vv.parametros.alertasTrade
       ? [{ chave: 'TRADE' as const, rotulo: 'Trade', icone: 'alert-decagram-outline' as const, selo: progressoCiente(vv.alertas, vv.pedido.produtosNoPedido, ciencias).faltam }]
@@ -1126,6 +1169,51 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
     },
     [usuario, visitaLocalId, queryClient],
   );
+
+  // Aba Pendências (docs/186): a resposta vai para a fila do aparelho e sai na próxima passada.
+  const responderPendencia = useCallback(
+    async (p: Pendencia, resposta: RespostaConferencia) => {
+      try {
+        await criarConferenciaLocal({
+          id: gerarUuidLocal(),
+          visitaLocalId,
+          registroUuid: p.alerta.id,
+          resposta,
+          pedido: resposta !== 'NAO_VIU' && p.alerta.entrega ? p.alerta.entrega.pedido : null,
+        });
+      } catch {
+        Alert.alert('Não foi possível salvar', 'Tente de novo.');
+      }
+      void queryClient.invalidateQueries({ queryKey: ['conferencias-alerta', visitaLocalId] });
+    },
+    [visitaLocalId, queryClient],
+  );
+  const desfazerPendencia = useCallback(
+    async (c: ConferenciaLocal) => {
+      await desfazerConferenciaPendente(c.id).catch(() => {});
+      void queryClient.invalidateQueries({ queryKey: ['conferencias-alerta', visitaLocalId] });
+    },
+    [visitaLocalId, queryClient],
+  );
+
+  // "Ainda está lá?" (docs/83): na aba Ações ou, com a aba Pendências, lá.
+  const blocoAindaEstaLa =
+    cartoesAcompanhamento.length > 0 ? (
+        <View style={styles.secao}>
+          <Text style={styles.secaoTitulo}>Ainda está lá?</Text>
+          <Text style={styles.secaoSubtitulo}>Registrado antes nesta loja — confira e responda.</Text>
+          {cartoesAcompanhamento.map((c) => (
+            <CartaoAcompanhamento
+              key={c.acompanhamento.id}
+              acompanhamento={c.acompanhamento}
+              respostaNestaVisita={c.respostaNestaVisita}
+              onContinua={() => continuaAcompanhamento(c.acompanhamento)}
+              onAcabou={() => acabouAcompanhamento(c.acompanhamento)}
+              onNaoConseguiVer={() => void responderDireto(c.acompanhamento, 'NAO_CONSEGUI_VER')}
+            />
+          ))}
+        </View>
+    ) : null;
 
   function abrirFormularioAcompanhamento(
     a: AcompanhamentoAberto,
@@ -1597,6 +1685,16 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
             onVerNoPedido={visita.status !== 'FINALIZADA_LOCAL' ? () => abrirPedidoDaVisita('trade') : null}
           />
         </ScrollView>
+      ) : aba === 'PENDENCIAS' && pendenciasLigadas ? (
+        <AbaPendencias
+          grupos={gruposPendencias}
+          conferencias={conferenciasPorAlerta}
+          carregando={alertasLojaQuery.isLoading}
+          semLista={alertasLojaQuery.isError && !alertasLojaQuery.data}
+          aindaEstaLa={blocoAindaEstaLa}
+          onResponder={(p, r) => void responderPendencia(p, r)}
+          onDesfazer={(c) => void desfazerPendencia(c)}
+        />
       ) : aba === 'ACOES' ? (
         <ScrollView contentContainerStyle={styles.lista}>
           {reposicoesDaVisita.map((r) => (
@@ -1686,23 +1784,9 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
             </View>
           )}
 
-          {/* "Ainda está lá?" — registros anteriores desta loja pra conferir (docs/83 §3.2). */}
-          {cartoesAcompanhamento.length > 0 && (
-            <View style={styles.secao}>
-              <Text style={styles.secaoTitulo}>Ainda está lá?</Text>
-              <Text style={styles.secaoSubtitulo}>Registrado antes nesta loja — confira e responda.</Text>
-              {cartoesAcompanhamento.map((c) => (
-                <CartaoAcompanhamento
-                  key={c.acompanhamento.id}
-                  acompanhamento={c.acompanhamento}
-                  respostaNestaVisita={c.respostaNestaVisita}
-                  onContinua={() => continuaAcompanhamento(c.acompanhamento)}
-                  onAcabou={() => acabouAcompanhamento(c.acompanhamento)}
-                  onNaoConseguiVer={() => void responderDireto(c.acompanhamento, 'NAO_CONSEGUI_VER')}
-                />
-              ))}
-            </View>
-          )}
+          {/* "Ainda está lá?" — registros anteriores desta loja pra conferir (docs/83 §3.2). Com a aba
+              Pendências (docs/186), vai para lá. */}
+          {!pendenciasLigadas && blocoAindaEstaLa}
         </ScrollView>
       ) : aba === 'PRODUTOS' ? (
         <ScrollView contentContainerStyle={styles.lista}>

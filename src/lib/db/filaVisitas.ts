@@ -6,6 +6,7 @@ import { avisarPerdaDeFoto, registrarEvento } from '../diario';
 import { getDatabase, escrever } from './database';
 import { excluirRegistrosDaVisita, listarRegistrosLocais } from './filaRegistros';
 import { excluirRespostasDaVisita } from './filaAcompanhamentos';
+import { excluirConferenciasDaVisita } from './filaConferencias';
 import { apagarRascunhosDaVisita } from './rascunhosColeta';
 import { apagarRascunhosRegistroDaVisita } from './rascunhosRegistro';
 
@@ -425,6 +426,8 @@ export async function excluirVisitaLocalCompleta(id: string, motivo: MotivoExclu
   await excluirRegistrosDaVisita(id);
   // Respostas ao "ainda está lá?" desta visita (docs/83) — já foram ou não vão mais.
   await excluirRespostasDaVisita(id);
+  // Respostas da aba Pendências (docs/186), idem.
+  await excluirConferenciasDaVisita(id);
   // Coleta guiada não salva (rascunho) — sem a visita, não tem mais pra onde ir.
   await apagarRascunhosDaVisita(id, motivo);
   // Formulário em andamento (docs/99) — pertence à visita, some com ela.

@@ -44,6 +44,18 @@ export interface AlertaAberto {
   quantidade_risco: number | null;
   ciente_por_mim: boolean;
   ciente_em: string | null;
+  /**
+   * Aba Pendências do promotor (docs/186): pedido do ERP entregue na loja depois da ruptura. Só
+   * vem com PENDENCIAS_NA_VISITA ligado; null = nenhuma entrega desde a ruptura.
+   */
+  entrega?: EntregaDoAlerta | null;
+}
+
+export interface EntregaDoAlerta {
+  pedido: string;
+  nota: string | null;
+  entregue_em: string;
+  quantidade: number;
 }
 
 /** Ciente dado nesta visita, no aparelho. `motivo` só na ruptura fora do pedido. */

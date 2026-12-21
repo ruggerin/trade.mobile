@@ -55,6 +55,13 @@ jest.mock('./db/filaAcompanhamentos', () => ({
   marcarRespostaComErro: jest.fn(),
   marcarRespostaEnviada: jest.fn(),
 }));
+jest.mock('./db/filaConferencias', () => ({
+  listarConferenciasDaVisita: jest.fn(),
+  marcarConferenciaEnviada: jest.fn(),
+}));
+jest.mock('./api/alertasAbertos', () => ({
+  enviarConferencias: jest.fn(),
+}));
 jest.mock('./db/database', () => ({
   ehErroDeRede: jest.fn(),
   ehErroTransitorio: jest.fn(),
@@ -151,6 +158,12 @@ const mockMarcarVisitaRejeitada = marcarVisitaRejeitada as jest.MockedFunction<t
 const mockReabrirVisitaLocal = reabrirVisitaLocal as jest.MockedFunction<typeof reabrirVisitaLocal>;
 const mockEstaOnline = estaOnline as jest.MockedFunction<typeof estaOnline>;
 const mockListarRespostasDaVisita = listarRespostasDaVisita as jest.MockedFunction<typeof listarRespostasDaVisita>;
+const { listarConferenciasDaVisita, marcarConferenciaEnviada } = jest.requireMock('./db/filaConferencias') as {
+  listarConferenciasDaVisita: jest.Mock;
+  marcarConferenciaEnviada: jest.Mock;
+};
+const { enviarConferencias } = jest.requireMock('./api/alertasAbertos') as { enviarConferencias: jest.Mock };
+const mockListarConferenciasDaVisita = listarConferenciasDaVisita;
 const mockResponderAcompanhamento = responderAcompanhamento as jest.MockedFunction<typeof responderAcompanhamento>;
 const mockMarcarRespostaEnviada = marcarRespostaEnviada as jest.MockedFunction<typeof marcarRespostaEnviada>;
 const mockListarPedidosLocais = listarPedidosLocais as jest.MockedFunction<typeof listarPedidosLocais>;
@@ -215,6 +228,7 @@ beforeEach(() => {
   mockEstaOnline.mockResolvedValue(true);
   mockListarRegistrosLocais.mockResolvedValue([]);
   mockListarRespostasDaVisita.mockResolvedValue([]);
+  mockListarConferenciasDaVisita.mockResolvedValue([]);
   mockEhErroTransitorio.mockReturnValue(false);
   mockEhErroDeRede.mockReturnValue(false);
   mockListarPedidosLocais.mockResolvedValue([]);
@@ -906,6 +920,54 @@ describe('respostas de acompanhamento', () => {
   });
 });
 
+
+// docs/186 — respostas da aba Pendências: num lote, antes do checkout; recusa não trava a visita.
+describe('respostas da aba Pendências', () => {
+  const conferencia = (id: string) => ({
+    id,
+    visitaLocalId: 'visita-1',
+    registroUuid: `alerta-${id}`,
+    resposta: 'RESOLVIDO' as const,
+    pedido: '48213',
+    status: 'PENDENTE' as const,
+    erro: null,
+    criadoEm: '2026-12-21T10:05:00.000Z',
+  });
+
+  it('manda o lote com a visita do servidor e depois o checkout; recusada vai com o motivo', async () => {
+    const visita = visitaLocal({ servidorId: 'srv-1', status: 'FINALIZADA_LOCAL' });
+    mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([visita]);
+    mockListarConferenciasDaVisita.mockResolvedValue([conferencia('c1'), conferencia('c2')]);
+    enviarConferencias.mockResolvedValue([
+      { uuid: 'c1', registro_id: 'alerta-c1', situacao: 'REGISTRADO' },
+      { uuid: 'c2', registro_id: 'alerta-c2', situacao: 'IGNORADO', motivo: 'Alerta não encontrado.' },
+    ]);
+    mockFinalizarVisita.mockResolvedValue({} as never);
+
+    await processarFilaEnvio('usuario-1');
+
+    expect(enviarConferencias).toHaveBeenCalledWith([
+      expect.objectContaining({ uuid: 'c1', registro_id: 'alerta-c1', visita_id: 'srv-1', resposta: 'RESOLVIDO', pedido: '48213' }),
+      expect.objectContaining({ uuid: 'c2' }),
+    ]);
+    expect(marcarConferenciaEnviada).toHaveBeenCalledWith('c1', null);
+    expect(marcarConferenciaEnviada).toHaveBeenCalledWith('c2', 'Alerta não encontrado.');
+    expect(mockFinalizarVisita).toHaveBeenCalled();
+  });
+
+  it('falha de rede: para antes do checkout e tenta na próxima passada', async () => {
+    const visita = visitaLocal({ servidorId: 'srv-1', status: 'FINALIZADA_LOCAL' });
+    mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([visita]);
+    mockListarConferenciasDaVisita.mockResolvedValue([conferencia('c1')]);
+    enviarConferencias.mockRejectedValue(new Error('rede'));
+    mockEhErroTransitorio.mockReturnValue(true);
+
+    await processarFilaEnvio('usuario-1');
+
+    expect(marcarConferenciaEnviada).not.toHaveBeenCalled();
+    expect(mockFinalizarVisita).not.toHaveBeenCalled();
+  });
+});
 
 // docs/128 P1 — checkout confirmado: a OS fica guardada no aparelho e a Agenda é relida (o card não
 // pode voltar a oferecer check-in numa OS que já acabou).

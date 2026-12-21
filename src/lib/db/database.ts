@@ -126,6 +126,20 @@ async function abrirEMigrar(): Promise<SQLite.SQLiteDatabase> {
       atualizado_em TEXT NOT NULL
     );
 
+    -- Respostas da aba Pendências (docs/186) esperando envio. id = uuid do envio (idempotente). Saem
+    -- depois do check-in aceito (precisam do uuid da visita no servidor) e antes do checkout.
+    CREATE TABLE IF NOT EXISTS fila_conferencias_alerta (
+      id TEXT PRIMARY KEY NOT NULL,
+      visita_local_id TEXT NOT NULL,
+      registro_uuid TEXT NOT NULL,
+      resposta TEXT NOT NULL,
+      pedido TEXT,
+      status TEXT NOT NULL,
+      erro TEXT,
+      criado_em TEXT NOT NULL,
+      atualizado_em TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS sortimento_ponto_venda (
       ponto_venda_id TEXT NOT NULL,
       item_uuid TEXT NOT NULL,
