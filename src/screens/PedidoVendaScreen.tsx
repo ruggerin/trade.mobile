@@ -104,6 +104,8 @@ import { resumoDeValores } from './pedidoVenda/vendedor/produtoVendedor';
 import { usePedidoCampanhasFlex, unidadeDaLinha } from './pedidoVenda/flex/usePedidoCampanhasFlex';
 import { usePedidosNaFila } from '../components/PedidosNaFila';
 import { arredondar } from '../lib/campanhasVenda';
+import { apagarSeparacaoVisita } from '../lib/db/separacaoVisita';
+import { chaveSeparacao } from '../lib/useSeparacaoVisita';
 
 // Digitação do pedido de venda (docs/121, protótipo em docs/121-DIGITACAO-DO-PEDIDO-PROTOTIPO.html):
 // topo com cliente, condições e total; quatro abas (Cabeçalho, Produtos, Itens, Fechar); detalhe do
@@ -131,6 +133,9 @@ export type PedidoVendaParams = {
   soOrcamento?: boolean;
   // Vem da visita do vendedor (docs/161): abre direto na aba Trade ("Incluir no pedido").
   abrirAba?: 'trade';
+  // Visita local cuja separação (docs/187) veio em incluirNoPedido: apagada quando o pedido é salvo
+  // ou vai para a fila; voltar sem salvar mantém a separação para a próxima abertura.
+  separacaoVisita?: string | null;
 };
 type Props = NativeStackScreenProps<{ PedidoVenda: PedidoVendaParams | undefined }, 'PedidoVenda'>;
 
@@ -608,11 +613,23 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   // mesmo formato do "Repetir" de antes, que funciona sem internet.
   const incluir = params.incluirNoPedido;
   const ultimaInclusao = useRef<string | null>(null);
+  // Pedido que já existe (rascunho da visita, docs/187): espera ele chegar do servidor, senão os
+  // itens entravam na tela vazia e o rascunho carregado depois não aparecia (a edição já mudou).
+  const esperaPedido = !!pedidoId && !pedido;
   useEffect(() => {
-    if (!incluir || incluir.chave === ultimaInclusao.current) return;
+    if (!incluir || incluir.chave === ultimaInclusao.current || esperaPedido) return;
     ultimaInclusao.current = incluir.chave;
     void incluirDaSugestao(incluir);
-  }, [incluir?.chave]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [incluir?.chave, esperaPedido]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A separação da visita entrou neste pedido: some do aparelho quando ele é salvo ou enfileirado.
+  function separacaoConsumida() {
+    const visita = params.separacaoVisita;
+    if (!visita || !ultimaInclusao.current) return;
+    void apagarSeparacaoVisita(visita)
+      .then(() => queryClient.setQueryData(chaveSeparacao(visita), {}))
+      .catch(() => {});
+  }
 
   async function incluirDaSugestao(inc: IncluirNoPedido) {
     setAba('itens');
@@ -626,7 +643,8 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
     const produtos = await produtosDaLeitura(inc.itens.map((i) => ({ uuid: i.produto_uuid, codigo: i.codigo, descricao: i.descricao })));
     const { linhas: novas, fora } = linhasDaFoto(inc.itens, produtos, condicoesAtuais, exigeCodigoErp);
     if (novas.length) mudar((atual) => juntarLinhas(atual, novas));
-    setAvisoSugestao(novas.length ? `${novas.length} ${novas.length === 1 ? 'item da sugestão entrou' : 'itens da sugestão entraram'} no pedido.` : null);
+    const deOnde = inc.origem === 'VISITA' ? ['item separado na visita entrou', 'itens separados na visita entraram'] : ['item da sugestão entrou', 'itens da sugestão entraram'];
+    setAvisoSugestao(novas.length ? `${novas.length} ${novas.length === 1 ? deOnde[0] : deOnde[1]} no pedido.` : null);
     if (fora.length) {
       Alert.alert(
         fora.length === 1 ? 'Um item ficou de fora' : `${fora.length} itens ficaram de fora`,
@@ -697,6 +715,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
     setObservacao(data.pedido_venda.observacao ?? '');
     setEscolhasRuptura(escolhasDoServidor(data.rupturas));
     setAlterado(false);
+    separacaoConsumida();
     if (!pedidoId) {
       setPedidoId(data.pedido_venda.id);
       navigation.setParams({ pedidoId: data.pedido_venda.id });
@@ -798,6 +817,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
       // O saldo mostrado desconta a fila até o servidor lançar no envio (docs/160).
       ...(!orcamento && flexDoPedido ? { flex: { liquido: flexDoPedido.liquido } } : {}),
     });
+    separacaoConsumida();
     void queryClient.invalidateQueries({ queryKey: ['pedidos-venda-fila'] });
     void processarFilaEnvio(usuario!.id).catch(() => {});
     if (orcamento) {

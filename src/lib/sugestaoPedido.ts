@@ -125,6 +125,9 @@ export interface ItemParaIncluir {
 
 export type IncluirNoPedido =
   | { chave: string; origem: 'SUGESTAO'; itens: ItemParaIncluir[] }
+  // Separação da visita do vendedor (docs/187): o "+" da aba Mix e o "Incluir no pedido" das
+  // Oportunidades. Entra como a sugestão (linha do catálogo com o preço do plano e da filial).
+  | { chave: string; origem: 'VISITA'; itens: ItemParaIncluir[] }
   | { chave: string; origem: 'ULTIMA_COMPRA'; itens: UltimaCompra['itens'] };
 
 export function paraIncluir(itens: ItemEscolha[]): ItemParaIncluir[] {

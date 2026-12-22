@@ -283,6 +283,14 @@ async function abrirEMigrar(): Promise<SQLite.SQLiteDatabase> {
       PRIMARY KEY (visita_local_id, tipo_registro_uuid)
     );
 
+    -- Separação da visita do vendedor (docs/187): o "+" da aba Mix junta aqui, por visita local, o
+    -- que entra no pedido da visita quando ele for aberto. Ver lib/db/separacaoVisita.ts.
+    CREATE TABLE IF NOT EXISTS separacao_visita (
+      visita_local_id TEXT PRIMARY KEY NOT NULL,
+      dados_json TEXT NOT NULL,
+      atualizado_em TEXT NOT NULL
+    );
+
     -- Rascunho de formulário comum (docs/99): o promotor começa, sai e volta pra terminar. Um por
     -- formulário + recorte/produto (chave). Ver lib/db/rascunhosRegistro.ts.
     CREATE TABLE IF NOT EXISTS rascunhos_registro (
