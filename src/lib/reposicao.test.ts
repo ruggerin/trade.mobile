@@ -13,6 +13,7 @@ import {
   seloReposicaoDoPedido,
   textoPedido,
   textoPrazo,
+  textoEncaixe,
   textoRota,
   usaReposicoes,
 } from './reposicao';
@@ -167,5 +168,15 @@ describe('no pedido do vendedor', () => {
     expect(usaReposicoes(usuario([], { empresa: { ...empresa, trade_habilitado: false } }))).toBe(false);
     expect(usaReposicoes(usuario([], { user_type: 'GESTOR' } as Partial<Usuario>))).toBe(false);
     expect(usaReposicoes(null)).toBe(false);
+  });
+});
+
+describe('encaixe da visita extra na rota (docs/189 §4)', () => {
+  it('mostra a sugestão só com encaixe e reposição aberta', () => {
+    const encaixe = { depois_de: 2, antes_de: 3, km_a_mais: 1.8, texto: 'entre a 2ª e a 3ª loja · +1,8 km' };
+    expect(textoEncaixe(rep({ encaixe }))).toBe('Fora da rota: o app sugere encaixar entre a 2ª e a 3ª loja · +1,8 km.');
+    expect(textoEncaixe(rep({ encaixe: null }))).toBeNull();
+    expect(textoEncaixe(rep())).toBeNull();
+    expect(textoEncaixe(rep({ encaixe, status: 'CONCLUIDA' }))).toBeNull();
   });
 });

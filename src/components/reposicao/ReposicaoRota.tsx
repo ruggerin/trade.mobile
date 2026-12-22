@@ -1,7 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../base/Texto';
-import { textoPrazo, textoRota, type ReposicaoNaTela } from '../../lib/reposicao';
+import { textoEncaixe, textoPrazo, textoRota, type ReposicaoNaTela } from '../../lib/reposicao';
 import { amber, cores, espaco, raio, sombraCard, tipografia, vermelho } from '../../theme';
 
 // Reposição na rota do promotor (docs/173 §2, protótipo tela 9): o bloco âmbar dentro do card da loja
@@ -26,6 +26,7 @@ export function BlocoReposicaoRota({ reposicao }: { reposicao: ReposicaoNaTela }
 export function CartaoDestaqueReposicao({ reposicao: r, onAbrir }: { reposicao: ReposicaoNaTela; onAbrir: () => void }) {
   const extra = r.modo === 'VISITA_EXTRA' && !r.atrasada;
   const { texto } = textoRota(r);
+  const encaixe = textoEncaixe(r);
   return (
     <View style={[s.cartao, r.atrasada ? s.cartaoAtrasado : s.cartaoExtra]}>
       <View style={s.cartaoTopo}>
@@ -38,6 +39,8 @@ export function CartaoDestaqueReposicao({ reposicao: r, onAbrir }: { reposicao: 
       <Pressable style={s.botao} onPress={onAbrir} accessibilityRole="button">
         <Text style={s.botaoTexto}>{extra ? 'Iniciar visita extra' : 'Ir para a loja'}</Text>
       </Pressable>
+      {/* Sugestão de encaixe na rota de hoje (docs/189 §4): só sugestão, o promotor decide. */}
+      {!!encaixe && <Text style={s.blocoLinha}>{encaixe}</Text>}
     </View>
   );
 }
