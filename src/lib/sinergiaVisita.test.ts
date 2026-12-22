@@ -6,7 +6,12 @@ import type { AlertaAberto, PedidoDaVisita } from './encerramentoVisita';
 import { paramsPedidoDaVisita } from './navegacaoVendedor';
 import {
   avisoSeparacao,
+  avisoSeparacaoNoEncerramento,
+  botaoPedidoComSeparacao,
   comSeparacao,
+  LEGENDA_MIX,
+  resumoSeparacao,
+  semOsQueEntraram,
   embalagemDoMix,
   embalagensSeparadas,
   itensDaSeparacao,
@@ -222,5 +227,48 @@ describe('Oportunidades desta visita', () => {
     const aberta = { ...entregue, reposicao: { ...entregue.reposicao!, status: 'ABERTA' as const, atrasada: true, concluida_por: null } };
     expect(reposicaoRecente([aberta], HOJE)).toBe(aberta);
     expect(montarOportunidades(fontes({ pedidosLoja: [aberta] })).find((o) => o.tipo === 'REPOSICAO')?.detalhe).toBe('Reposição atrasada: o promotor ainda não repôs');
+  });
+});
+
+describe('separação no cartão do pedido e no encerramento (revisão docs/187)', () => {
+  const fd6 = embalagemDoMix(catalogo as unknown as ProdutoCatalogo, null);
+  const arroz = { id: 'arroz', descricao: 'Arroz 5 kg', codigo: null };
+  const feijao = { id: 'feijao', descricao: 'Feijão 1 kg', codigo: null };
+  const sep = somarNaSeparacao(somarNaSeparacao({}, arroz, fd6), feijao, { rotulo: 'UN', fator: 1, codigo_barras: null, preco: 8.5 });
+
+  it('guarda o preço de tabela da embalagem e soma o total do que foi separado', () => {
+    expect(sep.arroz.preco).toBe(142.8);
+    expect(resumoSeparacao(sep)).toEqual({ itens: 2, total: 151.3 });
+    // Item sem preço (ou separado antes desta versão): o total não é inventado.
+    expect(resumoSeparacao({ ...sep, feijao: { ...sep.feijao, preco: undefined } })).toEqual({ itens: 2, total: null });
+    expect(resumoSeparacao({})).toEqual({ itens: 0, total: 0 });
+  });
+
+  it('o botão do pedido conta os itens separados (protótipo V1: "Continuar pedido · N itens · R$")', () => {
+    expect(botaoPedidoComSeparacao(pedido('NENHUM'), {})).toBe('Iniciar pedido');
+    expect(botaoPedidoComSeparacao(pedido('NENHUM'), sep)).toMatch(/^Continuar pedido · 2 itens · R\$\s151,30$/);
+    expect(botaoPedidoComSeparacao(pedido('RASCUNHO', { itens: 3, total: 90 }), sep)).toMatch(/^Continuar pedido · 3 itens · R\$\s90,00 \+ 2 separados$/);
+    expect(botaoPedidoComSeparacao(pedido('ENVIADO'), sep)).toBe('Ver pedido');
+  });
+
+  it('encerrar com separação sem pedido emitido avisa; com pedido emitido avisa sem oferecer emitir', () => {
+    expect(avisoSeparacaoNoEncerramento({}, 'NENHUM')).toBeNull();
+    const aviso = avisoSeparacaoNoEncerramento(sep, 'NENHUM')!;
+    expect(aviso.podeEmitir).toBe(true);
+    expect(aviso.titulo).toBe('Itens separados sem pedido');
+    expect(aviso.texto).toContain('2 itens separados');
+    expect(aviso.texto).toContain('não vira pedido');
+    expect(avisoSeparacaoNoEncerramento(sep, 'RASCUNHO')!.podeEmitir).toBe(true);
+    expect(avisoSeparacaoNoEncerramento(tirarDaSeparacao(sep, 'feijao'), 'ENVIADO')).toMatchObject({ podeEmitir: false, titulo: 'Item separado sem pedido' });
+  });
+
+  it('o pedido tira da separação só o que entrou nele', () => {
+    expect(Object.keys(semOsQueEntraram(sep, ['arroz']))).toEqual(['feijao']);
+    expect(semOsQueEntraram(sep, ['arroz', 'feijao'])).toEqual({});
+    expect(semOsQueEntraram(sep, [])).toBe(sep);
+  });
+
+  it('a 4ª legenda do Mix é "Oportunidade", como no protótipo V1', () => {
+    expect(LEGENDA_MIX.map((l) => l.nome)).toEqual(['Ruptura', 'Compra sempre', 'Parou de comprar', 'Oportunidade']);
   });
 });

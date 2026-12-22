@@ -1,7 +1,7 @@
 import type { LinhaMixComprado, MixCliente } from './api/fichaCliente';
 import type { PedidoLoja } from './api/historicoLoja';
 import { embalagemInicial } from './condicoesVenda';
-import { ehRupturaDeProduto, rupturaVendavel, type AlertaAberto, type PedidoDaVisita } from './encerramentoVisita';
+import { botaoPedidoDaVisita, ehRupturaDeProduto, rupturaVendavel, textoItens, type AlertaAberto, type PedidoDaVisita } from './encerramentoVisita';
 import { acoesNaLoja, rotuloPrazo, type MinhaAcao } from './minhasAcoes';
 import type { ItemParaIncluir } from './sugestaoPedido';
 import type { ProdutoCatalogo } from '../types/api';
@@ -22,6 +22,8 @@ export interface ItemSeparado {
   /** "FD 6", "CX 12", "UN": o que o "+" soma de cada vez. */
   embalagem: string;
   fator: number;
+  /** Preço de tabela da embalagem quando foi separada, só para o total do cartão (o pedido reprecifica). */
+  preco?: number | null;
 }
 
 export type Separacao = Record<string, ItemSeparado>;
@@ -62,8 +64,16 @@ export function somarNaSeparacao(sep: Separacao, produto: { id: string; descrica
       codigo_barras_embalagem: emb.codigo_barras,
       embalagem: emb.rotulo,
       fator: emb.fator,
+      preco: emb.preco,
     },
   };
+}
+
+/** Tira da separação só os produtos que entraram no pedido; o que ficou de fora continua separado. */
+export function semOsQueEntraram(sep: Separacao, entraram: Iterable<string>): Separacao {
+  let resto = sep;
+  for (const id of entraram) resto = tirarDaSeparacao(resto, id);
+  return resto;
 }
 
 export function tirarDaSeparacao(sep: Separacao, produtoId: string): Separacao {
@@ -81,6 +91,47 @@ export function itensDaSeparacao(sep: Separacao): ItemParaIncluir[] {
   return Object.values(sep)
     .filter((i) => i.quantidade > 0)
     .map((i) => ({ produto_uuid: i.produto_uuid, descricao: i.descricao, codigo: i.codigo, quantidade: i.quantidade, codigo_barras_embalagem: i.codigo_barras_embalagem }));
+}
+
+/** Quantos itens separados e o total de tabela deles (null quando algum item não tem preço). */
+export function resumoSeparacao(sep: Separacao): { itens: number; total: number | null } {
+  const lista = Object.values(sep).filter((i) => i.quantidade > 0);
+  let total: number | null = 0;
+  for (const i of lista) total = total != null && i.preco != null ? total + embalagensSeparadas(i) * i.preco : null;
+  return { itens: lista.length, total: total != null ? Math.round(total * 100) / 100 : null };
+}
+
+function textoSeparados(r: { itens: number; total: number | null }): string {
+  return r.total != null ? textoItens(r.itens, r.total) : `${r.itens} ${r.itens === 1 ? 'item' : 'itens'}`;
+}
+
+/**
+ * Botão do cartão do pedido da visita contando a separação (protótipo V1): "Continuar pedido · 3
+ * itens · R$ 120,00" em vez de "Iniciar pedido"; com rascunho, soma os separados ao que ele tem.
+ */
+export function botaoPedidoComSeparacao(p: PedidoDaVisita, sep: Separacao): string {
+  const r = resumoSeparacao(sep);
+  if (!r.itens || p.estado === 'ENVIADO') return botaoPedidoDaVisita(p);
+  if (p.estado === 'RASCUNHO') return `Continuar pedido · ${textoItens(p.itens, p.total)} + ${r.itens} ${r.itens === 1 ? 'separado' : 'separados'}`;
+  return `Continuar pedido · ${textoSeparados(r)}`;
+}
+
+/**
+ * Encerrar a visita com itens separados e sem pedido emitido com eles (docs/187): avisa antes, para a
+ * separação não ficar perdida. `podeEmitir` = ainda dá para levar os itens ao pedido da visita.
+ */
+export function avisoSeparacaoNoEncerramento(sep: Separacao, estado: PedidoDaVisita['estado']): { titulo: string; texto: string; podeEmitir: boolean } | null {
+  const r = resumoSeparacao(sep);
+  if (!r.itens) return null;
+  const podeEmitir = estado !== 'ENVIADO';
+  const quais = r.itens === 1 ? '1 item separado' : `${r.itens} itens separados`;
+  return {
+    titulo: r.itens === 1 ? 'Item separado sem pedido' : 'Itens separados sem pedido',
+    texto: podeEmitir
+      ? `Você tem ${quais} nesta visita (${textoSeparados(r)}) e o pedido ainda não foi emitido. Se encerrar agora, a separação é descartada e não vira pedido.`
+      : `Você tem ${quais} que não ${r.itens === 1 ? 'entrou' : 'entraram'} no pedido emitido. Se encerrar agora, a separação é descartada.`,
+    podeEmitir,
+  };
 }
 
 /** Linha do cartão do pedido da visita; null = nada separado. */
@@ -117,7 +168,8 @@ export const LEGENDA_MIX: { situacao: SituacaoMix; nome: string }[] = [
   { situacao: 'RUPTURA', nome: 'Ruptura' },
   { situacao: 'COMPRA_SEMPRE', nome: 'Compra sempre' },
   { situacao: 'PAROU', nome: 'Parou de comprar' },
-  { situacao: 'NUNCA', nome: 'Nunca comprou' },
+  // Protótipo V1: o que a loja nunca comprou e está no sortimento é a "Oportunidade" (verde).
+  { situacao: 'NUNCA', nome: 'Oportunidade' },
 ];
 
 export interface LinhaMixVisita {

@@ -104,7 +104,8 @@ import { resumoDeValores } from './pedidoVenda/vendedor/produtoVendedor';
 import { usePedidoCampanhasFlex, unidadeDaLinha } from './pedidoVenda/flex/usePedidoCampanhasFlex';
 import { usePedidosNaFila } from '../components/PedidosNaFila';
 import { arredondar } from '../lib/campanhasVenda';
-import { apagarSeparacaoVisita } from '../lib/db/separacaoVisita';
+import { apagarSeparacaoVisita, lerSeparacaoVisita, salvarSeparacaoVisita } from '../lib/db/separacaoVisita';
+import { semOsQueEntraram } from '../lib/sinergiaVisita';
 import { chaveSeparacao } from '../lib/useSeparacaoVisita';
 
 // Digitação do pedido de venda (docs/121, protótipo em docs/121-DIGITACAO-DO-PEDIDO-PROTOTIPO.html):
@@ -166,6 +167,9 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   const [planoId, setPlanoId] = useState<string | null>(null);
   const [cobrancaId, setCobrancaId] = useState<string | null>(null);
   const [filialId, setFilialId] = useState<string | null>(null);
+  // O pedido que já existe foi aplicado na tela (plano, filial, itens): a separação da visita
+  // (docs/187) só entra depois, com o preço do plano e da filial do rascunho.
+  const [pedidoAplicado, setPedidoAplicado] = useState(false);
   const [tipoVendaId, setTipoVendaId] = useState<string | null>(null);
   const [numeroPedidoCliente, setNumeroPedidoCliente] = useState('');
   const [previsaoEntrega, setPrevisaoEntrega] = useState('');
@@ -262,6 +266,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
       setObservacaoEntrega(pedido.observacao_entrega ?? '');
       setEscolhasRuptura(escolhasDoServidor(rupturasSalvas));
       if (pedido.ponto_venda) setPontoVenda({ id: pedido.ponto_venda.id, fantasia: pedido.ponto_venda.fantasia });
+      setPedidoAplicado(true);
     }
   }, [pedido, alterado, rupturasSalvas]);
 
@@ -613,9 +618,17 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   // mesmo formato do "Repetir" de antes, que funciona sem internet.
   const incluir = params.incluirNoPedido;
   const ultimaInclusao = useRef<string | null>(null);
-  // Pedido que já existe (rascunho da visita, docs/187): espera ele chegar do servidor, senão os
-  // itens entravam na tela vazia e o rascunho carregado depois não aparecia (a edição já mudou).
-  const esperaPedido = !!pedidoId && !pedido;
+  // Pedido que já existe (rascunho da visita, docs/187): espera ele chegar do servidor E ser aplicado
+  // na tela. Antes de chegar, os itens entravam na tela vazia e o rascunho carregado depois não
+  // aparecia; no mesmo render em que chega, plano e filial ainda eram os padrões do cliente e o item
+  // entrava com o preço de outra coluna.
+  // O preço também depende do plano (coluna) e do cadastro comercial do cliente (região, filial e plano
+  // padrão): sem eles carregados (nem do cache), o item entrava com a coluna 1. Sem rede e sem cache a
+  // consulta falha e a inclusão segue, como antes.
+  const esperaCondicoes = incluir?.origem !== 'ULTIMA_COMPRA' && (condicoesQuery.isPending || carteiraQuery.isPending);
+  const esperaPedido = (!!pedidoId && (!pedido || !pedidoAplicado)) || esperaCondicoes;
+  // Produtos da separação da visita que entraram de fato no pedido (o que ficou de fora continua separado).
+  const separadosQueEntraram = useRef<string[]>([]);
   useEffect(() => {
     if (!incluir || incluir.chave === ultimaInclusao.current || esperaPedido) return;
     ultimaInclusao.current = incluir.chave;
@@ -623,11 +636,20 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   }, [incluir?.chave, esperaPedido]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A separação da visita entrou neste pedido: some do aparelho quando ele é salvo ou enfileirado.
+  // Só os itens que entraram: sem preço na filial, sem código do ERP ou fora do catálogo continuam
+  // separados (e aparecem no Mix), para o vendedor resolver ou remover.
   function separacaoConsumida() {
     const visita = params.separacaoVisita;
-    if (!visita || !ultimaInclusao.current) return;
-    void apagarSeparacaoVisita(visita)
-      .then(() => queryClient.setQueryData(chaveSeparacao(visita), {}))
+    const entraram = separadosQueEntraram.current;
+    if (!visita || !ultimaInclusao.current || !entraram.length) return;
+    separadosQueEntraram.current = [];
+    void lerSeparacaoVisita(visita)
+      .then(async (atual) => {
+        const resto = semOsQueEntraram(atual, entraram);
+        if (Object.keys(resto).length) await salvarSeparacaoVisita(visita, resto);
+        else await apagarSeparacaoVisita(visita);
+        queryClient.setQueryData(chaveSeparacao(visita), resto);
+      })
       .catch(() => {});
   }
 
@@ -643,6 +665,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
     const produtos = await produtosDaLeitura(inc.itens.map((i) => ({ uuid: i.produto_uuid, codigo: i.codigo, descricao: i.descricao })));
     const { linhas: novas, fora } = linhasDaFoto(inc.itens, produtos, condicoesAtuais, exigeCodigoErp);
     if (novas.length) mudar((atual) => juntarLinhas(atual, novas));
+    if (inc.origem === 'VISITA') separadosQueEntraram.current = [...separadosQueEntraram.current, ...novas.map((l) => l.produtoId)];
     const deOnde = inc.origem === 'VISITA' ? ['item separado na visita entrou', 'itens separados na visita entraram'] : ['item da sugestão entrou', 'itens da sugestão entraram'];
     setAvisoSugestao(novas.length ? `${novas.length} ${novas.length === 1 ? deOnde[0] : deOnde[1]} no pedido.` : null);
     if (fora.length) {
