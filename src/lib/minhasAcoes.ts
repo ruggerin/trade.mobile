@@ -303,6 +303,14 @@ export function noFiltroSemana(a: Pick<MinhaAcao, 'prazo' | 'atrasada' | 'status
  * sexta (depois de hoje, até a sexta) e feitas na semana (de segunda até agora). Só contagem, sem IA,
  * com o que está no aparelho: funciona sem internet.
  */
+/**
+ * Faixa "Sua semana" só com PLANO_ACAO_SUA_SEMANA ligado na empresa (vem no /auth/me, cache sem
+ * internet; a API já exige PLANO_ACAO_NO_APP). Ausente (API antiga) ou desligado: como antes.
+ */
+export function suaSemanaLigada(usuario: { empresa?: { plano_acao_sua_semana?: boolean } | null } | null | undefined): boolean {
+  return usuario?.empresa?.plano_acao_sua_semana === true;
+}
+
 export function resumoSemana(
   abertas: Pick<MinhaAcao, 'prazo' | 'atrasada' | 'status' | 'feita_em'>[],
   concluidas: Pick<MinhaAcao, 'prazo' | 'atrasada' | 'status' | 'feita_em'>[],

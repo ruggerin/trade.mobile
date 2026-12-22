@@ -12,6 +12,7 @@ import {
   resumoConclusao,
   resumoSemana,
   rotuloPrazo,
+  suaSemanaLigada,
   textoProva,
   tituloFiltroSemana,
   travadaPeloGestor,
@@ -19,6 +20,7 @@ import {
   type FiltroSemana,
 } from '../../lib/minhasAcoes';
 import { useMinhasAcoes } from '../../lib/useMinhasAcoes';
+import { useAuth } from '../../lib/auth/AuthContext';
 import { SeloIaCartao } from '../../components/acoes/SeloIa';
 import { useRecarregarAoFocar } from '../../lib/useRecarregarAoFocar';
 import type { RotasAcoesParamList } from '../../navigation/rotasAcoes';
@@ -33,9 +35,13 @@ export function MinhasAcoesScreen() {
   const navigation = useNavigation<NavigationProp<RotasAcoesParamList>>();
   const insets = useSafeAreaInsets();
   const m = useMinhasAcoes();
+  const { usuario } = useAuth();
+  // PLANO_ACAO_SUA_SEMANA desligado (o padrão): sem faixa e sem filtro, a tela de antes.
+  const comSemana = suaSemanaLigada(usuario);
   const [aba, setAba] = useState<Aba>('abertas');
   // "Sua semana" (docs/189 §3): tocar um número filtra a lista; tocar de novo (ou numa aba) limpa.
-  const [filtro, setFiltro] = useState<FiltroSemana | null>(null);
+  const [filtroEscolhido, setFiltro] = useState<FiltroSemana | null>(null);
+  const filtro = comSemana ? filtroEscolhido : null;
   const { atualizando, puxarParaAtualizar } = useRecarregarAoFocar(m.recarregar);
 
   const semana = resumoSemana(m.abertas, m.concluidas, m.hoje);
@@ -96,7 +102,7 @@ export function MinhasAcoesScreen() {
             </Pressable>
           </View>
         ))}
-        {!!m.dados && (
+        {comSemana && !!m.dados && (
           <View style={s.semana} accessibilityLabel="Sua semana">
             <Text style={s.semanaTitulo}>Sua semana</Text>
             <View style={s.semanaLinha}>

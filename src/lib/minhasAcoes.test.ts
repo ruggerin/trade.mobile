@@ -7,6 +7,7 @@ import {
   noFiltroSemana,
   proximaSexta,
   resumoSemana,
+  suaSemanaLigada,
   segundaDaSemana,
   tituloFiltroSemana,
   resumoConclusao,
@@ -186,5 +187,16 @@ describe('Sua semana (docs/189 §3)', () => {
   it('título do filtro ativo', () => {
     expect(tituloFiltroSemana('ate_sexta', 2)).toBe('Até sexta · 2');
     expect(tituloFiltroSemana('feitas', 3)).toBe('Feitas nesta semana · 3');
+  });
+});
+
+describe('faixa "Sua semana" atrás de PLANO_ACAO_SUA_SEMANA (docs/189 §3)', () => {
+  it('só aparece com o parâmetro ligado na empresa', () => {
+    expect(suaSemanaLigada({ empresa: { plano_acao_sua_semana: true } })).toBe(true);
+    expect(suaSemanaLigada({ empresa: { plano_acao_sua_semana: false } })).toBe(false);
+    // API antiga (campo ausente) ou sem empresa: a tela de antes.
+    expect(suaSemanaLigada({ empresa: {} })).toBe(false);
+    expect(suaSemanaLigada({ empresa: null })).toBe(false);
+    expect(suaSemanaLigada(null)).toBe(false);
   });
 });
