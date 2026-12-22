@@ -99,7 +99,8 @@ export function OcorrenciasDaVisita({
 
 /** O pedido fica sempre dentro da visita: "Continuar pedido · N itens · R$", "Iniciar pedido" ou "Ver pedido". */
 // `aviso`: itens que o pedido novo já traz (rascunho do assistente, repetir pedido; docs/171 §5).
-export function CartaoPedidoDaVisita({ pedido, onAbrir, aviso }: { pedido: PedidoDaVisita; onAbrir: () => void; aviso?: string | null }) {
+// `botao`: texto do botão quando a visita tem itens separados (docs/187: "Continuar pedido · 3 itens · R$").
+export function CartaoPedidoDaVisita({ pedido, onAbrir, aviso, botao }: { pedido: PedidoDaVisita; onAbrir: () => void; aviso?: string | null; botao?: string | null }) {
   const enviado = pedido.estado === 'ENVIADO';
   const recusado = avisoPedidoRecusado(pedido);
   return (
@@ -134,7 +135,7 @@ export function CartaoPedidoDaVisita({ pedido, onAbrir, aviso }: { pedido: Pedid
         accessibilityRole="button"
       >
         <MaterialCommunityIcons name={enviado ? 'file-document-outline' : 'cart-plus'} size={18} color={enviado ? cores.primaria : cores.onPrimaria} />
-        <Text style={enviado ? s.botaoContornoTexto : s.botaoCheioTexto}>{botaoPedidoDaVisita(pedido)}</Text>
+        <Text style={enviado ? s.botaoContornoTexto : s.botaoCheioTexto}>{botao || botaoPedidoDaVisita(pedido)}</Text>
       </Pressable>
     </View>
   );

@@ -3,7 +3,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
 import { StatusBar } from 'expo-status-bar';
-import { useLayoutEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, RefreshControl, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { Text } from '../components/base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -47,7 +47,7 @@ export type ClienteParams = {
   cliente: PontoVenda;
   ordemServico?: OrdemServico;
   // Push "Ruptura numa loja da sua carteira" (docs/168 §5): abre na aba Trade com o produto do aviso.
-  abrirAba?: 'trade';
+  abrirAba?: 'trade' | 'assistente';
   produtoSugeridoId?: string | null;
 };
 type Props = NativeStackScreenProps<VendasStackParamList, 'Cliente'>;
@@ -74,6 +74,15 @@ export function ClienteScreen({ navigation, route }: Props) {
   const comAssistente = useAssistenteDisponivel();
   // A aba Trade só existe para quem emite pedido numa empresa com trade (lista de abas abaixo).
   const [aba, setAba] = useState<Aba>(abrirAba === 'trade' && acoes.emitePedido && comTrade ? 'trade' : 'resumo');
+  // "Perguntar ao assistente sobre esta loja" da visita (docs/187): a situação do assistente chega
+  // depois do primeiro desenho, então a aba abre quando ela confirmar que ele está ligado.
+  const abriuAssistente = useRef(false);
+  useEffect(() => {
+    if (abrirAba === 'assistente' && comAssistente && acoes.emitePedido && !abriuAssistente.current) {
+      abriuAssistente.current = true;
+      setAba('assistente');
+    }
+  }, [abrirAba, comAssistente, acoes.emitePedido]);
   // O aviso do push só diz "não está mais aberta" com a lista que chegou do servidor depois disto.
   const [abertoEm] = useState(() => Date.now());
   const [filtro, setFiltro] = useState<FiltroPedidos>('todos');

@@ -21,6 +21,9 @@ export interface ParametrosVisitaVendedor {
   modo: ModoCiente;
   // PEDIDO_RUPTURA_NAO_INCLUIDA (docs/168): ruptura fora do pedido sem motivo na conferência.
   rupturaNaoIncluida: ModoRupturaNaoIncluida;
+  // Sinergia na visita (docs/187): aba Mix com "+" e cartão "Oportunidades desta visita".
+  mix: boolean;
+  oportunidades: boolean;
 }
 
 export async function buscarParametrosVisitaVendedor(): Promise<ParametrosVisitaVendedor> {
@@ -30,6 +33,8 @@ export async function buscarParametrosVisitaVendedor(): Promise<ParametrosVisita
     desfechoObrigatorio: parametroLigado(parametros, 'VISITA_DESFECHO_OBRIGATORIO'),
     modo: modoCiente(parametros),
     rupturaNaoIncluida: modoRupturaNaoIncluida(parametros),
+    mix: parametroLigado(parametros, 'VISITA_VENDEDOR_MIX'),
+    oportunidades: parametroLigado(parametros, 'VISITA_VENDEDOR_OPORTUNIDADES'),
   };
 }
 
@@ -63,7 +68,7 @@ export function useVisitaVendedor(opc: {
 } {
   const { ativo, usuarioId, pontoVendaUuid, visitaLocalId, visitaServidorId } = opc;
   const parametrosQuery = useParametrosVisitaVendedor(ativo);
-  const parametros = parametrosQuery.data ?? { alertasTrade: false, desfechoObrigatorio: false, modo: 'DESLIGADO' as const, rupturaNaoIncluida: 'NADA' as const };
+  const parametros = parametrosQuery.data ?? { alertasTrade: false, desfechoObrigatorio: false, modo: 'DESLIGADO' as const, rupturaNaoIncluida: 'NADA' as const, mix: false, oportunidades: false };
   const precisaAlertas = parametros.alertasTrade || parametros.modo !== 'DESLIGADO';
   const alertasQuery = useAlertasDaLoja(pontoVendaUuid, ativo && precisaAlertas);
 

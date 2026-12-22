@@ -105,6 +105,21 @@ import { descreverEmbalagem } from '../lib/embalagem';
 import { useDescarteVisita } from '../lib/useDescarteVisita';
 import { useReenvioAutorizado } from '../lib/useReenvioAutorizado';
 import { avisoPedidoInicial, paramsPedidoDaVisita } from '../lib/navegacaoVendedor';
+import {
+  avisoSeparacao,
+  avisoSeparacaoNoEncerramento,
+  botaoPedidoComSeparacao,
+  comSeparacao,
+  podeSeparar,
+  somarNaSeparacao,
+  tirarDaSeparacao,
+  type EmbalagemDoMix,
+  type Oportunidade,
+} from '../lib/sinergiaVisita';
+import { useSinergiaVisita } from '../lib/useSinergiaVisita';
+import { AbaMixVisita } from '../components/visita/AbaMixVisita';
+import { CartaoOportunidades } from '../components/visita/CartaoOportunidades';
+import { useAssistenteDisponivel } from '../components/inicio/CartaoAssistente';
 import { IconeTipoRegistro } from '../components/IconeTipoRegistro';
 import { ReposicaoVisita } from '../components/reposicao/ReposicaoVisita';
 import { daVisita, obrigatoriasDaReposicao } from '../lib/reposicao';
@@ -118,7 +133,7 @@ type Props = NativeStackScreenProps<PontosVendaStackParamList, 'VisitaAndamento'
 // mesma tela, que tinha Dados e Histórico como abas separadas; o check-in (`PontoVendaCheckinScreen`)
 // continua com as duas separadas, porque lá elas cabem cada uma na própria tela sem concorrer com
 // Ações/Mix/Registros.
-type Aba = 'LOJA' | 'ACOES' | 'PENDENCIAS' | 'TRADE' | 'PRODUTOS' | 'REGISTROS';
+type Aba = 'LOJA' | 'ACOES' | 'PENDENCIAS' | 'TRADE' | 'MIX' | 'PRODUTOS' | 'REGISTROS';
 
 interface GrupoCampanha {
   campanhaUuid: string;
@@ -361,6 +376,22 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
     visitaLocalId,
     visitaServidorId: visita?.servidorId,
   });
+  // Sinergia na visita (docs/187): aba Mix com "+" (VISITA_VENDEDOR_MIX) e o cartão "Oportunidades
+  // desta visita" (VISITA_VENDEDOR_OPORTUNIDADES), só com o que o aparelho já tem.
+  const comTrade = usuario?.empresa?.trade_habilitado !== false;
+  const sinergia = useSinergiaVisita({
+    ativo: vendedor,
+    mixLigado: vv.parametros.mix,
+    oportunidadesLigado: vv.parametros.oportunidades,
+    alertasTrade: vv.parametros.alertasTrade,
+    comTrade,
+    pontoVendaUuid,
+    visitaLocalId,
+    alertas: vv.alertas,
+    pedido: vv.pedido,
+  });
+  const assistenteDisponivel = useAssistenteDisponivel();
+  const [oportunidadesAbertas, setOportunidadesAbertas] = useState(false);
   // Cientes dados nesta visita (etapa 1): começam com os que já estavam guardados na visita.
   const [ciencias, setCiencias] = useState<CienteLocal[]>([]);
   const cienciasCarregadas = useRef(false);
@@ -710,6 +741,10 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
     ...(vendedor && vv.parametros.alertasTrade
       ? [{ chave: 'TRADE' as const, rotulo: 'Trade', icone: 'alert-decagram-outline' as const, selo: progressoCiente(vv.alertas, vv.pedido.produtosNoPedido, ciencias).faltam }]
       : []),
+    // Aba Mix do vendedor (VISITA_VENDEDOR_MIX, docs/187): o selo conta o que já foi separado.
+    ...(vendedor && vv.parametros.mix
+      ? [{ chave: 'MIX' as const, rotulo: 'Mix', icone: 'view-grid-outline' as const, selo: Object.keys(sinergia.separacao).length }]
+      : []),
     { chave: 'PRODUTOS', rotulo: 'Gôndola', icone: 'package-variant-closed' },
     { chave: 'REGISTROS', rotulo: 'Registros', icone: 'format-list-checks' },
     { chave: 'LOJA', rotulo: 'Loja', icone: 'store-outline' },
@@ -1018,19 +1053,48 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
       return;
     }
     // Itens que vieram de fora (rascunho do assistente, repetir pedido) entram só no pedido novo.
+    // A separação da visita (docs/187) entra no rascunho que já existe ou no pedido novo.
     navigation.navigate(
       'PedidoVenda',
-      paramsPedidoDaVisita({
-        pedidoUuid: p.uuid,
-        estado: p.estado,
-        pontoVenda: { id: pontoVenda.id, fantasia: pontoVenda.fantasia },
-        visitaServidorId: visita.servidorId ?? null,
-        visitaLocalId: visita.id,
-        abrirAba: abaPedido,
-        pedidoInicial,
-      }),
+      comSeparacao(
+        paramsPedidoDaVisita({
+          pedidoUuid: p.uuid,
+          estado: p.estado,
+          pontoVenda: { id: pontoVenda.id, fantasia: pontoVenda.fantasia },
+          visitaServidorId: visita.servidorId ?? null,
+          visitaLocalId: visita.id,
+          abrirAba: abaPedido,
+          pedidoInicial,
+        }),
+        sinergia.separacao,
+        p.estado,
+        visita.id,
+      ),
     );
   }
+
+  // "+" do Mix e "Incluir no pedido" das Oportunidades: separa uma embalagem para o pedido da visita.
+  function separar(produto: { id: string; descricao: string; codigo: string | null; precoTabela: number | null }, emb?: EmbalagemDoMix) {
+    const embalagem = emb ?? sinergia.embalagens.get(produto.id) ?? { rotulo: 'UN', fator: 1, codigo_barras: null, preco: produto.precoTabela };
+    void sinergia.mudarSeparacao((atual) => somarNaSeparacao(atual, produto, embalagem));
+  }
+
+  function agirNaOportunidade(o: Oportunidade) {
+    if (o.acao === 'INCLUIR' && o.produto) separar(o.produto);
+    else if (o.acao === 'VER_NO_MIX') setAba('MIX');
+    else if (o.acao === 'VER_ETAPA') setOportunidadesAbertas(false);
+    else if (o.acao === 'VER_NA_LOJA') {
+      setAbaLoja('PEDIDOS');
+      setAba('LOJA');
+    }
+  }
+
+  // Assistente de IA (docs/171) só com ele ligado: abre a ficha do cliente na aba Assistente, onde o
+  // vendedor pergunta. Nada é perguntado à IA sozinho.
+  const abrirAssistente =
+    vendedor && assistenteDisponivel && !!pontoVenda && navigation.getState().routeNames.includes('Cliente' as never)
+      ? () => (navigation as unknown as { navigate: (rota: string, p: object) => void }).navigate('Cliente', { cliente: pontoVenda, abrirAba: 'assistente' })
+      : null;
 
   function abrirModalGeral() {
     setRascunhoModal(null);
@@ -1120,6 +1184,25 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
   // Finalizar com formulário em andamento (docs/99): avisa e deixa escolher. Formulário
   // obrigatório continua travando pelo próprio "Finalizar visita" (a pendência segue aberta).
   function pedirFinalizar() {
+    // Separação da visita (docs/187) sem pedido emitido com ela: avisa antes de encerrar, senão os
+    // itens ficavam perdidos no aparelho e o desfecho não sabia deles.
+    const semPedido = vendedor ? avisoSeparacaoNoEncerramento(sinergia.separacao, vv.pedido.estado) : null;
+    if (semPedido) {
+      Alert.alert(semPedido.titulo, semPedido.texto, [
+        ...(semPedido.podeEmitir ? [{ text: 'Emitir pedido', onPress: () => abrirPedidoDaVisita(null) }] : []),
+        {
+          text: 'Encerrar sem eles',
+          style: 'destructive' as const,
+          onPress: () => void sinergia.mudarSeparacao(() => ({})).then(seguirFinalizar),
+        },
+        { text: 'Voltar', style: 'cancel' as const },
+      ]);
+      return;
+    }
+    seguirFinalizar();
+  }
+
+  function seguirFinalizar() {
     if (rascunhos.length === 0) {
       setFinalizarAberto(true);
       return;
@@ -1629,7 +1712,23 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
         {/* Vendedor (docs/161): o pedido fica sempre dentro da visita — "Continuar pedido · N itens · R$",
             "Iniciar pedido" ou "Ver pedido". Nunca no Início. */}
         {vendedor && !!pontoVenda && visita.status !== 'REJEITADA' && visita.status !== 'FINALIZADA_LOCAL' && (
-          <CartaoPedidoDaVisita pedido={vv.pedido} onAbrir={() => abrirPedidoDaVisita(null)} aviso={avisoPedidoInicial(pedidoInicial, vv.pedido.estado)} />
+          <>
+            {vv.parametros.oportunidades && (
+              <CartaoOportunidades
+                oportunidades={sinergia.oportunidades}
+                onAcao={agirNaOportunidade}
+                onAssistente={abrirAssistente}
+                aberto={oportunidadesAbertas}
+                onAlternar={() => setOportunidadesAbertas((a) => !a)}
+              />
+            )}
+            <CartaoPedidoDaVisita
+              pedido={vv.pedido}
+              onAbrir={() => abrirPedidoDaVisita(null)}
+              aviso={[avisoPedidoInicial(pedidoInicial, vv.pedido.estado), avisoSeparacao(sinergia.separacao, vv.pedido.estado)].filter(Boolean).join(' ') || null}
+              botao={botaoPedidoComSeparacao(vv.pedido, sinergia.separacao)}
+            />
+          </>
         )}
         {!vendedor && podeTirarPedido(usuario) && !!pontoVenda && visita.status !== 'REJEITADA' && (
           <Pressable
@@ -1685,6 +1784,20 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
             onVerNoPedido={visita.status !== 'FINALIZADA_LOCAL' ? () => abrirPedidoDaVisita('trade') : null}
           />
         </ScrollView>
+      ) : aba === 'MIX' && vendedor && vv.parametros.mix ? (
+        <AbaMixVisita
+          linhas={sinergia.linhas}
+          embalagens={sinergia.embalagens}
+          separacao={sinergia.separacao}
+          noPedido={vv.pedido.produtosNoPedido}
+          podeSeparar={podeSeparar(vv.pedido) && visita.status !== 'FINALIZADA_LOCAL'}
+          carregando={sinergia.mix.carregando}
+          erro={sinergia.mix.erro}
+          semSortimento={sinergia.mix.semSortimento}
+          onMais={(l, emb) => separar({ id: l.produtoId, descricao: l.descricao, codigo: l.codigo, precoTabela: l.precoTabela }, emb)}
+          onRemover={(id) => void sinergia.mudarSeparacao((atual) => tirarDaSeparacao(atual, id))}
+          onTentar={sinergia.mix.recarregar}
+        />
       ) : aba === 'PENDENCIAS' && pendenciasLigadas ? (
         <AbaPendencias
           grupos={gruposPendencias}
