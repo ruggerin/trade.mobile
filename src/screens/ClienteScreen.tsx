@@ -15,6 +15,7 @@ import { buscarCondicoesPagamento } from '../lib/api/condicoesPagamento';
 import { buscarConfigOrcamento } from '../lib/api/parametros';
 import { buscarCarteiraDiasSemCompra, buscarMixCliente, buscarOcorrenciasTrade, type ErroDaAba, type ProdutoFicha } from '../lib/api/fichaCliente';
 import { buscarPedidosLoja, type PedidoLoja } from '../lib/api/historicoLoja';
+import { buscarLeituraCliente, buscarLeituraClienteHabilitada, CHAVE_LEITURA_CLIENTE } from '../lib/api/leituraCliente';
 import { buscarPedidosLimite } from '../lib/api/limiteCredito';
 import { listarMinhasNaoVendas } from '../lib/api/naoVendas';
 import { listarMeusPedidosVenda } from '../lib/api/pedidosVenda';
@@ -40,6 +41,7 @@ import { AbaFinanceiro } from './cliente/AbaFinanceiro';
 import { AbaMix } from './cliente/AbaMix';
 import { AbaTrade, podeIncluir } from './cliente/AbaTrade';
 import { AvisoRupturaDoPush, estadoDoAvisoRuptura } from './cliente/AvisoRupturaDoPush';
+import { CompradoNoAno, ExecucaoDoTrade } from './cliente/LeituraCliente';
 import { LinhaLocalizacao } from './mapa/LinhaLocalizacao';
 import { Aviso, Celula, Etiqueta, Grupo } from './pedidoVenda/ui';
 
@@ -105,6 +107,15 @@ export function ClienteScreen({ navigation, route }: Props) {
   const limiteQuery = useQuery({ queryKey: ['pedidos-limite', cliente.id], queryFn: () => buscarPedidosLimite(cliente.id), retry: false, enabled: cliente.credito !== undefined });
   const mixQuery = useQuery({ queryKey: ['mix-compras', cliente.id], queryFn: () => buscarMixCliente(cliente.id), retry: false, enabled: acoes.emitePedido });
   const tradeQuery = useQuery({ queryKey: ['ocorrencias-trade', cliente.id], queryFn: () => buscarOcorrenciasTrade(cliente.id), retry: false, enabled: acoes.emitePedido && comTrade });
+  // Leitura comercial (docs/188): só com CLIENTE_LEITURA_COMERCIAL_APP ligado; sem internet, a última guardada.
+  const leituraLigadaQuery = useQuery({ queryKey: ['parametro', CHAVE_LEITURA_CLIENTE], queryFn: buscarLeituraClienteHabilitada, enabled: acoes.emitePedido, staleTime: 5 * 60_000 });
+  const leituraQuery = useQuery({
+    queryKey: ['leitura-cliente', cliente.id],
+    queryFn: () => buscarLeituraCliente(cliente.id),
+    retry: false,
+    enabled: acoes.emitePedido && leituraLigadaQuery.data === true,
+  });
+  const leitura = leituraLigadaQuery.data === true ? leituraQuery.data : undefined;
   // "Sem conexão" só quando o aparelho não alcançou o servidor; 403/500 com internet é outro texto.
   const erroDaAba = (q: { isError: boolean; error: unknown }): ErroDaAba => (!q.isError ? null : ehErroDeRede(q.error) ? 'rede' : 'servidor');
   const { atualizando, puxarParaAtualizar } = useRecarregarAoFocar(
@@ -116,6 +127,7 @@ export function ClienteScreen({ navigation, route }: Props) {
     limiteQuery.refetch,
     mixQuery.refetch,
     tradeQuery.refetch,
+    leituraQuery.refetch,
   );
   const { pedidos: pedidosNaFila } = usePedidosNaFila();
 
@@ -352,6 +364,8 @@ export function ClienteScreen({ navigation, route }: Props) {
               />
               <Kpi rotulo="Ticket médio" valor={ind.ticketMedio !== null ? formatarMoeda(ind.ticketMedio) : '—'} sub="pedidos do app, 90 dias" />
             </View>
+            {!!leitura && <CompradoNoAno leitura={leitura} />}
+            {!!leitura && <ExecucaoDoTrade leitura={leitura} onAbrirTrade={acoes.emitePedido && comTrade ? () => setAba('trade') : null} />}
             {ultimasCompras.length > 0 && (
               <Grupo titulo="Últimas compras">
                 {ultimasCompras.map((c, i) => (
@@ -472,7 +486,17 @@ export function ClienteScreen({ navigation, route }: Props) {
           </>
         )}
 
-        {aba === 'mix' && <AbaMix mix={mixQuery.data} carregando={mixQuery.isLoading} erro={erroDaAba(mixQuery)} onTentar={() => void mixQuery.refetch()} onVerSugestao={acoes.verSugestao} />}
+        {aba === 'mix' && (
+          <AbaMix
+            mix={mixQuery.data}
+            carregando={mixQuery.isLoading}
+            erro={erroDaAba(mixQuery)}
+            onTentar={() => void mixQuery.refetch()}
+            onVerSugestao={acoes.verSugestao}
+            parecidos={leitura?.parecidos ?? null}
+            onIncluir={acoes.emitePedido ? incluirNoPedido : null}
+          />
+        )}
 
         {aba === 'trade' && !!produtoSugeridoId && (
           <AvisoRupturaDoPush
