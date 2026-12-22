@@ -1,8 +1,10 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/base/Texto';
-import type { ErroDaAba, LinhaMixComprado, MixCliente } from '../../lib/api/fichaCliente';
+import type { ErroDaAba, LinhaMixComprado, MixCliente, ProdutoFicha } from '../../lib/api/fichaCliente';
+import type { ParecidosCompram } from '../../lib/api/leituraCliente';
 import { cores, espaco, raio, tipografia } from '../../theme';
+import { GrupoParecidos } from './LeituraCliente';
 
 type Icone = keyof typeof MaterialCommunityIcons.glyphMap;
 
@@ -15,6 +17,8 @@ export function AbaMix({
   erro,
   onTentar,
   onVerSugestao,
+  parecidos = null,
+  onIncluir = null,
 }: {
   mix: MixCliente | undefined;
   carregando: boolean;
@@ -22,6 +26,9 @@ export function AbaMix({
   erro: ErroDaAba;
   onTentar: () => void;
   onVerSugestao: (() => void) | null;
+  /** "Clientes parecidos compram" (docs/188): só com CLIENTE_LEITURA_COMERCIAL_APP ligado. */
+  parecidos?: ParecidosCompram | null;
+  onIncluir?: ((produto: ProdutoFicha) => void) | null;
 }) {
   if (carregando) return <ActivityIndicator color={cores.primaria} />;
   if (!mix) {
@@ -39,6 +46,11 @@ export function AbaMix({
       <View style={s.vazio}>
         <MaterialCommunityIcons name="view-grid-outline" size={36} color={cores.textoTerciario} />
         <Text style={s.vazioTexto}>Este cliente ainda não tem sortimento definido. O mix aparece quando a empresa cadastrar o sortimento da loja.</Text>
+        {!!parecidos && (
+          <View style={{ alignSelf: 'stretch' }}>
+            <GrupoParecidos parecidos={parecidos} onIncluir={onIncluir} />
+          </View>
+        )}
       </View>
     );
   }
@@ -80,6 +92,7 @@ export function AbaMix({
         total={mix.nunca_comprou_total ?? mix.nunca_comprou.length}
         linhas={mix.nunca_comprou.map((l) => ({ id: l.produto.id, nome: l.produto.descricao, info: l.produto.codigo_externo ? `cód. ${l.produto.codigo_externo}` : '' }))}
       />
+      {!!parecidos && <GrupoParecidos parecidos={parecidos} onIncluir={onIncluir} />}
 
       {!!onVerSugestao && (
         <Pressable style={({ pressed }) => [s.sugestao, pressed && { opacity: 0.85 }]} onPress={onVerSugestao} accessibilityRole="button">

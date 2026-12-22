@@ -15,6 +15,8 @@ import { buscarCondicoesPagamento } from '../lib/api/condicoesPagamento';
 import { buscarConfigOrcamento } from '../lib/api/parametros';
 import { buscarCarteiraDiasSemCompra, buscarMixCliente, buscarOcorrenciasTrade, type ErroDaAba, type ProdutoFicha } from '../lib/api/fichaCliente';
 import { buscarPedidosLoja, type PedidoLoja } from '../lib/api/historicoLoja';
+import { buscarLeituraCliente, buscarLeituraClienteHabilitada, CHAVE_LEITURA_CLIENTE } from '../lib/api/leituraCliente';
+import { oportunidadesDoCliente, produtosDasOportunidades, rotuloCompradoNoAno, textoVariacaoAno, type TipoOportunidade } from '../lib/leituraCliente';
 import { buscarPedidosLimite } from '../lib/api/limiteCredito';
 import { listarMinhasNaoVendas } from '../lib/api/naoVendas';
 import { listarMeusPedidosVenda } from '../lib/api/pedidosVenda';
@@ -40,6 +42,7 @@ import { AbaFinanceiro } from './cliente/AbaFinanceiro';
 import { AbaMix } from './cliente/AbaMix';
 import { AbaTrade, podeIncluir } from './cliente/AbaTrade';
 import { AvisoRupturaDoPush, estadoDoAvisoRuptura } from './cliente/AvisoRupturaDoPush';
+import { EvolucaoDasCompras, ExecucaoDoTrade, OportunidadesDoCliente } from './cliente/LeituraCliente';
 import { LinhaLocalizacao } from './mapa/LinhaLocalizacao';
 import { Aviso, Celula, Etiqueta, Grupo } from './pedidoVenda/ui';
 
@@ -114,6 +117,15 @@ export function ClienteScreen({ navigation, route }: Props) {
   const limiteQuery = useQuery({ queryKey: ['pedidos-limite', cliente.id], queryFn: () => buscarPedidosLimite(cliente.id), retry: false, enabled: cliente.credito !== undefined });
   const mixQuery = useQuery({ queryKey: ['mix-compras', cliente.id], queryFn: () => buscarMixCliente(cliente.id), retry: false, enabled: acoes.emitePedido });
   const tradeQuery = useQuery({ queryKey: ['ocorrencias-trade', cliente.id], queryFn: () => buscarOcorrenciasTrade(cliente.id), retry: false, enabled: acoes.emitePedido && comTrade });
+  // Leitura comercial (docs/188): só com CLIENTE_LEITURA_COMERCIAL_APP ligado; sem internet, a última guardada.
+  const leituraLigadaQuery = useQuery({ queryKey: ['parametro', CHAVE_LEITURA_CLIENTE], queryFn: buscarLeituraClienteHabilitada, enabled: acoes.emitePedido, staleTime: 5 * 60_000 });
+  const leituraQuery = useQuery({
+    queryKey: ['leitura-cliente', cliente.id],
+    queryFn: () => buscarLeituraCliente(cliente.id),
+    retry: false,
+    enabled: acoes.emitePedido && leituraLigadaQuery.data === true,
+  });
+  const leitura = leituraLigadaQuery.data === true ? leituraQuery.data : undefined;
   // "Sem conexão" só quando o aparelho não alcançou o servidor; 403/500 com internet é outro texto.
   const erroDaAba = (q: { isError: boolean; error: unknown }): ErroDaAba => (!q.isError ? null : ehErroDeRede(q.error) ? 'rede' : 'servidor');
   const { atualizando, puxarParaAtualizar } = useRecarregarAoFocar(
@@ -125,6 +137,7 @@ export function ClienteScreen({ navigation, route }: Props) {
     limiteQuery.refetch,
     mixQuery.refetch,
     tradeQuery.refetch,
+    leituraQuery.refetch,
   );
   const { pedidos: pedidosNaFila } = usePedidosNaFila();
 
@@ -222,6 +235,14 @@ export function ClienteScreen({ navigation, route }: Props) {
     if (itens.length > 0) acoes.incluirNoPedido(itens);
   }
 
+  // "Oportunidades neste cliente" (docs/188, protótipo V1): só com a leitura comercial ligada.
+  const fontesOportunidade = { mix: mixQuery.data, parecidos: leitura?.parecidos ?? null, ocorrencias: comTrade ? tradeQuery.data?.ocorrencias : undefined };
+  const oportunidades = leitura ? oportunidadesDoCliente(fontesOportunidade) : [];
+  const produtosSugeridos = leitura ? produtosDasOportunidades(fontesOportunidade, podeIncluir) : [];
+  const abrirOportunidade = (tipo: TipoOportunidade) => setAba(tipo === 'ruptura' ? 'trade' : 'mix');
+  // "Montar pedido sugerido": um pedido novo com os produtos das oportunidades, 1 de cada.
+  const montarPedidoSugerido = () => emitirReposicao(produtosSugeridos);
+
   function navegar() {
     const temCoordenada = Number.isFinite(cliente.latitude) && Number.isFinite(cliente.longitude) && (cliente.latitude !== 0 || cliente.longitude !== 0);
     const destino = temCoordenada ? `${cliente.latitude},${cliente.longitude}` : encodeURIComponent(endereco);
@@ -257,6 +278,15 @@ export function ClienteScreen({ navigation, route }: Props) {
   }
 
   const qtdTrade = tradeQuery.data?.ocorrencias.length ?? 0;
+  const kpiUltimaCompra = (
+    <Kpi
+      rotulo="Última compra"
+      valor={textoUltimaCompra(diasUltima)}
+      sub={ind.frequenciaDias !== null ? `compra a cada ${ind.frequenciaDias} dias` : 'frequência sem dados'}
+      cor={diasUltima !== null && diasUltima > limiteDias ? cores.acentoTexto : undefined}
+    />
+  );
+  const kpiTicket = <Kpi rotulo="Ticket médio" valor={ind.ticketMedio !== null ? formatarMoeda(ind.ticketMedio) : '—'} sub="pedidos do app, 90 dias" />;
   const abas: [Aba, string][] = [
     ['resumo', 'Resumo'],
     ...(cliente.credito !== undefined ? ([['financeiro', 'Financeiro']] as [Aba, string][]) : []),
@@ -340,27 +370,50 @@ export function ClienteScreen({ navigation, route }: Props) {
                 <MaterialCommunityIcons name="chevron-right" size={20} color={cores.primariaEscura} />
               </Pressable>
             )}
+            {/* Com a leitura comercial (docs/188), a grade segue o protótipo V1: última compra, ticket
+                médio, mix comprado e comprado no ano; crédito e atraso continuam, depois. */}
             <View style={s.kpis}>
+              {!!leitura && kpiUltimaCompra}
+              {!!leitura && kpiTicket}
+              {!!leitura && (
+                <Kpi
+                  rotulo="Mix comprado"
+                  valor={mixQuery.data && mixQuery.data.sortimento_total > 0 ? `${mixQuery.data.comprando} de ${mixQuery.data.sortimento_total}` : '—'}
+                  sub={mixQuery.data && mixQuery.data.sortimento_total > 0 ? 'itens do sortimento' : 'sem sortimento definido'}
+                />
+              )}
+              {!!leitura && (
+                <Kpi
+                  rotulo={rotuloCompradoNoAno(leitura.ano)}
+                  valor={leitura.ano.atual === null ? '—' : formatarMoeda(leitura.ano.atual)}
+                  sub={textoVariacaoAno(leitura.ano).texto}
+                  subCor={COR_TOM[textoVariacaoAno(leitura.ano).tom]}
+                />
+              )}
               <Kpi
                 rotulo="Crédito disponível"
                 valor={credito?.disponivel != null ? formatarMoeda(credito.disponivel) : '—'}
                 sub={credito?.limite != null ? `limite ${formatarMoeda(credito.limite)}` : 'o ERP não mandou o limite'}
                 cor={r.creditoEstourado ? cores.erroTexto : undefined}
               />
-              <Kpi
-                rotulo="Última compra"
-                valor={textoUltimaCompra(diasUltima)}
-                sub={ind.frequenciaDias !== null ? `compra a cada ${ind.frequenciaDias} dias` : 'frequência sem dados'}
-                cor={diasUltima !== null && diasUltima > limiteDias ? cores.acentoTexto : undefined}
-              />
+              {!leitura && kpiUltimaCompra}
               <Kpi
                 rotulo="Em atraso"
                 valor={credito?.titulos_vencidos ? formatarMoeda(credito.titulos_vencidos) : credito ? 'Nenhum' : '—'}
                 sub={credito?.titulos_vencidos_qtd ? `${credito.titulos_vencidos_qtd} ${credito.titulos_vencidos_qtd === 1 ? 'título vencido' : 'títulos vencidos'}` : 'títulos vencidos'}
                 cor={credito?.titulos_vencidos ? cores.erroTexto : undefined}
               />
-              <Kpi rotulo="Ticket médio" valor={ind.ticketMedio !== null ? formatarMoeda(ind.ticketMedio) : '—'} sub="pedidos do app, 90 dias" />
+              {!leitura && kpiTicket}
             </View>
+            {!!leitura && <EvolucaoDasCompras leitura={leitura} />}
+            {!!leitura && (
+              <OportunidadesDoCliente
+                oportunidades={oportunidades}
+                onAbrir={acoes.emitePedido ? abrirOportunidade : null}
+                onMontarPedido={acoes.emitePedido && produtosSugeridos.length > 0 ? montarPedidoSugerido : null}
+              />
+            )}
+            {!!leitura && <ExecucaoDoTrade leitura={leitura} onAbrirTrade={acoes.emitePedido && comTrade ? () => setAba('trade') : null} />}
             {ultimasCompras.length > 0 && (
               <Grupo titulo="Últimas compras">
                 {ultimasCompras.map((c, i) => (
@@ -481,7 +534,17 @@ export function ClienteScreen({ navigation, route }: Props) {
           </>
         )}
 
-        {aba === 'mix' && <AbaMix mix={mixQuery.data} carregando={mixQuery.isLoading} erro={erroDaAba(mixQuery)} onTentar={() => void mixQuery.refetch()} onVerSugestao={acoes.verSugestao} />}
+        {aba === 'mix' && (
+          <AbaMix
+            mix={mixQuery.data}
+            carregando={mixQuery.isLoading}
+            erro={erroDaAba(mixQuery)}
+            onTentar={() => void mixQuery.refetch()}
+            onVerSugestao={acoes.verSugestao}
+            parecidos={leitura?.parecidos ?? null}
+            onIncluir={acoes.emitePedido ? incluirNoPedido : null}
+          />
+        )}
 
         {aba === 'trade' && !!produtoSugeridoId && (
           <AvisoRupturaDoPush
@@ -568,14 +631,16 @@ function BotaoTopo({ icone, rotulo, onPress }: { icone: keyof typeof MaterialCom
   );
 }
 
-function Kpi({ valor, rotulo, sub, cor }: { valor: string; rotulo: string; sub?: string; cor?: string }) {
+const COR_TOM = { alta: cores.sucessoTexto, queda: cores.erroTexto, neutro: cores.textoSecundario } as const;
+
+function Kpi({ valor, rotulo, sub, cor, subCor }: { valor: string; rotulo: string; sub?: string; cor?: string; subCor?: string }) {
   return (
     <View style={s.kpi}>
       <Text style={s.kpiRotulo}>{rotulo}</Text>
       <Text style={[s.kpiValor, cor ? { color: cor } : null]} numberOfLines={1} adjustsFontSizeToFit>
         {valor}
       </Text>
-      {!!sub && <Text style={s.kpiSub}>{sub}</Text>}
+      {!!sub && <Text style={[s.kpiSub, subCor ? { color: subCor } : null]}>{sub}</Text>}
     </View>
   );
 }

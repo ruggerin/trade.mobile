@@ -11,6 +11,8 @@ let mockOrcamento = false;
 let mockPermissoes = ['pedidos_venda.criar', 'pedidos_venda.modo_vendedor'];
 const mockMix = jest.fn();
 const mockOcorrencias = jest.fn();
+let mockLeituraLigada = false;
+const mockLeitura = jest.fn();
 
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
@@ -44,6 +46,11 @@ jest.mock('../../lib/api/fichaCliente', () => ({
   buscarCarteiraDiasSemCompra: jest.fn(async () => 30),
   buscarMixCliente: (...a: unknown[]) => mockMix(...a),
   buscarOcorrenciasTrade: (...a: unknown[]) => mockOcorrencias(...a),
+}));
+jest.mock('../../lib/api/leituraCliente', () => ({
+  CHAVE_LEITURA_CLIENTE: 'CLIENTE_LEITURA_COMERCIAL_APP',
+  buscarLeituraClienteHabilitada: jest.fn(async () => mockLeituraLigada),
+  buscarLeituraCliente: (...a: unknown[]) => mockLeitura(...a),
 }));
 jest.mock('../../lib/api/condicoesPagamento', () => ({ buscarCondicoesPagamento: jest.fn(async () => ({ planos_pagamento: [], cobrancas: [], filiais: [] })) }));
 jest.mock('../../lib/api/historicoLoja', () => ({ buscarPedidosLoja: jest.fn(async () => []) }));
@@ -109,6 +116,8 @@ beforeEach(() => {
   mockPorFoto = false;
   mockTrade = true;
   mockPermissoes = ['pedidos_venda.criar', 'pedidos_venda.modo_vendedor'];
+  mockLeituraLigada = false;
+  mockLeitura.mockReset();
   mockMix.mockResolvedValue({
     sortimento_total: 4,
     comprando: 1,
@@ -431,5 +440,127 @@ describe('ficha do cliente', () => {
     await tocar('Mix');
     expect(mockMix).toHaveBeenCalledWith('pdv-1');
     expect(textos()).toContain('Compra 1 de 4 itens do sortimento');
+  });
+
+  describe('leitura comercial do cliente (docs/188)', () => {
+    const CAFE = { id: 'cafe', descricao: 'Café Serra 500 g', codigo_barras: null, codigo_externo: '9412', preco_tabela: 16.4, desconto_maximo_pct: null, ativo: true, vendavel: true };
+    const LEITURA = {
+      gerado_em: '2026-12-21T18:40:00-04:00',
+      fuso: 'America/Manaus',
+      faturamento_desde: '2024-01-02',
+      ano: { ano: 2026, de: '2026-01-01', ate: '2026-12-17', anterior_de: '2025-01-01', anterior_ate: '2025-12-17', atual: 31880, anterior: 38878, minimo_pct: 3000, variacao: { tipo: 'pct', valor: -18 } },
+      meses: Array.from({ length: 12 }, (_, i) => ({ mes: `2026-${String(i + 1).padStart(2, '0')}`, rotulo: `m${i + 1}/26`, valor: 2000 + i * 100, ano_anterior: 2500 })),
+      parecidos: {
+        criterio: 'classe_ramo',
+        total_parecidas: 10,
+        abaixo_do_minimo: false,
+        rede_compra_pct: 60,
+        total_produtos: 2,
+        itens: [
+          { descricao: 'Café Serra 500 g', lojas: 8, parecidas_pct: 80, situacao: 'fora_do_mix', produto: CAFE },
+          { descricao: 'Produto só no ERP', lojas: 7, parecidas_pct: 70, situacao: 'nunca', produto: null },
+        ],
+      },
+      trade: { ultima_visita: { em: '2026-12-14T10:00:00-04:00', dias: 3, promotor: 'Paulo' }, rupturas_abertas: 2, outros_alertas_abertos: 1, dias: 30, presenca_mix_pct: null },
+    };
+
+    it('desligado: a ficha fica como antes e nem chama o servidor', async () => {
+      await abrirFicha();
+      expect(mockLeitura).not.toHaveBeenCalled();
+      expect(textos().some((x) => x.startsWith('Comprado no ano'))).toBe(false);
+      expect(textos()).not.toContain('Oportunidades neste cliente');
+      expect(textos()).not.toContain('Mix comprado');
+    });
+
+    it('Resumo do protótipo V1: Comprado no ano na grade e Oportunidades com PAROU, PARECIDOS e RUPTURA', async () => {
+      mockSemVisita = true;
+      mockLeituraLigada = true;
+      mockLeitura.mockResolvedValue(LEITURA);
+      mockOcorrencias.mockResolvedValue({ ocorrencias: [rupturaDe(OLEO)], dias: 30, ciente_disponivel: false });
+      await abrirFicha();
+      const t = textos();
+      // Grade: última compra, ticket médio, mix comprado e comprado no ano, nessa ordem.
+      const ordem = ['Última compra', 'Ticket médio', 'Mix comprado', 'Comprado no ano (2026)'].map((x) => t.indexOf(x));
+      expect(ordem.every((i) => i >= 0)).toBe(true);
+      expect([...ordem].sort((x, y) => x - y)).toEqual(ordem);
+      expect(t).toContain('1 de 4');
+      expect(t).toContain('Oportunidades neste cliente');
+      expect(t).toEqual(expect.arrayContaining(['PAROU', 'Leite em pó', 'PARECIDOS', 'Café Serra 500 g', '8 de 10 lojas parecidas compram', 'RUPTURA', 'Óleo 900 ml em falta na gôndola']));
+      // A oportunidade vem antes da linha do trade e depois da grade.
+      expect(t.indexOf('Oportunidades neste cliente')).toBeGreaterThan(t.indexOf('Comprado no ano (2026)'));
+      await tocar('Montar pedido sugerido');
+      // Leite em pó não tem preço: fica de fora; café (parecidos) e óleo (ruptura), 1 de cada.
+      const ultima = mockNavigate.mock.calls[mockNavigate.mock.calls.length - 1];
+      expect(ultima[0]).toBe('PedidoVenda');
+      expect(ultima[1].repetirItens.map((i: { produto: { id: string }; quantidade: number }) => [i.produto.id, i.quantidade])).toEqual([
+        ['cafe', 1],
+        ['o', 1],
+      ]);
+    });
+
+    it('a linha PARECIDOS abre a aba Mix com a lista inteira', async () => {
+      mockLeituraLigada = true;
+      mockLeitura.mockResolvedValue(LEITURA);
+      await abrirFicha();
+      await tocar('Café Serra 500 g');
+      expect(textos()).toContain('Clientes parecidos compram');
+    });
+
+    it('ERP começou dentro do ano: "Comprado desde 10/06", sem parecer o ano inteiro', async () => {
+      mockLeituraLigada = true;
+      mockLeitura.mockResolvedValue({ ...LEITURA, faturamento_desde: '2026-06-10', ano: { ...LEITURA.ano, parcial_desde: '2026-06-10', anterior: null, variacao: null } });
+      await abrirFicha();
+      expect(textos()).toContain('Comprado desde 10/06');
+      expect(textos()).toContain('início dos dados do ERP, sem o ano inteiro');
+      expect(textos()).not.toContain('Comprado no ano (2026)');
+    });
+
+    it('ligado: comprado no ano, variação, gráfico e a linha do trade que abre a aba Trade', async () => {
+      mockLeituraLigada = true;
+      mockLeitura.mockResolvedValue(LEITURA);
+      await abrirFicha();
+      expect(mockLeitura).toHaveBeenCalledWith('pdv-1');
+      expect(textos()).toContain('Comprado no ano (2026)');
+      expect(textos()).toContain('−18% vs. ano passado');
+      expect(textos()).toContain('Evolução das compras');
+      expect(textos()).toContain('Promotor esteve há 3 dias · 2 rupturas abertas');
+      await tocar('Execução do trade nesta loja');
+      expect(mockOcorrencias).toHaveBeenCalled();
+      expect(textos().some((x) => x.startsWith('Comprado no ano'))).toBe(false);
+    });
+
+    it('empresa sem trade: sem a linha do trade', async () => {
+      mockLeituraLigada = true;
+      mockTrade = false;
+      mockLeitura.mockResolvedValue({ ...LEITURA, trade: null });
+      await abrirFicha();
+      expect(textos()).toContain('Comprado no ano (2026)');
+      expect(textos()).not.toContain('Execução do trade nesta loja');
+    });
+
+    it('sem internet: mostra a última leitura guardada com a data', async () => {
+      mockLeituraLigada = true;
+      mockLeitura.mockResolvedValue({ ...LEITURA, doCache: true });
+      await abrirFicha();
+      expect(textos().some((x) => x.startsWith('Leitura de ') && x.endsWith('sem conexão agora'))).toBe(true);
+    });
+
+    it('Mix: "Clientes parecidos compram" com o motivo e o "+" que inclui no pedido', async () => {
+      mockSemVisita = true;
+      mockLeituraLigada = true;
+      mockLeitura.mockResolvedValue(LEITURA);
+      await abrirFicha();
+      await tocar('Mix');
+      expect(textos()).toContain('Clientes parecidos compram');
+      expect(textos()).toContain('8 de 10 lojas parecidas compram · nunca comprou');
+      expect(textos()).toContain('Produto só no ERP');
+      const mais = tela.root.findAll((n: ReactTestInstance) => typeof n.props.onPress === 'function' && typeof n.props.accessibilityLabel === 'string' && n.props.accessibilityLabel.startsWith('Incluir '));
+      // Só o item com produto no cadastro tem "+".
+      expect(mais.map((n) => n.props.accessibilityLabel)).toEqual(['Incluir Café Serra 500 g no pedido']);
+      await act(async () => {
+        mais[0].props.onPress();
+      });
+      expect(mockNavigate).toHaveBeenLastCalledWith('PedidoVenda', expect.objectContaining({ pontoVenda: { id: 'pdv-1', fantasia: CLIENTE.fantasia } }));
+    });
   });
 });
