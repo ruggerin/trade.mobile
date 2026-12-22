@@ -4,6 +4,12 @@ import {
   aplicarFila,
   concluiForaDaVisita,
   faltaParaConcluir,
+  noFiltroSemana,
+  proximaSexta,
+  resumoSemana,
+  suaSemanaLigada,
+  segundaDaSemana,
+  tituloFiltroSemana,
   resumoConclusao,
   rotuloAtraso,
   rotuloPrazo,
@@ -141,5 +147,56 @@ describe('etapa travada pelo gestor', () => {
     expect(travadaPeloGestor({ status: 'BLOQUEADA', travada_pelo_gestor: false })).toBe(false);
     expect(travadaPeloGestor({ status: 'BLOQUEADA' })).toBe(false);
     expect(travadaPeloGestor({ status: 'PENDENTE', travada_pelo_gestor: true })).toBe(false);
+  });
+});
+
+describe('Sua semana (docs/189 §3)', () => {
+  // HOJE = ter, 15/12/2026: semana de seg 14/12, sexta 18/12.
+  it('segunda da semana e próxima sexta', () => {
+    expect(segundaDaSemana(HOJE)).toBe('2026-12-14');
+    expect(segundaDaSemana('2026-12-20')).toBe('2026-12-14'); // domingo ainda é a semana de 14/12
+    expect(proximaSexta(HOJE)).toBe('2026-12-18');
+    expect(proximaSexta('2026-12-18')).toBe('2026-12-18');
+    expect(proximaSexta('2026-12-19')).toBe('2026-12-25'); // sábado: a sexta que vem
+  });
+
+  it('conta atrasadas, hoje, até sexta e feitas na semana', () => {
+    const abertas = [
+      acao({ id: 'a', prazo: '2026-12-12', atrasada: true }),
+      acao({ id: 'b', prazo: HOJE }),
+      acao({ id: 'c', prazo: '2026-12-17' }),
+      acao({ id: 'd', prazo: '2026-12-18' }),
+      acao({ id: 'e', prazo: '2026-12-21' }), // depois da sexta
+      acao({ id: 'f', prazo: null }),
+    ];
+    const concluidas = [
+      acao({ id: 'g', status: 'FEITA', feita_em: new Date(2026, 11, 14, 10, 0).toISOString() }),
+      acao({ id: 'h', status: 'FEITA', feita_em: new Date(2026, 11, 13, 18, 0).toISOString() }), // domingo anterior
+      acao({ id: 'i', status: 'CANCELADA', feita_em: new Date(2026, 11, 15, 8, 0).toISOString() }),
+    ];
+    expect(resumoSemana(abertas, concluidas, HOJE)).toEqual([
+      { filtro: 'atrasadas', valor: 1, rotulo: 'atrasada' },
+      { filtro: 'hoje', valor: 1, rotulo: 'hoje' },
+      { filtro: 'ate_sexta', valor: 2, rotulo: 'até sexta' },
+      { filtro: 'feitas', valor: 1, rotulo: 'feitas' },
+    ]);
+    expect(abertas.filter((a) => noFiltroSemana(a, 'ate_sexta', HOJE)).map((a) => a.id)).toEqual(['c', 'd']);
+    expect(resumoSemana([], [], HOJE).map((c) => c.valor)).toEqual([0, 0, 0, 0]);
+  });
+
+  it('título do filtro ativo', () => {
+    expect(tituloFiltroSemana('ate_sexta', 2)).toBe('Até sexta · 2');
+    expect(tituloFiltroSemana('feitas', 3)).toBe('Feitas nesta semana · 3');
+  });
+});
+
+describe('faixa "Sua semana" atrás de PLANO_ACAO_SUA_SEMANA (docs/189 §3)', () => {
+  it('só aparece com o parâmetro ligado na empresa', () => {
+    expect(suaSemanaLigada({ empresa: { plano_acao_sua_semana: true } })).toBe(true);
+    expect(suaSemanaLigada({ empresa: { plano_acao_sua_semana: false } })).toBe(false);
+    // API antiga (campo ausente) ou sem empresa: a tela de antes.
+    expect(suaSemanaLigada({ empresa: {} })).toBe(false);
+    expect(suaSemanaLigada({ empresa: null })).toBe(false);
+    expect(suaSemanaLigada(null)).toBe(false);
   });
 });

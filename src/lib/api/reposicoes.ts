@@ -36,6 +36,20 @@ export interface Reposicao {
   concluida_por: { id: string; nome: string } | null;
   tem_foto: boolean;
   itens: ItemReposicao[];
+  /**
+   * Onde encaixar a visita extra na rota de hoje (docs/189 §4, REPOSICAO_SUGERIR_ENCAIXE): a API
+   * manda só para o promotor, sobre a rota dele. Ausente = parâmetro desligado (ou API antiga);
+   * null = sem sugestão (loja sem coordenadas, rota sem coordenadas ou loja já na rota).
+   */
+  encaixe?: EncaixeReposicao | null;
+}
+
+export interface EncaixeReposicao {
+  depois_de: number;
+  antes_de: number | null;
+  km_a_mais: number;
+  /** "entre a 2ª e a 3ª loja · +1,8 km" */
+  texto: string;
 }
 
 export interface MotivoReposicao {

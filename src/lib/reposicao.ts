@@ -200,3 +200,13 @@ export function seloReposicaoDoPedido(r: ResumoReposicaoPedido): { nivel: 'ok' |
   if (r.atrasada) return { nivel: 'impede', texto: 'Reposição atrasada' };
   return { nivel: 'avisa', texto: r.prazo ? `Repor até ${r.prazo.slice(8, 10)}/${r.prazo.slice(5, 7)}` : 'Reposição pendente' };
 }
+
+/**
+ * Linha da sugestão de encaixe no card da visita extra (docs/189 §4, protótipo "Rota de hoje"):
+ * "Fora da rota: o app sugere encaixar entre a 2ª e a 3ª loja · +1,8 km." Só sugestão; sem
+ * encaixe (parâmetro desligado, sem coordenadas), nada muda no card.
+ */
+export function textoEncaixe(r: Pick<Reposicao, 'status' | 'encaixe'>): string | null {
+  if (r.status !== 'ABERTA' || !r.encaixe?.texto) return null;
+  return `Fora da rota: o app sugere encaixar ${r.encaixe.texto}.`;
+}

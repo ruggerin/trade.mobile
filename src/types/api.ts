@@ -27,6 +27,8 @@ export interface Empresa {
   carteira_priorizada?: boolean;
   // "Minhas ações": etapas de plano de ação com o usuário (docs/172 §3, PLANO_ACAO_NO_APP).
   plano_acao_no_app?: boolean;
+  // Faixa "Sua semana" em Minhas ações (docs/189 §3, PLANO_ACAO_SUA_SEMANA). Ausente = desligada.
+  plano_acao_sua_semana?: boolean;
   // Planogramas (tarefa #603, PLANOGRAMA_HABILITADO): false = some a aba e o atalho da Agenda. Ausente = ligado.
   planograma_habilitado?: boolean;
   // Material de apoio (tarefa #604, MATERIAL_APOIO_HABILITADO): true = entrada no app. Ausente = desligado.
