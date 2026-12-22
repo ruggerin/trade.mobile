@@ -18,13 +18,19 @@ import { buscarLeituraCliente, buscarLeituraClienteHabilitada, type CompradoNoAn
 import {
   barrasDaEvolucao,
   motivoDoParecido,
+  notaDoMesParcial,
+  oportunidadesDoCliente,
+  produtosDasOportunidades,
+  rotuloCompradoNoAno,
   rotuloCurtoDoMes,
   situacaoDoParecido,
   subDosParecidos,
   temEvolucao,
   textoExecucaoTrade,
+  textoPeriodoAno,
   textoVariacaoAno,
 } from './leituraCliente';
+import type { MixCliente, OcorrenciaTrade, ProdutoFicha } from './api/fichaCliente';
 
 const ANO: CompradoNoAno = { ano: 2026, de: '2026-01-01', ate: '2026-12-17', anterior_de: '2025-01-01', anterior_ate: '2025-12-17', atual: 2800, anterior: 1500, minimo_pct: 3000, variacao: { tipo: 'diferenca', valor: 1300 } };
 
@@ -44,6 +50,27 @@ describe('comprado no ano', () => {
   it('sem o ano passado inteiro ou sem dado do ERP: não compara', () => {
     expect(textoVariacaoAno({ ...ANO, anterior: null, variacao: null }).texto).toBe('sem o ano passado inteiro para comparar');
     expect(textoVariacaoAno({ ...ANO, atual: null, anterior: null, variacao: null }).texto).toBe('o ERP ainda não mandou as compras');
+  });
+});
+
+describe('ano parcial: o ERP começou a mandar dados dentro do ano', () => {
+  const PARCIAL: CompradoNoAno = { ...ANO, parcial_desde: '2026-06-10', anterior: null, variacao: null };
+  it('diz desde quando, em vez de parecer o ano inteiro', () => {
+    expect(rotuloCompradoNoAno(ANO)).toBe('Comprado no ano (2026)');
+    expect(rotuloCompradoNoAno(PARCIAL)).toBe('Comprado desde 10/06');
+    expect(textoVariacaoAno(PARCIAL)).toEqual({ texto: 'início dos dados do ERP, sem o ano inteiro', tom: 'neutro' });
+    expect(textoPeriodoAno(PARCIAL)).toBe('de 10/06 a 17/12: o ERP só manda as compras desde 10/06/2026');
+    expect(textoPeriodoAno(ANO)).toBe('de 01/01 a 17/12, contra o mesmo período de 2025');
+  });
+  it('o mês do primeiro dado, só em parte, ganha a nota do gráfico', () => {
+    const meses = [
+      { mes: '2026-05', rotulo: 'mai/26', valor: null, ano_anterior: null, parcial: false },
+      { mes: '2026-06', rotulo: 'jun/26', valor: 300, ano_anterior: null, parcial: true },
+    ];
+    expect(notaDoMesParcial(meses, '2026-06-10')).toBe('jun/26 só tem as compras a partir de 10/06 (início dos dados do ERP)');
+    expect(notaDoMesParcial(meses.map((m) => ({ ...m, parcial: false })), '2026-06-10')).toBeNull();
+    // Cache antigo, sem o campo: nada de nota.
+    expect(notaDoMesParcial([{ mes: '2026-06', rotulo: 'jun/26', valor: 300, ano_anterior: null }], '2026-06-10')).toBeNull();
   });
 });
 
@@ -114,5 +141,47 @@ describe('API e parâmetro', () => {
     mockGet.mockRejectedValue({ isAxiosError: true });
     mockLer.mockResolvedValue({ gerado_em: 'ontem' });
     expect(await buscarLeituraCliente('pdv-1')).toEqual({ gerado_em: 'ontem', doCache: true });
+  });
+});
+
+describe('oportunidades neste cliente (Resumo, protótipo V1)', () => {
+  const prod = (id: string, descricao: string, extra: Partial<ProdutoFicha> = {}): ProdutoFicha => ({ id, descricao, codigo_barras: null, codigo_externo: null, preco_tabela: 10, desconto_maximo_pct: null, ativo: true, ...extra });
+  const OLEO = prod('o', 'Óleo 900 ml');
+  const CAFE = prod('c', 'Café 500 g');
+  const ARROZ = prod('a', 'Arroz 5 kg');
+  const MIX: MixCliente = {
+    sortimento_total: 60, comprando: 23, percentual: 38, dias_parou: 45, janela_dias: 365, compra_sempre: [],
+    parou_de_comprar: [
+      { produto: OLEO, ultima_compra: '2026-10-06', dias_desde_ultima: 72, compras: 9, frequencia_dias: 30 },
+      { produto: prod('s', 'Sem preço', { preco_tabela: null }), ultima_compra: '2026-10-01', dias_desde_ultima: 77, compras: 2, frequencia_dias: null },
+    ],
+    nunca_comprou: [], parou_total: 5,
+  };
+  const PARECIDOS: ParecidosCompram = {
+    criterio: 'classe_ramo', total_parecidas: 10, abaixo_do_minimo: false, rede_compra_pct: 60, total_produtos: 3,
+    itens: [{ descricao: 'Café 500 g', lojas: 8, parecidas_pct: 80, situacao: 'fora_do_mix', produto: CAFE }, { descricao: 'Só no ERP', lojas: 6, parecidas_pct: 60, situacao: 'nunca', produto: null }],
+  };
+  const ruptura = (produto: ProdutoFicha | null, visita_em: string | null, promotor: string | null = null): OcorrenciaTrade => ({ id: `r-${produto?.id}`, tipo: 'RUPTURA', tipo_registro: 'Ruptura', icone: null, produto, observacao: null, promotor, visita_em, ocorrido_em: null });
+  const AGORA = new Date(2026, 11, 17, 15, 0);
+
+  it('PAROU, PARECIDOS e RUPTURA, o primeiro de cada, com o motivo', () => {
+    const r = oportunidadesDoCliente({ mix: MIX, parecidos: PARECIDOS, ocorrencias: [ruptura(ARROZ, new Date(2026, 11, 16, 10).toISOString())] }, AGORA);
+    expect(r).toEqual([
+      { tipo: 'parou', etiqueta: 'PAROU', titulo: 'Óleo 900 ml', sub: 'comprava a cada 30 dias · última há 72 dias', total: 5 },
+      { tipo: 'parecidos', etiqueta: 'PARECIDOS', titulo: 'Café 500 g', sub: '8 de 10 lojas parecidas compram', total: 3 },
+      { tipo: 'ruptura', etiqueta: 'RUPTURA', titulo: 'Arroz 5 kg em falta na gôndola', sub: 'apontado pelo promotor ontem', total: 1 },
+    ]);
+  });
+
+  it('sem dado de uma fonte, aquela linha não aparece; alerta que não é ruptura não conta', () => {
+    const alerta: OcorrenciaTrade = { ...ruptura(ARROZ, null), tipo: 'ALERTA' };
+    expect(oportunidadesDoCliente({ mix: undefined, parecidos: { ...PARECIDOS, total_parecidas: 0 }, ocorrencias: [alerta, ruptura(null, null)] }, AGORA)).toEqual([]);
+    expect(oportunidadesDoCliente({ ocorrencias: [ruptura(ARROZ, null, 'Paulo')] }, AGORA)[0].sub).toBe('apontado por Paulo');
+  });
+
+  it('Montar pedido sugerido: produtos das três leituras, sem repetir e só os que entram no pedido', () => {
+    const podeIncluir = (p: ProdutoFicha | null) => !!p && p.ativo && p.preco_tabela !== null && p.preco_tabela > 0;
+    const r = produtosDasOportunidades({ mix: MIX, parecidos: PARECIDOS, ocorrencias: [ruptura(ARROZ, null), ruptura(OLEO, null)] }, podeIncluir);
+    expect(r.map((p) => p.id)).toEqual(['o', 'c', 'a']);
   });
 });

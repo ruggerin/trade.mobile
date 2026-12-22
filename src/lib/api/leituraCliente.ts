@@ -22,6 +22,8 @@ export interface CompradoNoAno {
   anterior_ate: string;
   /** null = o ERP ainda não manda dados (nunca zero inventado). */
   atual: number | null;
+  /** O ERP começou a mandar dados depois de 1º/jan: `atual` só soma desta data (AAAA-MM-DD) em diante. */
+  parcial_desde?: string | null;
   /** null = o ERP não mandava dados no começo da janela do ano passado. */
   anterior: number | null;
   minimo_pct: number;
@@ -33,6 +35,9 @@ export interface MesCompras {
   rotulo: string;
   valor: number | null;
   ano_anterior: number | null;
+  /** O mês do primeiro dado do ERP, que não começa no dia 1º: só parte do mês. Opcionais: cache antigo não tem. */
+  parcial?: boolean;
+  ano_anterior_parcial?: boolean;
 }
 
 export interface ItemParecido {

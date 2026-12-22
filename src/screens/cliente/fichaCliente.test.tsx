@@ -468,6 +468,51 @@ describe('ficha do cliente', () => {
       await abrirFicha();
       expect(mockLeitura).not.toHaveBeenCalled();
       expect(textos().some((x) => x.startsWith('Comprado no ano'))).toBe(false);
+      expect(textos()).not.toContain('Oportunidades neste cliente');
+      expect(textos()).not.toContain('Mix comprado');
+    });
+
+    it('Resumo do protótipo V1: Comprado no ano na grade e Oportunidades com PAROU, PARECIDOS e RUPTURA', async () => {
+      mockSemVisita = true;
+      mockLeituraLigada = true;
+      mockLeitura.mockResolvedValue(LEITURA);
+      mockOcorrencias.mockResolvedValue({ ocorrencias: [rupturaDe(OLEO)], dias: 30, ciente_disponivel: false });
+      await abrirFicha();
+      const t = textos();
+      // Grade: última compra, ticket médio, mix comprado e comprado no ano, nessa ordem.
+      const ordem = ['Última compra', 'Ticket médio', 'Mix comprado', 'Comprado no ano (2026)'].map((x) => t.indexOf(x));
+      expect(ordem.every((i) => i >= 0)).toBe(true);
+      expect([...ordem].sort((x, y) => x - y)).toEqual(ordem);
+      expect(t).toContain('1 de 4');
+      expect(t).toContain('Oportunidades neste cliente');
+      expect(t).toEqual(expect.arrayContaining(['PAROU', 'Leite em pó', 'PARECIDOS', 'Café Serra 500 g', '8 de 10 lojas parecidas compram', 'RUPTURA', 'Óleo 900 ml em falta na gôndola']));
+      // A oportunidade vem antes da linha do trade e depois da grade.
+      expect(t.indexOf('Oportunidades neste cliente')).toBeGreaterThan(t.indexOf('Comprado no ano (2026)'));
+      await tocar('Montar pedido sugerido');
+      // Leite em pó não tem preço: fica de fora; café (parecidos) e óleo (ruptura), 1 de cada.
+      const ultima = mockNavigate.mock.calls[mockNavigate.mock.calls.length - 1];
+      expect(ultima[0]).toBe('PedidoVenda');
+      expect(ultima[1].repetirItens.map((i: { produto: { id: string }; quantidade: number }) => [i.produto.id, i.quantidade])).toEqual([
+        ['cafe', 1],
+        ['o', 1],
+      ]);
+    });
+
+    it('a linha PARECIDOS abre a aba Mix com a lista inteira', async () => {
+      mockLeituraLigada = true;
+      mockLeitura.mockResolvedValue(LEITURA);
+      await abrirFicha();
+      await tocar('Café Serra 500 g');
+      expect(textos()).toContain('Clientes parecidos compram');
+    });
+
+    it('ERP começou dentro do ano: "Comprado desde 10/06", sem parecer o ano inteiro', async () => {
+      mockLeituraLigada = true;
+      mockLeitura.mockResolvedValue({ ...LEITURA, faturamento_desde: '2026-06-10', ano: { ...LEITURA.ano, parcial_desde: '2026-06-10', anterior: null, variacao: null } });
+      await abrirFicha();
+      expect(textos()).toContain('Comprado desde 10/06');
+      expect(textos()).toContain('início dos dados do ERP, sem o ano inteiro');
+      expect(textos()).not.toContain('Comprado no ano (2026)');
     });
 
     it('ligado: comprado no ano, variação, gráfico e a linha do trade que abre a aba Trade', async () => {

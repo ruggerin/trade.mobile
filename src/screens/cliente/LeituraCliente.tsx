@@ -7,6 +7,8 @@ import {
   barrasDaEvolucao,
   descricaoDaEvolucao,
   motivoDoParecido,
+  notaDoMesParcial,
+  type Oportunidade,
   rotuloCurtoDoMes,
   situacaoDoParecido,
   subDosParecidos,
@@ -14,42 +16,38 @@ import {
   textoDataDaLeitura,
   textoExecucaoTrade,
   textoPeriodoAno,
-  textoVariacaoAno,
+  type TipoOportunidade,
 } from '../../lib/leituraCliente';
-import { formatarMoeda } from '../../lib/pedidoVenda';
 import { cores, espaco, raio, tipografia } from '../../theme';
 import { podeIncluir } from './AbaTrade';
 
-// Leitura comercial na ficha do cliente (docs/188, protótipo V1): "Comprado no ano" com a evolução
-// das compras no Resumo, a linha "Execução do trade nesta loja" e o grupo "Clientes parecidos
-// compram" na aba Mix. Atrás de CLIENTE_LEITURA_COMERCIAL_APP; sem internet, a última leitura
+// Leitura comercial na ficha do cliente (docs/188, protótipo V1): no Resumo, "Comprado no ano" na
+// grade de indicadores, a evolução das compras, "Oportunidades neste cliente" (PAROU, PARECIDOS,
+// RUPTURA e "Montar pedido sugerido") e a linha "Execução do trade nesta loja"; a lista inteira de
+// "Clientes parecidos compram" fica na aba Mix. Atrás de CLIENTE_LEITURA_COMERCIAL_APP; sem internet, a última leitura
 // guardada com a data dela.
 
 const ALTURA = 84;
 
-const COR_TOM = { alta: cores.sucessoTexto, queda: cores.erroTexto, neutro: cores.textoSecundario } as const;
-
-/** Resumo: comprado no ano × ano passado e o gráfico dos 12 meses fechados com o ano anterior. */
-export function CompradoNoAno({ leitura }: { leitura: LeituraCliente }) {
-  const variacao = textoVariacaoAno(leitura.ano);
+/**
+ * Resumo: "Evolução das compras" (12 meses fechados com o ano anterior), abaixo dos indicadores — o
+ * "Comprado no ano" é um dos indicadores da grade, como no protótipo. O mês do primeiro dado do ERP,
+ * quando só tem parte do mês, sai mais claro e com a nota embaixo.
+ */
+export function EvolucaoDasCompras({ leitura }: { leitura: LeituraCliente }) {
   const barras = barrasDaEvolucao(leitura.meses, ALTURA);
   const comGrafico = temEvolucao(leitura.meses);
+  const nota = notaDoMesParcial(leitura.meses, leitura.faturamento_desde);
+  if (!comGrafico && !leitura.doCache) return null;
   return (
-    <View style={s.cartao} accessibilityLabel="Comprado no ano">
+    <View style={s.cartao} accessibilityLabel="Evolução das compras">
       {!!leitura.doCache && (
         <View style={s.cache}>
           <MaterialCommunityIcons name="cloud-off-outline" size={14} color={cores.textoSecundario} />
           <Text style={s.cacheTexto}>{`${textoDataDaLeitura(leitura.gerado_em)} · sem conexão agora`}</Text>
         </View>
       )}
-      <Text style={s.rotulo}>{`Comprado no ano (${leitura.ano.ano})`}</Text>
-      <Text style={s.valor} numberOfLines={1} adjustsFontSizeToFit>
-        {leitura.ano.atual === null ? '—' : formatarMoeda(leitura.ano.atual)}
-      </Text>
-      <Text style={[s.variacao, { color: COR_TOM[variacao.tom] }]}>{variacao.texto}</Text>
-      <Text style={s.sub}>{textoPeriodoAno(leitura.ano)}</Text>
-
-      {comGrafico && (
+      {comGrafico ? (
         <>
           <View style={s.linhaEntre}>
             <Text style={s.titulo}>Evolução das compras</Text>
@@ -63,8 +61,8 @@ export function CompradoNoAno({ leitura }: { leitura: LeituraCliente }) {
           <View style={s.grafico} accessible accessibilityRole="image" accessibilityLabel={descricaoDaEvolucao(leitura.meses)}>
             {leitura.meses.map((m, i) => (
               <View key={m.mes} style={s.coluna}>
-                <View style={[s.barra, { height: barras[i].anterior, backgroundColor: cores.primariaBorda }]} />
-                <View style={[s.barra, { height: barras[i].atual, backgroundColor: cores.primaria }]} />
+                <View style={[s.barra, { height: barras[i].anterior, backgroundColor: cores.primariaBorda }, m.ano_anterior_parcial && s.parcial]} />
+                <View style={[s.barra, { height: barras[i].atual, backgroundColor: cores.primaria }, m.parcial && s.parcial]} />
               </View>
             ))}
           </View>
@@ -76,7 +74,69 @@ export function CompradoNoAno({ leitura }: { leitura: LeituraCliente }) {
             ))}
           </View>
           <Text style={s.sub}>{`Faturado pelo ERP, sem devoluções · ${leitura.meses[0]?.rotulo ?? ''} a ${leitura.meses[leitura.meses.length - 1]?.rotulo ?? ''}`}</Text>
+          {!!nota && <Text style={s.sub}>{nota}</Text>}
         </>
+      ) : (
+        <Text style={s.sub}>O ERP ainda não mandou compras deste cliente.</Text>
+      )}
+      <Text style={s.sub}>{`Comprado no ano: ${textoPeriodoAno(leitura.ano)}`}</Text>
+    </View>
+  );
+}
+
+const COR_ETIQUETA: Record<TipoOportunidade, { fundo: string; texto: string }> = {
+  parou: { fundo: cores.acentoClaro, texto: cores.acentoTexto },
+  parecidos: { fundo: cores.primariaClara, texto: cores.primariaTexto },
+  ruptura: { fundo: cores.erroFundo, texto: cores.erroTexto },
+};
+
+/**
+ * Resumo: "Oportunidades neste cliente" (protótipo V1) — o primeiro item de PAROU, PARECIDOS e
+ * RUPTURA; a linha abre a aba com a lista inteira. "Montar pedido sugerido" abre um pedido novo com os
+ * produtos dessas leituras (1 de cada).
+ */
+export function OportunidadesDoCliente({
+  oportunidades,
+  onAbrir,
+  onMontarPedido,
+}: {
+  oportunidades: Oportunidade[];
+  onAbrir: ((tipo: TipoOportunidade) => void) | null;
+  onMontarPedido: (() => void) | null;
+}) {
+  if (oportunidades.length === 0) return null;
+  return (
+    <View style={[s.cartao, { gap: espaco.sm }]} accessibilityLabel="Oportunidades neste cliente">
+      <Text style={s.titulo}>Oportunidades neste cliente</Text>
+      {oportunidades.map((o) => {
+        const cor = COR_ETIQUETA[o.tipo];
+        const resto = o.total - 1;
+        return (
+          <Pressable
+            key={o.tipo}
+            style={({ pressed }) => [s.oportunidade, pressed && !!onAbrir && { opacity: 0.85 }]}
+            onPress={onAbrir ? () => onAbrir(o.tipo) : undefined}
+            disabled={!onAbrir}
+            accessibilityRole={onAbrir ? 'button' : undefined}
+            accessibilityLabel={`${o.etiqueta}: ${o.titulo}`}
+          >
+            <View style={[s.etiqueta, { backgroundColor: cor.fundo }]}>
+              <Text style={[s.etiquetaTexto, { color: cor.texto }]}>{o.etiqueta}</Text>
+            </View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={s.linhaNome} numberOfLines={2}>
+                {o.titulo}
+              </Text>
+              <Text style={s.sub}>{o.sub}</Text>
+              {resto > 0 && <Text style={s.sub}>{resto === 1 ? 'e mais 1' : `e mais ${resto}`}</Text>}
+            </View>
+          </Pressable>
+        );
+      })}
+      {!!onMontarPedido && (
+        <Pressable style={({ pressed }) => [s.montar, pressed && { opacity: 0.85 }]} onPress={onMontarPedido} accessibilityRole="button">
+          <Text style={s.montarTexto}>Montar pedido sugerido</Text>
+        </Pressable>
       )}
     </View>
   );
@@ -173,5 +233,11 @@ const s = StyleSheet.create({
   grupoTitulo: { fontSize: 14, fontWeight: '700' },
   linha: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: espaco.md, paddingVertical: 9, borderTopWidth: 1, borderTopColor: cores.divisor },
   linhaNome: { fontSize: 13, fontWeight: '600', color: cores.texto },
+  parcial: { opacity: 0.45 },
+  oportunidade: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, minHeight: 44 },
+  etiqueta: { borderRadius: raio.sm, paddingHorizontal: 6, paddingVertical: 2, marginTop: 1 },
+  etiquetaTexto: { fontSize: 10, fontWeight: '700' },
+  montar: { minHeight: 44, borderRadius: raio.md, backgroundColor: cores.primariaClara, alignItems: 'center', justifyContent: 'center', marginTop: 2 },
+  montarTexto: { fontSize: 14, fontWeight: '600', color: cores.primariaTexto },
   mais: { width: 40, height: 40, borderRadius: 20, backgroundColor: cores.primaria, alignItems: 'center', justifyContent: 'center' },
 });
