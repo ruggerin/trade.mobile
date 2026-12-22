@@ -87,11 +87,11 @@ describe('AbaMixVisita', () => {
 
   it('o "+" separa a embalagem do item', () => {
     const { raiz, onMais } = renderMix();
-    act(() => porRotulo(raiz, 'Adicionar FD 6 de Arroz 5 kg ao pedido')[0].props.onPress());
+    act(() => porRotulo(raiz, 'Adicionar ao pedido: FD 6 de Arroz 5 kg')[0].props.onPress());
     expect(onMais).toHaveBeenCalledWith(linhas[0], fd6);
   });
 
-  it('item separado mostra a quantidade e "Remover"; o que já está no pedido mostra o selo', () => {
+  it('o "+ FD 6" alterna como no protótipo: separado vira "No pedido" e tocar de novo remove', () => {
     const separacao = somarNaSeparacao(somarNaSeparacao({}, { id: 'arroz', descricao: 'Arroz 5 kg', codigo: '7104' }, fd6), { id: 'arroz', descricao: 'Arroz 5 kg', codigo: '7104' }, fd6);
     const { raiz, onRemover } = renderMix({ separacao, noPedido: new Set(['feijao']) });
     const t = textos(raiz);
@@ -99,8 +99,10 @@ describe('AbaMixVisita', () => {
     expect(t).toContain('1 separado para o pedido da visita');
     expect(t).toContain('No pedido');
     expect(porRotulo(raiz, /Feijão/)).toHaveLength(0);
-    act(() => porRotulo(raiz, 'Remover Arroz 5 kg da separação')[0].props.onPress());
+    act(() => porRotulo(raiz, 'Remover do pedido: Arroz 5 kg')[0].props.onPress());
     expect(onRemover).toHaveBeenCalledWith('arroz');
+    // Separado não soma outra embalagem: o botão é o "No pedido" que remove.
+    expect(porRotulo(raiz, /^Adicionar ao pedido: FD 6 de Arroz/)).toHaveLength(0);
   });
 
   it('com o pedido da visita emitido o "+" some', () => {

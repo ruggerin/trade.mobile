@@ -105,7 +105,17 @@ import { descreverEmbalagem } from '../lib/embalagem';
 import { useDescarteVisita } from '../lib/useDescarteVisita';
 import { useReenvioAutorizado } from '../lib/useReenvioAutorizado';
 import { avisoPedidoInicial, paramsPedidoDaVisita } from '../lib/navegacaoVendedor';
-import { avisoSeparacao, comSeparacao, podeSeparar, somarNaSeparacao, tirarDaSeparacao, type EmbalagemDoMix, type Oportunidade } from '../lib/sinergiaVisita';
+import {
+  avisoSeparacao,
+  avisoSeparacaoNoEncerramento,
+  botaoPedidoComSeparacao,
+  comSeparacao,
+  podeSeparar,
+  somarNaSeparacao,
+  tirarDaSeparacao,
+  type EmbalagemDoMix,
+  type Oportunidade,
+} from '../lib/sinergiaVisita';
 import { useSinergiaVisita } from '../lib/useSinergiaVisita';
 import { AbaMixVisita } from '../components/visita/AbaMixVisita';
 import { CartaoOportunidades } from '../components/visita/CartaoOportunidades';
@@ -1174,6 +1184,25 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
   // Finalizar com formulário em andamento (docs/99): avisa e deixa escolher. Formulário
   // obrigatório continua travando pelo próprio "Finalizar visita" (a pendência segue aberta).
   function pedirFinalizar() {
+    // Separação da visita (docs/187) sem pedido emitido com ela: avisa antes de encerrar, senão os
+    // itens ficavam perdidos no aparelho e o desfecho não sabia deles.
+    const semPedido = vendedor ? avisoSeparacaoNoEncerramento(sinergia.separacao, vv.pedido.estado) : null;
+    if (semPedido) {
+      Alert.alert(semPedido.titulo, semPedido.texto, [
+        ...(semPedido.podeEmitir ? [{ text: 'Emitir pedido', onPress: () => abrirPedidoDaVisita(null) }] : []),
+        {
+          text: 'Encerrar sem eles',
+          style: 'destructive' as const,
+          onPress: () => void sinergia.mudarSeparacao(() => ({})).then(seguirFinalizar),
+        },
+        { text: 'Voltar', style: 'cancel' as const },
+      ]);
+      return;
+    }
+    seguirFinalizar();
+  }
+
+  function seguirFinalizar() {
     if (rascunhos.length === 0) {
       setFinalizarAberto(true);
       return;
@@ -1697,6 +1726,7 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
               pedido={vv.pedido}
               onAbrir={() => abrirPedidoDaVisita(null)}
               aviso={[avisoPedidoInicial(pedidoInicial, vv.pedido.estado), avisoSeparacao(sinergia.separacao, vv.pedido.estado)].filter(Boolean).join(' ') || null}
+              botao={botaoPedidoComSeparacao(vv.pedido, sinergia.separacao)}
             />
           </>
         )}

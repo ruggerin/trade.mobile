@@ -34,7 +34,9 @@ export function AbaMixVisita({
   carregando: boolean;
   erro: ErroDaAba;
   semSortimento: boolean;
+  /** "+ FD 6": separa uma embalagem. */
   onMais: (l: LinhaMixVisita, emb: EmbalagemDoMix) => void;
+  /** "No pedido" tocado de novo: tira o item da separação. */
   onRemover: (produtoId: string) => void;
   onTentar: () => void;
 }) {
@@ -71,7 +73,7 @@ export function AbaMixVisita({
           {podeSeparar
             ? separados
               ? `${separados} ${separados === 1 ? 'separado' : 'separados'} para o pedido da visita`
-              : 'Toque no "+" para separar a embalagem no pedido da visita'
+              : 'Toque no "+" para separar a embalagem no pedido da visita; tocar de novo remove'
             : 'O pedido desta visita já foi emitido. Para mudar, abra o pedido.'}
         </Text>
         <View style={s.legenda} accessibilityLabel="Legenda do mix">
@@ -100,9 +102,6 @@ export function AbaMixVisita({
               {!!sep && (
                 <View style={s.separadoLinha}>
                   <Text style={s.separadoTexto}>{`${embalagensSeparadas(sep)} × ${sep.embalagem} no pedido da visita`}</Text>
-                  <Pressable onPress={() => onRemover(l.produtoId)} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Remover ${l.descricao} da separação`}>
-                    <Text style={s.remover}>Remover</Text>
-                  </Pressable>
                 </View>
               )}
             </View>
@@ -111,13 +110,15 @@ export function AbaMixVisita({
                 <Text style={s.noPedidoTexto}>No pedido</Text>
               </View>
             ) : podeSeparar ? (
+              // Alterna como no protótipo V1: "+ FD 6" separa, "No pedido" tocado de novo remove.
               <Pressable
                 style={({ pressed }) => [sep ? s.maisContorno : s.mais, pressed && { opacity: 0.85 }]}
-                onPress={() => onMais(l, emb)}
+                onPress={() => (sep ? onRemover(l.produtoId) : onMais(l, emb))}
                 accessibilityRole="button"
-                accessibilityLabel={`Adicionar ${emb.rotulo} de ${l.descricao} ao pedido`}
+                accessibilityState={{ selected: !!sep }}
+                accessibilityLabel={sep ? `Remover do pedido: ${l.descricao}` : `Adicionar ao pedido: ${emb.rotulo} de ${l.descricao}`}
               >
-                <Text style={sep ? s.maisContornoTexto : s.maisTexto}>{`+ ${emb.rotulo}`}</Text>
+                <Text style={sep ? s.maisContornoTexto : s.maisTexto}>{sep ? 'No pedido' : `+ ${emb.rotulo}`}</Text>
               </Pressable>
             ) : null}
           </View>
@@ -145,7 +146,6 @@ const s = StyleSheet.create({
   embalagem: { fontSize: 12, color: cores.textoSecundario },
   separadoLinha: { flexDirection: 'row', alignItems: 'center', gap: espaco.md, marginTop: 2 },
   separadoTexto: { fontSize: 12, fontWeight: '700', color: cores.primariaEscura },
-  remover: { fontSize: 12, fontWeight: '700', color: cores.erroTexto },
   mais: { minWidth: 76, height: 38, paddingHorizontal: espaco.md, borderRadius: raio.sm, backgroundColor: cores.primaria, alignItems: 'center', justifyContent: 'center' },
   maisTexto: { fontSize: 13, fontWeight: '700', color: cores.onPrimaria },
   maisContorno: { minWidth: 76, height: 38, paddingHorizontal: espaco.md, borderRadius: raio.sm, borderWidth: 1, borderColor: cores.primaria, backgroundColor: cores.fundoCard, alignItems: 'center', justifyContent: 'center' },
