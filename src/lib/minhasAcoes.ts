@@ -259,3 +259,67 @@ export function acoesNaLoja<T extends Pick<MinhaAcao, 'ponto_venda'>>(acoes: T[]
   if (!lojaId) return [];
   return acoes.filter((a) => a.ponto_venda?.id === lojaId);
 }
+
+// ------------------------------------------------------------------ "Sua semana" (docs/189 §3)
+
+/** Filtro da faixa "Sua semana": cada número, tocado, filtra a lista. */
+export type FiltroSemana = 'atrasadas' | 'hoje' | 'ate_sexta' | 'feitas';
+
+function isoDe(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Segunda-feira da semana de `hoje` (AAAA-MM-DD). */
+export function segundaDaSemana(hoje: string): string {
+  const d = dataDe(hoje);
+  const desde = (d.getDay() + 6) % 7; // seg = 0 ... dom = 6
+  return isoDe(new Date(d.getFullYear(), d.getMonth(), d.getDate() - desde));
+}
+
+/** A sexta que vem (ou hoje, se for sexta). No sábado e no domingo, a sexta da semana seguinte. */
+export function proximaSexta(hoje: string): string {
+  const d = dataDe(hoje);
+  const faltam = (5 - d.getDay() + 7) % 7;
+  return isoDe(new Date(d.getFullYear(), d.getMonth(), d.getDate() + faltam));
+}
+
+/** Dia local (AAAA-MM-DD) de um instante ISO, no fuso do aparelho. */
+function diaLocalDe(iso: string): string {
+  return isoDe(new Date(iso));
+}
+
+/** A etapa entra no filtro? `feitas` olha as concluídas; o resto, as abertas. */
+export function noFiltroSemana(a: Pick<MinhaAcao, 'prazo' | 'atrasada' | 'status' | 'feita_em'>, filtro: FiltroSemana, hoje: string): boolean {
+  if (filtro === 'feitas') return a.status === 'FEITA' && !!a.feita_em && diaLocalDe(a.feita_em) >= segundaDaSemana(hoje);
+  if (a.status === 'FEITA' || a.status === 'CANCELADA') return false;
+  const grupo = grupoDoPrazo(a, hoje);
+  if (filtro === 'atrasadas') return grupo === 'atrasadas';
+  if (filtro === 'hoje') return grupo === 'hoje';
+  return grupo === 'proximos' && a.prazo !== null && a.prazo <= proximaSexta(hoje);
+}
+
+/**
+ * Os quatro números do topo de Minhas ações (protótipo #470, "Sua semana"): atrasadas, hoje, até
+ * sexta (depois de hoje, até a sexta) e feitas na semana (de segunda até agora). Só contagem, sem IA,
+ * com o que está no aparelho: funciona sem internet.
+ */
+export function resumoSemana(
+  abertas: Pick<MinhaAcao, 'prazo' | 'atrasada' | 'status' | 'feita_em'>[],
+  concluidas: Pick<MinhaAcao, 'prazo' | 'atrasada' | 'status' | 'feita_em'>[],
+  hoje: string,
+): { filtro: FiltroSemana; valor: number; rotulo: string }[] {
+  const conta = (lista: typeof abertas, f: FiltroSemana) => lista.filter((a) => noFiltroSemana(a, f, hoje)).length;
+  const atrasadas = conta(abertas, 'atrasadas');
+  return [
+    { filtro: 'atrasadas', valor: atrasadas, rotulo: atrasadas === 1 ? 'atrasada' : 'atrasadas' },
+    { filtro: 'hoje', valor: conta(abertas, 'hoje'), rotulo: 'hoje' },
+    { filtro: 'ate_sexta', valor: conta(abertas, 'ate_sexta'), rotulo: 'até sexta' },
+    { filtro: 'feitas', valor: conta(concluidas, 'feitas'), rotulo: 'feitas' },
+  ];
+}
+
+/** Título do filtro ativo, acima da lista: "Atrasadas · 1". */
+export function tituloFiltroSemana(filtro: FiltroSemana, n: number): string {
+  const t: Record<FiltroSemana, string> = { atrasadas: 'Atrasadas', hoje: 'Hoje', ate_sexta: 'Até sexta', feitas: 'Feitas nesta semana' };
+  return `${t[filtro]} · ${n}`;
+}

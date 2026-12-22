@@ -5,7 +5,19 @@ import { useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { agruparPorPrazo, corDoPrazo, resumoConclusao, rotuloPrazo, textoProva, travadaPeloGestor, type AcaoNaTela } from '../../lib/minhasAcoes';
+import {
+  agruparPorPrazo,
+  corDoPrazo,
+  noFiltroSemana,
+  resumoConclusao,
+  resumoSemana,
+  rotuloPrazo,
+  textoProva,
+  tituloFiltroSemana,
+  travadaPeloGestor,
+  type AcaoNaTela,
+  type FiltroSemana,
+} from '../../lib/minhasAcoes';
 import { useMinhasAcoes } from '../../lib/useMinhasAcoes';
 import { SeloIaCartao } from '../../components/acoes/SeloIa';
 import { useRecarregarAoFocar } from '../../lib/useRecarregarAoFocar';
@@ -22,10 +34,18 @@ export function MinhasAcoesScreen() {
   const insets = useSafeAreaInsets();
   const m = useMinhasAcoes();
   const [aba, setAba] = useState<Aba>('abertas');
+  // "Sua semana" (docs/189 §3): tocar um número filtra a lista; tocar de novo (ou numa aba) limpa.
+  const [filtro, setFiltro] = useState<FiltroSemana | null>(null);
   const { atualizando, puxarParaAtualizar } = useRecarregarAoFocar(m.recarregar);
 
-  const grupos =
-    aba === 'abertas'
+  const semana = resumoSemana(m.abertas, m.concluidas, m.hoje);
+  const filtradas = filtro ? (filtro === 'feitas' ? m.concluidas : m.abertas).filter((a) => noFiltroSemana(a, filtro, m.hoje)) : [];
+
+  const grupos = filtro
+    ? filtradas.length
+      ? [{ grupo: filtro === 'feitas' ? 'feitas' : filtro === 'ate_sexta' ? 'proximos' : filtro, titulo: tituloFiltroSemana(filtro, filtradas.length), itens: filtradas }]
+      : []
+    : aba === 'abertas'
       ? agruparPorPrazo(m.abertas, m.hoje)
       : m.concluidas.length
         ? [{ grupo: 'feitas', titulo: `Concluídas nos últimos 30 dias · ${m.concluidas.length}`, itens: m.concluidas }]
@@ -51,8 +71,17 @@ export function MinhasAcoesScreen() {
               ['concluidas', `Concluídas · ${m.concluidas.length}`],
             ] as [Aba, string][]
           ).map(([id, rotulo]) => (
-            <Pressable key={id} onPress={() => setAba(id)} accessibilityRole="tab" accessibilityState={{ selected: aba === id }} style={[s.aba, aba === id && s.abaAtiva]}>
-              <Text style={[s.abaTexto, aba === id && { color: cores.ticketTexto }]}>{rotulo}</Text>
+            <Pressable
+              key={id}
+              onPress={() => {
+                setAba(id);
+                setFiltro(null);
+              }}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: aba === id && !filtro }}
+              style={[s.aba, aba === id && !filtro && s.abaAtiva]}
+            >
+              <Text style={[s.abaTexto, aba === id && !filtro && { color: cores.ticketTexto }]}>{rotulo}</Text>
             </Pressable>
           ))}
         </View>
@@ -67,10 +96,40 @@ export function MinhasAcoesScreen() {
             </Pressable>
           </View>
         ))}
+        {!!m.dados && (
+          <View style={s.semana} accessibilityLabel="Sua semana">
+            <Text style={s.semanaTitulo}>Sua semana</Text>
+            <View style={s.semanaLinha}>
+              {semana.map((c) => {
+                const ativo = filtro === c.filtro;
+                return (
+                  <Pressable
+                    key={c.filtro}
+                    onPress={() => setFiltro(ativo ? null : c.filtro)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: ativo }}
+                    accessibilityLabel={`${c.valor} ${c.rotulo}${ativo ? ', filtro ligado' : ''}`}
+                    style={[s.semanaItem, ativo && s.semanaItemAtivo]}
+                  >
+                    <Text style={[s.semanaValor, { color: COR_SEMANA[c.filtro] }]}>{c.valor}</Text>
+                    <Text style={s.semanaRotulo}>{c.rotulo}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            {!!filtro && (
+              <Pressable onPress={() => setFiltro(null)} accessibilityRole="button" hitSlop={8} style={s.semanaLimpar}>
+                <Text style={s.semanaLimparTexto}>Mostrar todas</Text>
+              </Pressable>
+            )}
+          </View>
+        )}
         {m.carregando && !m.dados ? (
           <ActivityIndicator color={cores.primaria} style={{ marginTop: espaco.xl }} />
         ) : !m.dados ? (
           <Text style={s.vazioTexto}>Sem conexão. Conecte-se uma vez para baixar as suas ações; depois elas abrem sem internet.</Text>
+        ) : grupos.length === 0 && filtro ? (
+          <Text style={s.vazioTexto}>Nada aqui nesta semana.</Text>
         ) : grupos.length === 0 ? (
           aba === 'abertas' ? (
             <View style={s.vazio}>
@@ -138,6 +197,14 @@ export function CartaoAcao({ acao, hoje, onPress }: { acao: AcaoNaTela; hoje: st
   );
 }
 
+// Cor de cada número da faixa (protótipo: atrasada em vermelho, hoje em âmbar, feitas em verde).
+const COR_SEMANA: Record<FiltroSemana, string> = {
+  atrasadas: cores.erroTexto,
+  hoje: cores.acentoTexto,
+  ate_sexta: cores.texto,
+  feitas: cores.sucessoTexto,
+};
+
 const s = StyleSheet.create({
   tela: { flex: 1, backgroundColor: cores.fundo },
   topo: { backgroundColor: cores.ticket, paddingHorizontal: espaco.lg, gap: espaco.sm },
@@ -169,5 +236,14 @@ const s = StyleSheet.create({
   vazioIcone: { width: 72, height: 72, borderRadius: 36, backgroundColor: cores.sucessoFundo, alignItems: 'center', justifyContent: 'center' },
   vazioTitulo: { ...tipografia.titulo, color: cores.texto },
   vazioTexto: { ...tipografia.corpoSecundario, fontSize: 14, lineHeight: 21, color: cores.textoSecundario, textAlign: 'center' },
+  semana: { backgroundColor: cores.fundoCard, borderWidth: 1, borderColor: cores.borda, borderRadius: raio.lg, paddingHorizontal: 14, paddingVertical: espaco.md, gap: espaco.sm },
+  semanaTitulo: { fontSize: 13, fontWeight: '700', color: cores.texto },
+  semanaLinha: { flexDirection: 'row', gap: 6 },
+  semanaItem: { flex: 1, minHeight: 52, paddingHorizontal: 6, paddingVertical: 4, borderRadius: raio.md, borderWidth: 1, borderColor: 'transparent', justifyContent: 'center' },
+  semanaItemAtivo: { borderColor: cores.primaria, backgroundColor: cores.fundo },
+  semanaValor: { fontSize: 20, fontWeight: '800' },
+  semanaRotulo: { fontSize: 12, color: cores.textoSecundario },
+  semanaLimpar: { alignSelf: 'flex-start', minHeight: 32, justifyContent: 'center' },
+  semanaLimparTexto: { fontSize: 13, fontWeight: '700', color: cores.primariaEscura },
   nota: { fontSize: 12, lineHeight: 17, color: cores.textoSecundario, paddingHorizontal: espaco.xs },
 });
