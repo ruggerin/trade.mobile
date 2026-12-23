@@ -28,6 +28,15 @@ describe('atalho Financeiro da ficha (docs/195)', () => {
     expect(a.vencido).toBe(500);
     expect(a.aVencer).toBeNull();
     expect(a.texto).toBe(`${formatarMoeda(500)} vencido (2 títulos)`);
-    expect(atalhoFinanceiro(undefined, null, HOJE).texto).toBe('Nada vencido');
+    expect(atalhoFinanceiro(undefined, { titulos_vencidos: 0, titulos_vencidos_qtd: 0 }, HOJE).texto).toBe('Nada vencido');
+  });
+
+  it('sem a lista e sem o resumo do ERP não diz "Nada vencido" (carregando, falhou ou offline sem cache)', () => {
+    for (const credito of [null, undefined, { titulos_vencidos: null }]) {
+      const a = atalhoFinanceiro(undefined, credito, HOJE);
+      expect(a.vencido).toBeNull();
+      expect(a.temVencido).toBe(false);
+      expect(a.texto).toBe('Vencido: —');
+    }
   });
 });
