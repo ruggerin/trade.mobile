@@ -15,7 +15,7 @@ import { buscarCondicoesPagamento } from '../lib/api/condicoesPagamento';
 import { buscarConfigOrcamento } from '../lib/api/parametros';
 import { buscarCarteiraDiasSemCompra, buscarMixCliente, buscarOcorrenciasTrade, type ErroDaAba, type ProdutoFicha } from '../lib/api/fichaCliente';
 import { buscarPedidosLoja, type PedidoLoja } from '../lib/api/historicoLoja';
-import { buscarLeituraCliente, buscarLeituraClienteHabilitada, CHAVE_LEITURA_CLIENTE } from '../lib/api/leituraCliente';
+import { buscarAtalhoFinanceiroHabilitado, buscarLeituraCliente, buscarLeituraClienteHabilitada, CHAVE_ATALHO_FINANCEIRO, CHAVE_LEITURA_CLIENTE } from '../lib/api/leituraCliente';
 import { oportunidadesDoCliente, produtosDasOportunidades, rotuloCompradoNoAno, textoVariacaoAno, type TipoOportunidade } from '../lib/leituraCliente';
 import { buscarPedidosLimite } from '../lib/api/limiteCredito';
 import { listarMinhasNaoVendas } from '../lib/api/naoVendas';
@@ -121,6 +121,7 @@ export function ClienteScreen({ navigation, route }: Props) {
   const mixQuery = useQuery({ queryKey: ['mix-compras', cliente.id], queryFn: () => buscarMixCliente(cliente.id), retry: false, enabled: acoes.emitePedido });
   const tradeQuery = useQuery({ queryKey: ['ocorrencias-trade', cliente.id], queryFn: () => buscarOcorrenciasTrade(cliente.id), retry: false, enabled: acoes.emitePedido && comTrade });
   // Leitura comercial (docs/188): só com CLIENTE_LEITURA_COMERCIAL_APP ligado; sem internet, a última guardada.
+  const atalhoFinanceiroQuery = useQuery({ queryKey: ['parametro', CHAVE_ATALHO_FINANCEIRO], queryFn: buscarAtalhoFinanceiroHabilitado, enabled: cliente.credito !== undefined, staleTime: 5 * 60_000 });
   const leituraLigadaQuery = useQuery({ queryKey: ['parametro', CHAVE_LEITURA_CLIENTE], queryFn: buscarLeituraClienteHabilitada, enabled: acoes.emitePedido, staleTime: 5 * 60_000 });
   const leituraQuery = useQuery({
     queryKey: ['leitura-cliente', cliente.id],
@@ -362,7 +363,7 @@ export function ClienteScreen({ navigation, route }: Props) {
               </View>
             )}
             {/* Atalho Financeiro (docs/195): vencido e a vencer à vista, abre a aba de títulos (#447). */}
-            {cliente.credito !== undefined && (
+            {cliente.credito !== undefined && atalhoFinanceiroQuery.data === true && (
               <AtalhoFinanceiro
                 atalho={atalhoFinanceiro(titulosQuery.data?.titulos, credito, hoje)}
                 onPress={() => setAba('financeiro')}

@@ -93,6 +93,14 @@ export async function buscarLeituraCliente(pontoVendaUuid: string): Promise<Leit
 
 const VERDADEIROS = ['1', 'true', 'sim', 'yes'];
 
+export const CHAVE_ATALHO_FINANCEIRO = 'CLIENTE_ATALHO_FINANCEIRO';
+
+/** Atalho Financeiro na ficha (docs/195). Padrão desligado: ausente (servidor antigo), inativo ou falso = sem o cartão. */
+export async function buscarAtalhoFinanceiroHabilitado(): Promise<boolean> {
+  const parametro = (await buscarParametros()).find((p) => p.chave === CHAVE_ATALHO_FINANCEIRO);
+  return !!parametro && parametro.ativo && VERDADEIROS.includes(parametro.valor.trim().toLowerCase());
+}
+
 /** Padrão desligado: ausente (servidor antigo), inativo ou falso = a ficha fica como antes. */
 export async function buscarLeituraClienteHabilitada(): Promise<boolean> {
   const parametro = (await buscarParametros()).find((p) => p.chave === CHAVE_LEITURA_CLIENTE);
