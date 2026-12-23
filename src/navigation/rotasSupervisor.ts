@@ -6,7 +6,8 @@ import type { RotasPosVendaParamList } from './rotasPosVenda';
 // abre o AcompanhamentoPedido (rotasPosVenda) e "Minha carteira" o Início do vendedor.
 export type RotasSupervisorParamList = {
   InicioSupervisor: undefined;
-  Autorizacoes: undefined;
+  // docs/192: o push "Pedido esperando sua autorização" abre com o pedido do aviso em cima.
+  Autorizacoes: { pedidoId?: string } | undefined;
   Equipe: undefined;
   CortesEquipe: { filtro?: FiltroCortes } | undefined;
 };

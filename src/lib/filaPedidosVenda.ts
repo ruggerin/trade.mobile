@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { acaoPedidoVenda, criarPedidoVenda } from './api/pedidosVenda';
+import { criarPedidoVenda, enviarPedidoVenda } from './api/pedidosVenda';
 import { ehErroTransitorio } from './db/database';
 import { excluirPedidoLocal, listarPedidosLocais, marcarPedidoLocalComErro, type PedidoLocal } from './db/filaPedidosVenda';
 import { lerVisitaLocal } from './db/filaVisitas';
@@ -79,7 +79,8 @@ export async function enviarPedidosVendaPendentes(
       });
       servidorId = criado.pedido_venda.id;
       if (criado.pedido_venda.status === 'RASCUNHO' && !pedido.orcamento) {
-        await acaoPedidoVenda(servidorId, 'enviar');
+        // docs/192 §4: a justificativa escrita sem internet vai junto (pedido antigo na fila não tem).
+        await enviarPedidoVenda(servidorId, pedido.justificativa);
       }
       await excluirPedidoLocal(pedido.id);
       resultado.enviados++;

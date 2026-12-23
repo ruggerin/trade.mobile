@@ -1,4 +1,4 @@
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -13,6 +13,7 @@ import { useRecarregarAoFocar } from '../../lib/useRecarregarAoFocar';
 import type { NavegacaoSupervisor } from '../../navigation/rotasSupervisor';
 import { cores, espaco, raio, tipografia } from '../../theme';
 import { AvisoSemInternet, EstadoVazio, TopoSupervisor } from './comum';
+import { FalarComVendedor } from '../../components/FalarComVendedor';
 import { textoDaFalha } from '../../lib/api/rotaAusente';
 
 type Decisao = { tipo: 'aprovar' } | { tipo: 'recusar'; motivo: string };
@@ -33,6 +34,8 @@ type Estado =
 // ficar só na memória do aparelho.
 export function AutorizacoesScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<NavegacaoSupervisor>>();
+  // Push "Pedido esperando sua autorização" (docs/192): o pedido do aviso vem primeiro.
+  const pedidoDoAviso = useRoute<RouteProp<NavegacaoSupervisor, 'Autorizacoes'>>().params?.pedidoId ?? null;
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const online = useEstaOnline();
@@ -119,7 +122,8 @@ export function AutorizacoesScreen() {
     mudar(id, { fase: 'pendente' });
   }
 
-  const lista = query.data ?? [];
+  const recebida = query.data ?? [];
+  const lista = pedidoDoAviso ? [...recebida.filter((a) => a.id === pedidoDoAviso), ...recebida.filter((a) => a.id !== pedidoDoAviso)] : recebida;
   const esperando = lista.filter((a) => {
     const f = estados[a.id]?.fase ?? 'pendente';
     return f === 'pendente' || f === 'recusando' || f === 'erro';
@@ -143,6 +147,7 @@ export function AutorizacoesScreen() {
           <CartaoAutorizacao
             key={a.id}
             a={a}
+            destaque={a.id === pedidoDoAviso}
             estado={estados[a.id] ?? { fase: 'pendente' }}
             agora={agora}
             online={online}
@@ -173,6 +178,7 @@ export function AutorizacoesScreen() {
 
 function CartaoAutorizacao(p: {
   a: AutorizacaoPendente;
+  destaque?: boolean;
   estado: Estado;
   agora: number;
   online: boolean;
@@ -192,7 +198,7 @@ function CartaoAutorizacao(p: {
   const motivo = recusando ? motivoDaRecusa(recusando.escolhido, recusando.observacao) : null;
 
   return (
-    <View style={[s.cartao, recusando && { borderColor: cores.erroBorda }]}>
+    <View style={[s.cartao, p.destaque && { borderColor: cores.primaria }, recusando && { borderColor: cores.erroBorda }]}>
       <View style={s.linhaEntre}>
         <View style={s.selo}>
           <Text style={s.seloTexto}>{regra}</Text>
@@ -231,8 +237,10 @@ function CartaoAutorizacao(p: {
         ),
       )}
 
-      {/* O app do vendedor ainda não pede justificativa no envio: sem ela, não diz nada (não é omissão dele). */}
+      {/* Justificativa opcional do vendedor no envio (docs/192 §4): sem ela, não diz nada. */}
       {!!a.justificativa && <Text style={s.justificativa}>{`Vendedor: ${a.justificativa}`}</Text>}
+      {/* docs/192 §5: WhatsApp ou ligar; some sem telefone. */}
+      {(estado.fase === 'pendente' || estado.fase === 'recusando') && <FalarComVendedor nome={a.vendedor.nome} telefone={a.vendedor.telefone} />}
 
       {estado.fase === 'pendente' && (
         <View style={s.botoes}>

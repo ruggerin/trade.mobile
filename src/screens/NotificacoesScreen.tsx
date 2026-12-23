@@ -288,6 +288,20 @@ export function aparencia(n: Pick<Notificacao, 'tipo' | 'dados'> & { dados: { si
       return { icone: 'clipboard-clock-outline', fundo: cores.acentoClaro, cor: cores.acentoEscuro };
     case 'correcao_localizacao':
       return { icone: 'map-marker-outline', fundo: cores.divisor, cor: cores.texto };
+    // docs/192: avisos entre vendedor e supervisor.
+    case 'autorizacao_pedido':
+      return { icone: 'shield-account-outline', fundo: cores.primariaClara, cor: cores.primariaEscura };
+    case 'autorizacao_decidida':
+    case 'cliente_novo_decidido':
+    case 'limite_decidido':
+      return n.dados.situacao === 'RECUSADO'
+        ? { icone: 'close-circle-outline', fundo: cores.erroFundo, cor: cores.erro }
+        : n.dados.situacao === 'CORRECAO_PEDIDA'
+          ? { icone: 'pencil-outline', fundo: cores.acentoMedio, cor: cores.acentoEscuro }
+          : { icone: 'check-circle-outline', fundo: cores.sucessoFundo, cor: cores.sucesso };
+    case 'desafio_batido':
+    case 'liga_subiu':
+      return { icone: 'trophy-outline', fundo: cores.acentoClaro, cor: cores.acentoEscuro };
     case 'saida_detectada':
     case 'visita_finalizada_automaticamente':
       return { icone: 'store-clock-outline', fundo: cores.primariaClara, cor: cores.primariaEscura };

@@ -38,6 +38,8 @@ export interface PedidoLocal {
   flex?: { liquido: number };
   // Rupturas do trade vistas no pedido (docs/168), já no formato da API. Pedido antigo na fila não tem.
   rupturas?: RupturaPedidoPayload[];
+  // Justificativa para quem autoriza (docs/192 §4), escrita no "Antes de enviar". Pedido antigo na fila não tem.
+  justificativa?: string | null;
   criadoEm: string;
   status: 'PENDENTE' | 'ERRO';
   erro: string | null;
@@ -47,7 +49,7 @@ export interface PedidoLocal {
 
 export type CabecalhoPedidoLocal = Pick<PagamentoPedidoPayload, 'filial_uuid' | 'tipo_venda_uuid' | 'numero_pedido_cliente' | 'previsao_entrega' | 'observacao_entrega'>;
 
-type Dados = Pick<PedidoLocal, 'pontoVenda' | 'visitaServidorId' | 'visitaLocalId' | 'observacao' | 'itens' | 'total' | 'planoPagamentoId' | 'cobrancaId' | 'cabecalho' | 'orcamento' | 'flex' | 'rupturas'>;
+type Dados = Pick<PedidoLocal, 'pontoVenda' | 'visitaServidorId' | 'visitaLocalId' | 'observacao' | 'itens' | 'total' | 'planoPagamentoId' | 'cobrancaId' | 'cabecalho' | 'orcamento' | 'flex' | 'rupturas' | 'justificativa'>;
 
 interface Linha {
   id: string;

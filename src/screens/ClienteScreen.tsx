@@ -50,7 +50,7 @@ export type ClienteParams = {
   cliente: PontoVenda;
   ordemServico?: OrdemServico;
   // Push "Ruptura numa loja da sua carteira" (docs/168 §5): abre na aba Trade com o produto do aviso.
-  abrirAba?: 'trade' | 'assistente';
+  abrirAba?: 'trade' | 'assistente' | 'financeiro';
   produtoSugeridoId?: string | null;
 };
 type Props = NativeStackScreenProps<VendasStackParamList, 'Cliente'>;
@@ -76,7 +76,10 @@ export function ClienteScreen({ navigation, route }: Props) {
   // Assistente de IA (docs/171): aba própria, com este cliente como assunto.
   const comAssistente = useAssistenteDisponivel();
   // A aba Trade só existe para quem emite pedido numa empresa com trade (lista de abas abaixo).
-  const [aba, setAba] = useState<Aba>(abrirAba === 'trade' && acoes.emitePedido && comTrade ? 'trade' : 'resumo');
+  // Push da decisão do pedido de limite (docs/192) abre na aba Financeiro, se quem vê tem o crédito.
+  const [aba, setAba] = useState<Aba>(
+    abrirAba === 'trade' && acoes.emitePedido && comTrade ? 'trade' : abrirAba === 'financeiro' && cliente.credito !== undefined ? 'financeiro' : 'resumo',
+  );
   // "Perguntar ao assistente sobre esta loja" da visita (docs/187): a situação do assistente chega
   // depois do primeiro desenho, então a aba abre quando ela confirmar que ele está ligado.
   const abriuAssistente = useRef(false);

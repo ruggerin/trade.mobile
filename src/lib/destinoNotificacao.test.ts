@@ -91,3 +91,45 @@ describe('abrirDestinoNotificacao', () => {
     expect(await abrirDestinoNotificacao({ tipo: 'nenhum' }, ex)).toBe(false);
   });
 });
+
+describe('avisos entre vendedor e supervisor (docs/192)', () => {
+  it('autorização abre Autorizações com o pedido; fora do modo vendas, nada', () => {
+    expect(destinoDaNotificacao({ tipo: 'autorizacao_pedido', pedido_id: 'p1' }, VENDAS)).toEqual({
+      tipo: 'navegar', aba: 'Carteira', params: { screen: 'Autorizacoes', params: { pedidoId: 'p1' } },
+    });
+    expect(destinoDaNotificacao({ tipo: 'autorizacao_pedido', pedido_id: 'p1' }, PROMOTOR)).toEqual({ tipo: 'nenhum' });
+  });
+
+  it('decisão: recusada abre o pedido para corrigir; aprovada, o acompanhamento', () => {
+    expect(destinoDaNotificacao({ tipo: 'autorizacao_decidida', pedido_id: 'p1', situacao: 'RECUSADO' }, VENDAS)).toEqual({
+      tipo: 'navegar', aba: 'Carteira', params: { screen: 'PedidoVenda', params: { pedidoId: 'p1' } },
+    });
+    expect(destinoDaNotificacao({ tipo: 'autorizacao_decidida', pedido_id: 'p1', situacao: 'APROVADO' }, VENDAS)).toEqual({
+      tipo: 'navegar', aba: 'Carteira', params: { screen: 'AcompanhamentoPedido', params: { pedidoId: 'p1' } },
+    });
+    expect(destinoDaNotificacao({ tipo: 'autorizacao_decidida' }, VENDAS)).toEqual({ tipo: 'nenhum' });
+  });
+
+  it('cliente novo abre o acompanhamento do cadastro; limite abre a ficha na aba Financeiro', () => {
+    expect(destinoDaNotificacao({ tipo: 'cliente_novo_decidido', cliente_pendente_id: 'cp1' }, VENDAS)).toEqual({
+      tipo: 'navegar', aba: 'Carteira', params: { screen: 'ClienteNovoAcompanhar', params: { id: 'cp1' } },
+    });
+    expect(destinoDaNotificacao({ tipo: 'limite_decidido', ponto_venda_id: 'pv1' }, VENDAS)).toEqual({
+      tipo: 'cliente', pontoVendaId: 'pv1', params: { abrirAba: 'financeiro' }, reserva: { tipo: 'nenhum' },
+    });
+  });
+
+  it('desafio e liga abrem Minha pontuação', () => {
+    for (const tipo of ['desafio_batido', 'liga_subiu']) {
+      expect(destinoDaNotificacao({ tipo }, VENDAS)).toEqual({ tipo: 'navegar', aba: 'Carteira', params: { screen: 'MinhaPontuacao' } });
+      expect(destinoDaNotificacao({ tipo }, PROMOTOR)).toEqual({ tipo: 'nenhum' });
+    }
+  });
+
+  it('limite: o toque abre a ficha do cliente guardada no aparelho, na aba Financeiro', async () => {
+    const cliente = { id: 'pv1', fantasia: 'Mercado' };
+    const { ex, navegar } = executor({ cliente: jest.fn(async () => cliente) });
+    expect(await abrirDestinoNotificacao(destinoDaNotificacao({ tipo: 'limite_decidido', ponto_venda_id: 'pv1' }, VENDAS), ex)).toBe(true);
+    expect(navegar).toHaveBeenCalledWith('Carteira', { screen: 'Cliente', params: { cliente, abrirAba: 'financeiro' } });
+  });
+});

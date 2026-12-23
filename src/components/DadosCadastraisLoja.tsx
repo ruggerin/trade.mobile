@@ -4,6 +4,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as ImagePicker from 'expo-image-picker';
 import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, Image, Linking, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { paraWhatsapp } from '../lib/contato';
 import { Text } from './base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { buscarPontoVenda, enviarFachadaPromotor } from '../lib/api/pontosVenda';
@@ -263,13 +264,6 @@ export function DadosCadastraisLoja({ pontoVenda, depoisDaFachada }: { pontoVend
 }
 
 /** Número brasileiro só com dígitos e DDI 55, como o WhatsApp espera. null se não parece telefone. */
-function paraWhatsapp(telefone: string): string | null {
-  const digitos = telefone.replace(/\D/g, '');
-  if (digitos.length === 10 || digitos.length === 11) return `55${digitos}`;
-  if ((digitos.length === 12 || digitos.length === 13) && digitos.startsWith('55')) return digitos;
-  return null;
-}
-
 function VendedorLinha({ vendedor, ultimo }: { vendedor: VendedorDaLoja; ultimo: boolean }) {
   const whatsapp = vendedor.telefone ? paraWhatsapp(vendedor.telefone) : null;
   return (
