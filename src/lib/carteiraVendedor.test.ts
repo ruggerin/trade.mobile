@@ -52,7 +52,7 @@ describe('carteira rica do vendedor (docs/138)', () => {
       ultima_compra_em: '2026-10-27',
     });
     const i = item(c);
-    expect(chaves(i)).toEqual(['bloqueado', 'credito', 'sem_compra']);
+    expect(chaves(i)).toEqual(['bloqueado', 'vencido', 'credito', 'sem_compra']);
     const r = resumoComercial(i, HOJE, 30);
     expect(r).toMatchObject({ bloqueado: true, creditoEstourado: true, diasSemCompra: 41, semCompra: true, ativo: false });
     expect(avisoDoCliente(r, (v) => `R$ ${v}`)).toBe('Bloqueado no ERP: Título vencido. Confira com o financeiro antes de emitir o pedido.');
@@ -65,7 +65,7 @@ describe('carteira rica do vendedor (docs/138)', () => {
     expect(chaves(i, 30)).toEqual(['ativo']);
     expect(chaves(i, 15)).toEqual(['sem_compra']);
     expect(chipsDoCliente(i, HOJE, 15)[0].label).toBe('Sem compra +15 dias');
-    expect(filtrosDaCarteira(15)[4]).toEqual(['sem_compra', 'Sem compra +15 dias']);
+    expect(filtrosDaCarteira(15)[5]).toEqual(['sem_compra', 'Sem compra +15 dias']);
   });
 
   it('sem dado do ERP não inventa: nem crédito estourado nem sem compra', () => {
@@ -115,8 +115,8 @@ describe('carteira rica do vendedor (docs/138)', () => {
 
   it('legenda cobre os chips de filtro com o prazo da empresa', () => {
     const l = legendaDaCarteira(45);
-    expect(l.map((x) => x.chip.chave)).toEqual(['hoje', 'ativo', 'vendido', 'bloqueado', 'credito', 'sem_compra']);
-    expect(l[5].texto).toContain('45 dias');
+    expect(l.map((x) => x.chip.chave)).toEqual(['hoje', 'ativo', 'vendido', 'bloqueado', 'vencido', 'credito', 'sem_compra']);
+    expect(l[6].texto).toContain('45 dias');
   });
 
   it('Iniciar pedido abre a visita quando a empresa exige (ou ainda não se sabe)', () => {
