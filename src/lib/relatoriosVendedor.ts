@@ -1,5 +1,5 @@
 import type { ResultadoIndicador } from './api/metas';
-import type { ClasseAbc, FiltroPeriodo, NumerosVisitas, PeriodoRelatorio, ResumoRelatorios } from './api/relatoriosVendedor';
+import type { AgrupamentoCurva, ClasseAbc, FiltroPeriodo, NumerosVisitas, PeriodoRelatorio, ResumoRelatorios } from './api/relatoriosVendedor';
 import { valorCurto } from './painelVendedor';
 
 // Regras de tela dos relatórios do vendedor (docs/148). Os números vêm prontos da API; aqui só se
@@ -23,8 +23,8 @@ export const PERIODOS_CURVA: { id: PeriodoRelatorio; nome: string }[] = [
   { id: 'tres_meses', nome: '3 meses' },
 ];
 
-export type DestinoRelatorio = 'RelatorioVendas' | 'RelatorioCurvaAbc' | 'Metas' | 'RelatorioPositivacao' | 'RelatorioVisitas' | 'Desempenho' | 'RelatorioCortes';
-export type IconeRelatorio = 'chart-bar' | 'cube-outline' | 'bullseye-arrow' | 'account-check-outline' | 'map-marker-check-outline' | 'chart-box-outline' | 'content-cut';
+export type DestinoRelatorio = 'RelatorioVendas' | 'RelatorioCurvaAbc' | 'Metas' | 'RelatorioPositivacao' | 'RelatorioNaoVendas' | 'RelatorioVisitas' | 'Desempenho' | 'RelatorioCortes';
+export type IconeRelatorio = 'chart-bar' | 'cube-outline' | 'bullseye-arrow' | 'account-check-outline' | 'cancel' | 'map-marker-check-outline' | 'chart-box-outline' | 'content-cut';
 export type TomPrevia = 'normal' | 'atencao' | 'erro';
 
 export interface ItemRelatorio {
@@ -82,7 +82,7 @@ export function gruposDeRelatorios(resumo: ResumoRelatorios | null | undefined, 
       destino: 'RelatorioCurvaAbc',
       icone: 'cube-outline',
       nome: 'Venda por produto',
-      descricao: 'Curva ABC: os produtos que fazem a sua venda',
+      descricao: 'Curva ABC por produto, marca e seção',
       valor: plural(resumo.curva_abc.produtos, 'item', 'itens'),
       sub: resumo.curva_abc.produtos > 0 ? `${resumo.curva_abc.produtos_a} ${resumo.curva_abc.produtos_a === 1 ? 'faz' : 'fazem'} 80%` : 'no mês',
       tom: 'normal',
@@ -123,6 +123,20 @@ export function gruposDeRelatorios(resumo: ResumoRelatorios | null | undefined, 
           sub: pos ? `${pos.carteira - pos.positivados} sem pedido` : null,
           tom: 'normal',
         },
+        // docs/197: só com VENDEDOR_RELATORIO_NAO_VENDA ligado.
+        ...(resumo?.nao_venda
+          ? [
+              {
+                destino: 'RelatorioNaoVendas' as const,
+                icone: 'cancel' as const,
+                nome: 'Não vendas por motivo',
+                descricao: resumo.nao_venda.principal ? `Mais comum: ${resumo.nao_venda.principal}` : 'Por que o cliente não comprou, e quem',
+                valor: String(resumo.nao_venda.nao_vendas),
+                sub: 'no mês',
+                tom: 'normal' as const,
+              },
+            ]
+          : []),
         // docs/194: só com VENDEDOR_RELATORIO_CONVERSAO ligado.
         ...(resumo?.conversao
           ? [
@@ -205,6 +219,16 @@ const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um :
 /** Selo de cada classe da curva ABC: A forte, B média, C fraca (só tons do tema na tela). */
 export const NOME_CLASSE: Record<ClasseAbc, string> = { A: 'Classe A', B: 'Classe B', C: 'Classe C' };
 export const FAIXA_CLASSE: Record<ClasseAbc, string> = { A: 'até 80% da venda', B: 'os 15% seguintes', C: 'os 5% finais' };
+
+/** Seletor da curva ABC (docs/197 §1): a mesma curva por produto, marca ou seção. */
+export const AGRUPAMENTOS_CURVA: { id: AgrupamentoCurva; nome: string; titulo: string; um: string; varios: string; vazio: string }[] = [
+  { id: 'produto', nome: 'Produto', titulo: 'Produtos, do maior para o menor', um: 'produto', varios: 'produtos', vazio: 'Nenhum produto nesta classe.' },
+  { id: 'marca', nome: 'Marca', titulo: 'Marcas, da maior para a menor', um: 'marca', varios: 'marcas', vazio: 'Nenhuma marca nesta classe.' },
+  { id: 'secao', nome: 'Seção', titulo: 'Seções, da maior para a menor', um: 'seção', varios: 'seções', vazio: 'Nenhuma seção nesta classe.' },
+];
+
+/** Linhas de uma classe da curva (marcas/seções em `itens`; API antiga só manda `produtos`). */
+export const linhasDaClasse = (c: { itens?: number; produtos: number }) => c.itens ?? c.produtos;
 
 /** Quantidade sem casas quando é inteira: "12", "2,5". */
 export function textoQuantidade(q: number): string {

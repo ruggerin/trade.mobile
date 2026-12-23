@@ -4,9 +4,9 @@ import { useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/base/Texto';
 import { dataLocal } from '../../lib/acompanhamentos';
-import { buscarCurvaAbc, type ClasseAbc, type FiltroPeriodo, type FonteCurvaAbc } from '../../lib/api/relatoriosVendedor';
+import { buscarCurvaAbc, type AgrupamentoCurva, type ClasseAbc, type FiltroPeriodo, type FonteCurvaAbc } from '../../lib/api/relatoriosVendedor';
 import { formatarMoeda } from '../../lib/pedidoVenda';
-import { FAIXA_CLASSE, NOME_CLASSE, PERIODOS_CURVA, textoPct, textoQuantidade } from '../../lib/relatoriosVendedor';
+import { AGRUPAMENTOS_CURVA, FAIXA_CLASSE, linhasDaClasse, NOME_CLASSE, PERIODOS_CURVA, textoPct, textoQuantidade } from '../../lib/relatoriosVendedor';
 import { useRecarregarAoFocar } from '../../lib/useRecarregarAoFocar';
 import type { VendasStackParamList } from '../../navigation/VendasStack';
 import { cores, espaco, raio } from '../../theme';
@@ -26,14 +26,27 @@ const COR_CLASSE: Record<ClasseAbc, { cor: string; fundo: string }> = {
 
 // Venda por produto: curva ABC do vendedor (docs/194 §2). A conta é da API: classe A até 80% do
 // valor, B os 15% seguintes, C os 5% finais. Quando o ERP manda o faturado do RCA dele, vale o
-// faturado; o vendedor pode trocar para os pedidos enviados pelo app.
+// faturado; o vendedor pode trocar para os pedidos enviados pelo app. A mesma curva pode ser vista
+// por produto, marca ou seção (docs/197 §1): mesma fonte e mesmo período, a API só muda o agrupamento.
 export function CurvaAbcScreen(_props: Props) {
   const hoje = dataLocal(new Date());
   const [filtro, setFiltro] = useState<FiltroPeriodo>({ periodo: 'mes' });
   const [fonte, setFonte] = useState<FonteCurvaAbc | null>(null);
   const [classe, setClasse] = useState<Filtro>('todos');
   const [todos, setTodos] = useState(false);
-  const query = useQuery({ queryKey: ['relatorios-vendedor', 'curva-abc', filtro, fonte, hoje], queryFn: () => buscarCurvaAbc(filtro, fonte, hoje), retry: false });
+  const [agrupamento, setAgrupamento] = useState<AgrupamentoCurva>('produto');
+  const query = useQuery({
+    queryKey: ['relatorios-vendedor', 'curva-abc', filtro, fonte, hoje, agrupamento],
+    queryFn: () => (agrupamento === 'produto' ? buscarCurvaAbc(filtro, fonte, hoje) : buscarCurvaAbc(filtro, fonte, hoje, agrupamento)),
+    retry: false,
+  });
+  const ag = AGRUPAMENTOS_CURVA.find((a) => a.id === (query.data?.agrupamento ?? agrupamento)) ?? AGRUPAMENTOS_CURVA[0];
+  const porProduto = ag.id === 'produto';
+  const trocarAgrupamento = (a: AgrupamentoCurva) => {
+    setAgrupamento(a);
+    setClasse('todos');
+    setTodos(false);
+  };
   const { atualizando, puxarParaAtualizar } = useRecarregarAoFocar(query.refetch);
   const d = query.data;
   const daClasse = d ? d.produtos.filter((p) => classe === 'todos' || p.classe === classe) : [];
@@ -54,10 +67,17 @@ export function CurvaAbcScreen(_props: Props) {
               </View>
             )}
 
+            <View style={s.fontes} accessibilityRole="radiogroup" accessibilityLabel="Ver a curva por">
+              {AGRUPAMENTOS_CURVA.map((a) => (
+                <BotaoFonte key={a.id} ativo={agrupamento === a.id} texto={a.nome} onPress={() => trocarAgrupamento(a.id)} />
+              ))}
+            </View>
+
             <Cartao rotulo="Venda por produto">
               <Text style={e.rotulo}>{d.periodo.rotulo}</Text>
               <Text style={s.grande}>{formatarMoeda(d.total.valor)}</Text>
               <Text style={e.sub}>
+                {!porProduto && d.total.linhas !== undefined ? `${d.total.linhas} ${d.total.linhas === 1 ? ag.um : ag.varios} · ` : ''}
                 {d.total.produtos} {d.total.produtos === 1 ? 'produto' : 'produtos'} · {d.total.clientes} {d.total.clientes === 1 ? 'cliente' : 'clientes'}
               </Text>
               <Text style={e.sub}>
@@ -73,10 +93,11 @@ export function CurvaAbcScreen(_props: Props) {
                   onPress={() => setClasse(classe === c ? 'todos' : c)}
                   accessibilityRole="button"
                   accessibilityState={{ selected: classe === c }}
-                  accessibilityLabel={`${NOME_CLASSE[c]}: ${d.classes[c].produtos} produtos, ${textoPct(d.classes[c].pct)} da venda. ${classe === c ? 'Mostrar todos' : 'Filtrar'}`}
+                  accessibilityLabel={`${NOME_CLASSE[c]}: ${linhasDaClasse(d.classes[c])} ${ag.varios}, ${textoPct(d.classes[c].pct)} da venda. ${classe === c ? 'Mostrar todos' : 'Filtrar'}`}
                 >
                   <Text style={[s.classeNome, { color: COR_CLASSE[c].cor }]}>{NOME_CLASSE[c]}</Text>
-                  <Text style={s.classeNumero}>{d.classes[c].produtos}</Text>
+                  <Text style={s.classeNumero}>{linhasDaClasse(d.classes[c])}</Text>
+                  {!porProduto && <Text style={e.sub}>{linhasDaClasse(d.classes[c]) === 1 ? ag.um : ag.varios}</Text>}
                   <Text style={e.sub}>{textoPct(d.classes[c].pct)} da venda</Text>
                   <Text style={[e.sub, { fontSize: 11 }]}>{FAIXA_CLASSE[c]}</Text>
                 </Pressable>
@@ -84,10 +105,10 @@ export function CurvaAbcScreen(_props: Props) {
             </View>
 
             <View style={{ gap: espaco.sm }}>
-              <Text style={e.titulo}>{classe === 'todos' ? 'Produtos, do maior para o menor' : `${NOME_CLASSE[classe]} (${daClasse.length})`}</Text>
+              <Text style={e.titulo}>{classe === 'todos' ? ag.titulo : `${NOME_CLASSE[classe]} (${daClasse.length})`}</Text>
               <View style={e.lista}>
                 {lista.length === 0 ? (
-                  <Text style={e.vazio}>{d.total.produtos === 0 ? 'Nenhuma venda neste período.' : 'Nenhum produto nesta classe.'}</Text>
+                  <Text style={e.vazio}>{d.total.produtos === 0 ? 'Nenhuma venda neste período.' : ag.vazio}</Text>
                 ) : (
                   lista.map((p, i) => (
                     <View key={`${p.id ?? p.codigo}-${i}`} style={[e.linha, i > 0 && e.divisor, { alignItems: 'flex-start' }]}>
@@ -99,8 +120,10 @@ export function CurvaAbcScreen(_props: Props) {
                           {p.descricao}
                         </Text>
                         <Text style={e.sub}>
-                          {p.codigo ? `Cód. ${p.codigo} · ` : ''}
-                          {textoQuantidade(p.quantidade)} un. · {p.clientes} {p.clientes === 1 ? 'cliente' : 'clientes'}
+                          {porProduto
+                            ? `${p.codigo ? `Cód. ${p.codigo} · ` : ''}${textoQuantidade(p.quantidade)} un. · `
+                            : `${p.produtos ?? 0} ${p.produtos === 1 ? 'produto' : 'produtos'} · `}
+                          {p.clientes} {p.clientes === 1 ? 'cliente' : 'clientes'}
                         </Text>
                       </View>
                       <View style={{ alignItems: 'flex-end', gap: 2, flexShrink: 0 }}>
@@ -116,7 +139,12 @@ export function CurvaAbcScreen(_props: Props) {
                   <Text style={s.verTodosTexto}>Ver todos ({daClasse.length})</Text>
                 </Pressable>
               )}
-              {d.produtos_total > d.produtos.length && <Text style={e.sub}>Mostrando os {d.produtos.length} primeiros de {d.produtos_total} produtos.</Text>}
+              {d.produtos_total > d.produtos.length && (
+                <Text style={e.sub}>
+                  Mostrando {d.produtos.length} de {d.produtos_total} {ag.varios}.
+                </Text>
+              )}
+              {!porProduto && <Text style={e.sub}>{`Produto sem ${ag.um} no cadastro entra em "Sem ${ag.um}".`}</Text>}
             </View>
           </>
         )}
