@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLayoutEffect, useState } from 'react';
 import { Alert } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { acaoPedidoVenda, buscarPedidoVenda } from '../lib/api/pedidosVenda';
+import { buscarPedidoVenda, enviarPedidoVenda } from '../lib/api/pedidosVenda';
 import { buscarAlertasPedido } from '../lib/api/pedidoVendedor';
 import { alertasDoServidor } from '../lib/alertasPedido';
 import { ehOrcamento } from '../lib/orcamentoPedido';
@@ -25,6 +25,8 @@ export function AlertasPedidoScreen({ route, navigation }: Props) {
   const espacoInferior = useEspacoInferior();
   const queryClient = useQueryClient();
   const [enviando, setEnviando] = useState(false);
+  // docs/192 §4: justificativa para quem autoriza (só aparece com item que vai para autorização).
+  const [justificativa, setJustificativa] = useState('');
   const pedidoQuery = useQuery({ queryKey: ['pedidos-venda', pedidoId], queryFn: () => buscarPedidoVenda(pedidoId), retry: false });
   const alertasQuery = useQuery({ queryKey: ['pedido-venda-alertas', pedidoId, 'rota'], queryFn: () => buscarAlertasPedido(pedidoId), retry: false });
 
@@ -41,7 +43,7 @@ export function AlertasPedidoScreen({ route, navigation }: Props) {
   async function enviar() {
     setEnviando(true);
     try {
-      const data = await acaoPedidoVenda(pedidoId, 'enviar');
+      const data = await enviarPedidoVenda(pedidoId, justificativa);
       queryClient.setQueryData(['pedidos-venda', pedidoId], data);
       void queryClient.invalidateQueries({ queryKey: ['pedidos-venda-lista'] });
       Alert.alert(
@@ -67,6 +69,8 @@ export function AlertasPedidoScreen({ route, navigation }: Props) {
       topo={insets.top}
       base={espacoInferior}
       enviando={enviando}
+      justificativa={justificativa}
+      onJustificativa={podeEnviar ? setJustificativa : undefined}
       carregando={pedidoQuery.isLoading || alertasQuery.isLoading}
       semConexao={pedidoQuery.isError || alertasQuery.isError}
       onVoltar={() => navigation.goBack()}

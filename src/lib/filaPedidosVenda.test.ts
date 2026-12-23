@@ -1,12 +1,12 @@
 import { AxiosError, AxiosHeaders } from 'axios';
-import { acaoPedidoVenda, criarPedidoVenda } from './api/pedidosVenda';
+import { criarPedidoVenda, enviarPedidoVenda } from './api/pedidosVenda';
 import { excluirPedidoLocal, listarPedidosLocais, marcarPedidoLocalComErro, type PedidoLocal } from './db/filaPedidosVenda';
 import { lerVisitaLocal } from './db/filaVisitas';
 import { enviarPedidosVendaPendentes } from './filaPedidosVenda';
 import type { PedidoVendaDetailResponse } from './api/pedidosVenda';
 import type { VisitaLocal } from './db/filaVisitas';
 
-jest.mock('./api/pedidosVenda', () => ({ criarPedidoVenda: jest.fn(), acaoPedidoVenda: jest.fn() }));
+jest.mock('./api/pedidosVenda', () => ({ criarPedidoVenda: jest.fn(), enviarPedidoVenda: jest.fn() }));
 jest.mock('./db/filaPedidosVenda', () => ({
   listarPedidosLocais: jest.fn(),
   excluirPedidoLocal: jest.fn(),
@@ -19,7 +19,7 @@ jest.mock('./db/database', () => ({
 }));
 
 const mockCriar = criarPedidoVenda as jest.MockedFunction<typeof criarPedidoVenda>;
-const mockAcao = acaoPedidoVenda as jest.MockedFunction<typeof acaoPedidoVenda>;
+const mockAcao = enviarPedidoVenda as jest.MockedFunction<typeof enviarPedidoVenda>;
 const mockListar = listarPedidosLocais as jest.MockedFunction<typeof listarPedidosLocais>;
 const mockLerVisita = lerVisitaLocal as jest.MockedFunction<typeof lerVisitaLocal>;
 
@@ -65,8 +65,19 @@ describe('enviarPedidosVendaPendentes', () => {
     expect(mockCriar).toHaveBeenCalledWith(
       expect.objectContaining({ uuid_aparelho: 'uuid-1', criado_offline_em: '2026-11-25T10:00:00.000Z', itens: [{ produto_uuid: 'p1', quantidade: 2, preco: 10 }] }),
     );
-    expect(mockAcao).toHaveBeenCalledWith('srv-1', 'enviar');
+    expect(mockAcao).toHaveBeenCalledWith('srv-1', undefined);
     expect(excluirPedidoLocal).toHaveBeenCalledWith('uuid-1');
+  });
+
+  it('a justificativa escrita sem internet vai no envio (docs/192)', async () => {
+    mockListar.mockResolvedValue([pedidoLocal({ justificativa: 'Concorrente fez a R$ 8,40' })]);
+    mockCriar.mockResolvedValue(resposta('RASCUNHO'));
+    mockAcao.mockResolvedValue(resposta('PENDENTE_AUTORIZACAO'));
+
+    expect(await enviarPedidosVendaPendentes('u')).toEqual({ enviados: 1, comErro: 0 });
+    expect(mockAcao).toHaveBeenCalledWith('srv-1', 'Concorrente fez a R$ 8,40');
+    // A justificativa não vai na criação (o servidor só aceita no envio).
+    expect(mockCriar.mock.calls[0][0]).not.toHaveProperty('justificativa');
   });
 
   it('orçamento salvo sem internet (docs/140): cria com a marca e a validade, nunca envia', async () => {

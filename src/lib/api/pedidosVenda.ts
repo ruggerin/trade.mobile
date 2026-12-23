@@ -160,6 +160,16 @@ export async function acaoPedidoVenda(
   return data;
 }
 
+/**
+ * Enviar (ou solicitar autorização). A justificativa (opcional, até 500 letras) só vale quando o pedido
+ * vai para autorização: quem decide lê no app do supervisor e no admin (docs/149, docs/192 §4).
+ */
+export async function enviarPedidoVenda(uuid: string, justificativa?: string | null): Promise<PedidoVendaDetailResponse> {
+  const texto = justificativa?.trim();
+  const { data } = await apiClient.post<PedidoVendaDetailResponse>(`/pedidos-venda/${uuid}/enviar`, texto ? { justificativa: texto.slice(0, 500) } : {});
+  return data;
+}
+
 // "Repetir a última compra" (docs/120): a compra mais recente do cliente (ERP ou Horus), só com o
 // que ainda dá para vender e o preço de hoje. `itens_fora` = itens daquela compra que não entram.
 export interface UltimaCompra {

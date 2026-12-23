@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { Text } from '../../../components/base/Texto';
+import { Text, TextInput } from '../../../components/base/Texto';
 import {
   contarAlertas,
   rodapeDosAlertas,
@@ -42,6 +42,8 @@ export function PainelAlertas({
   onConfirmar,
   rotuloSemEnvio,
   onTentar,
+  justificativa,
+  onJustificativa,
 }: {
   cliente: string;
   total: number;
@@ -64,6 +66,9 @@ export function PainelAlertas({
   rotuloSemEnvio?: string;
   // Sem conexão: "Tentar de novo" (busca a conferência outra vez). Sem ele, só "Abrir o pedido".
   onTentar?: () => void;
+  // docs/192 §4: justificativa para quem autoriza. Só aparece com item para autorização e envio daqui.
+  justificativa?: string;
+  onJustificativa?: (texto: string) => void;
 }) {
   const c = contarAlertas(alertas);
   const rodape = rodapeDosAlertas(c);
@@ -168,6 +173,21 @@ export function PainelAlertas({
       {!carregando && !semConexao && (
         <View style={[s.rodape, { paddingBottom: Math.max(base, espaco.md) }]}>
           <Text style={[s.rodapeTexto, rodape.modo === 'corrigir' && { color: cores.erroForte }]}>{onConfirmar ? rodape.texto : (rotuloSemEnvio ?? rodape.texto)}</Text>
+          {onConfirmar && onJustificativa && rodape.modo !== 'corrigir' && c.autorizacao > 0 && (
+            <View style={s.justificativa}>
+              <Text style={s.justificativaRotulo}>Justificativa para quem autoriza (opcional)</Text>
+              <TextInput
+                value={justificativa ?? ''}
+                onChangeText={onJustificativa}
+                placeholder="Ex.: o concorrente fez a R$ 27,90; sem esse preço ele não leva."
+                placeholderTextColor={cores.textoTerciario}
+                style={s.justificativaCampo}
+                multiline
+                maxLength={500}
+                accessibilityLabel="Justificativa para quem autoriza"
+              />
+            </View>
+          )}
           {rodape.modo === 'corrigir' ? (
             <>
               <Pressable style={s.primario} onPress={onCorrigir} accessibilityRole="button">
@@ -229,6 +249,9 @@ const s = StyleSheet.create({
   semConexaoBotao: { alignSelf: 'stretch', marginTop: espaco.xs },
   rodape: { gap: espaco.sm, paddingHorizontal: espaco.lg, paddingTop: espaco.md, backgroundColor: cores.fundoCard, borderTopWidth: 1, borderTopColor: cores.borda },
   rodapeTexto: { ...tipografia.corpoSecundario, fontSize: 13, color: cores.textoSecundario },
+  justificativa: { gap: espaco.xs },
+  justificativaRotulo: { ...tipografia.legenda, fontSize: 12.5, color: cores.texto },
+  justificativaCampo: { minHeight: 56, maxHeight: 110, borderWidth: 1, borderColor: cores.bordaForte, borderRadius: raio.md, padding: espaco.sm, fontSize: 14, color: cores.texto, textAlignVertical: 'top' },
   primario: { height: 50, borderRadius: raio.md, alignItems: 'center', justifyContent: 'center', backgroundColor: cores.primaria },
   primarioTexto: { ...tipografia.botao, color: cores.onPrimaria },
   desabilitado: { backgroundColor: cores.divisor },

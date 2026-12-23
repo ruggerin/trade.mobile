@@ -12,6 +12,7 @@ import {
   buscarPedidoVenda,
   buscarUltimaCompra,
   criarPedidoVenda,
+  enviarPedidoVenda,
   type PedidoVendaDetailResponse,
   type UltimaCompra,
 } from '../lib/api/pedidosVenda';
@@ -216,6 +217,8 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   // O modo promotor/trade segue com as telas de antes.
   const vendedor = modoVendas(usuario);
   const [painelAlertas, setPainelAlertas] = useState(false);
+  // docs/192 §4: justificativa para quem autoriza, escrita no "Antes de enviar" (opcional).
+  const [justificativa, setJustificativa] = useState('');
   const [resolvidos, setResolvidos] = useState<string[]>([]);
   const [folhaOrcamento, setFolhaOrcamento] = useState(false);
   const [historicoDe, setHistoricoDe] = useState<ProdutoCatalogo | null>(null);
@@ -837,6 +840,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
       cabecalho: cabecalho(),
       ...rupturasDoCorpo(),
       ...(orcamento ? { orcamento } : {}),
+      ...(!orcamento && justificativa.trim() ? { justificativa: justificativa.trim().slice(0, 500) } : {}),
       // O saldo mostrado desconta a fila até o servidor lançar no envio (docs/160).
       ...(!orcamento && flexDoPedido ? { flex: { liquido: flexDoPedido.liquido } } : {}),
     });
@@ -889,7 +893,7 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
       }
       let data: PedidoVendaDetailResponse;
       try {
-        data = await acaoPedidoVenda(id, 'enviar');
+        data = await enviarPedidoVenda(id, justificativa);
       } catch (err) {
         // O servidor já tem o pedido como está na tela: a fila repete o "enviar" pelo mesmo uuid.
         if (podeEnfileirar && ehErroDeRede(err)) return enfileirar();
@@ -1413,6 +1417,8 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
             topo={insets.top}
             base={espacoInferior}
             enviando={salvando}
+            justificativa={justificativa}
+            onJustificativa={setJustificativa}
             onVoltar={() => setPainelAlertas(false)}
             onIr={(destino) => {
               setPainelAlertas(false);
