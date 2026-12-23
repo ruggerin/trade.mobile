@@ -35,6 +35,10 @@ const CANAIS: { id: string; nome: string; descricao: string }[] = [
   { id: 'rupturas', nome: 'Rupturas nas lojas', descricao: 'Produto em falta numa loja da sua carteira.' },
   // docs/172: etapa de plano de ação com o usuário vencendo hoje ou atrasada.
   { id: 'acoes', nome: 'Minhas ações', descricao: 'Etapa de plano de ação com você vencendo ou atrasada.' },
+  // docs/192: autorização de pedido, cadastro de cliente novo e pedido de limite (vendedor e supervisor).
+  { id: 'autorizacoes', nome: 'Autorizações e decisões', descricao: 'Pedido esperando sua autorização e a decisão dos seus pedidos.' },
+  // docs/192: desafio batido e subida na liga do vendedor.
+  { id: 'pontos', nome: 'Pontos e desafios', descricao: 'Desafio batido e subida na liga da semana.' },
 ];
 
 /** Ids dos canais que este app cria — vão com o token, para o servidor saber o que pode usar. */

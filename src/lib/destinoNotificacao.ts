@@ -25,6 +25,11 @@ export type DadosNotificacao = {
   correcao_id?: string;
   // Material de apoio publicado (tarefa #604).
   material_id?: string;
+  // Avisos entre vendedor e supervisor (docs/192).
+  situacao?: string;
+  cliente_pendente_id?: string;
+  pedido_limite_id?: string;
+  desafio_id?: string;
 };
 
 export type Destino =
@@ -85,6 +90,26 @@ export function destinoDaNotificacao(dados: DadosNotificacao | null | undefined,
         ? { tipo: 'navegar', aba, params: { screen: 'MaterialApoioDetalhe', params: { materialId: dados.material_id } } }
         : { tipo: 'nenhum' };
     }
+    // docs/192: avisos entre vendedor e supervisor — só existem no modo vendas (pilha da Carteira).
+    case 'autorizacao_pedido':
+      return vendas ? { tipo: 'navegar', aba: 'Carteira', params: { screen: 'Autorizacoes', params: dados.pedido_id ? { pedidoId: dados.pedido_id } : undefined } } : { tipo: 'nenhum' };
+    case 'autorizacao_decidida':
+      if (!vendas || !dados.pedido_id) return { tipo: 'nenhum' };
+      // Recusado volta para rascunho: abre o pedido para corrigir. Aprovado: o acompanhamento.
+      return dados.situacao === 'RECUSADO'
+        ? { tipo: 'navegar', aba: 'Carteira', params: { screen: 'PedidoVenda', params: { pedidoId: dados.pedido_id } } }
+        : { tipo: 'navegar', aba: 'Carteira', params: { screen: 'AcompanhamentoPedido', params: { pedidoId: dados.pedido_id } } };
+    case 'cliente_novo_decidido':
+      return vendas && dados.cliente_pendente_id
+        ? { tipo: 'navegar', aba: 'Carteira', params: { screen: 'ClienteNovoAcompanhar', params: { id: dados.cliente_pendente_id } } }
+        : { tipo: 'nenhum' };
+    case 'limite_decidido':
+      return vendas && dados.ponto_venda_id
+        ? { tipo: 'cliente', pontoVendaId: dados.ponto_venda_id, params: { abrirAba: 'financeiro' }, reserva: { tipo: 'nenhum' } }
+        : { tipo: 'nenhum' };
+    case 'desafio_batido':
+    case 'liga_subiu':
+      return vendas ? { tipo: 'navegar', aba: 'Carteira', params: { screen: 'MinhaPontuacao' } } : { tipo: 'nenhum' };
     default:
       return { tipo: 'nenhum' };
   }
