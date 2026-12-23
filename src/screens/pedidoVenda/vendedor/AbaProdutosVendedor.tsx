@@ -26,6 +26,9 @@ import {
   type FiltroProdutos,
 } from './produtoVendedor';
 import type { InfoCampanhaCard, SituacaoDaLinha } from '../../../lib/pedidoCampanhaFlex';
+import type { ContextoSimilares } from '../../../lib/api/similares';
+import { podeVerSimilar } from '../similares';
+import { FolhaSimilares } from './FolhaSimilares';
 
 // Aba Produtos do pedido no modo vendedor (docs/140, #439; protótipo "11 · Produtos no pedido"):
 // cards com foto, código, EAN, embalagem por extenso, preço da embalagem e da unidade, selo do mix
@@ -69,12 +72,17 @@ export function AbaProdutosVendedor(
     } | null;
     // Produtos em ruptura na loja (aba Trade, docs/161): só um ícone vermelho na foto.
     rupturas?: ReadonlySet<string>;
+    // "Ver similar" no produto sem estoque (docs/193 §4); null = PEDIDO_VENDA_SIMILARES desligado.
+    // `onTrocar`: o produto que está no pedido vira o similar com a mesma quantidade; fora do pedido,
+    // o similar entra como item novo.
+    similares?: { contexto: ContextoSimilares; onTrocar: (produtoIdAntigo: string, similar: ProdutoCatalogo) => void } | null;
   },
 ) {
   const { condicoes, linhas, exigeCodigoErp, mostrarEstoque, mix, avisos, onRepetir, quantosRepetir, onPedidoPorFoto, onSugestao, onCatalogoDoAparelho, campanhas } = props;
   const [busca, setBusca] = useState('');
   const [filtro, setFiltro] = useState<FiltroProdutos>('todos');
   const [menu, setMenu] = useState<ProdutoCatalogo | null>(null);
+  const [similarDe, setSimilarDe] = useState<ProdutoCatalogo | null>(null);
   const [trocando, setTrocando] = useState<{ produto: ProdutoCatalogo; embalagens: EmbalagemProduto[]; marcada: string | null } | null>(null);
   // Embalagem escolhida antes de incluir o produto (depois de incluir, vale a da linha).
   const [escolhidas, setEscolhidas] = useState<Record<string, string>>({});
@@ -116,6 +124,9 @@ export function AbaProdutosVendedor(
   ];
 
   const abrirMenu = useCallback((p: ProdutoCatalogo) => setMenu(p), []);
+  const verSimilar = useCallback((p: ProdutoCatalogo) => setSimilarDe(p), []);
+  const similaresLigado = !!props.similares;
+  const temNovo = produtos.some((p) => p.novo === true);
   const trocarEmbalagem = useCallback((p: ProdutoCatalogo, embalagens: EmbalagemProduto[], marcada: string | null) => setTrocando({ produto: p, embalagens, marcada }), []);
   const incluir = useCallback(
     (p: ProdutoCatalogo, e: EmbalagemProduto | null) => acoes.current.onIncluir(p, e),
@@ -175,7 +186,7 @@ export function AbaProdutosVendedor(
             ))}
           </View>
         )}
-        {(mostrarEstoque || mix.size > 0 || !!campanhas) && (
+        {(mostrarEstoque || mix.size > 0 || !!campanhas || temNovo) && (
           <View style={s.legenda} accessibilityLabel="Legenda">
             {!!campanhas && (
               <>
@@ -200,6 +211,12 @@ export function AbaProdutosVendedor(
               <View style={s.legendaItem}>
                 <MaterialCommunityIcons name="repeat" size={12} color={cores.primaria} />
                 <Text style={s.legendaTexto}>Mix do cliente</Text>
+              </View>
+            )}
+            {temNovo && (
+              <View style={s.legendaItem}>
+                <MaterialCommunityIcons name="star-four-points-outline" size={12} color={cores.sucessoTexto} />
+                <Text style={s.legendaTexto}>Produto novo</Text>
               </View>
             )}
           </View>
@@ -266,6 +283,7 @@ export function AbaProdutosVendedor(
               onAbrir={abrir}
               onMenu={abrirMenu}
               onTrocarEmbalagem={trocarEmbalagem}
+              onSimilar={similaresLigado ? verSimilar : null}
             />
           )}
         />
@@ -274,6 +292,15 @@ export function AbaProdutosVendedor(
       <MenuProduto
         produto={menu}
         noPedido={!!linhaDoMenu}
+        onSimilar={
+          similaresLigado && menu && podeVerSimilar({ ligado: true, mostrarEstoque, estoque: dadosDoCatalogo(menu, condicoes).naFilial.estoque })
+            ? () => {
+                const p = menu;
+                setMenu(null);
+                setSimilarDe(p);
+              }
+            : null
+        }
         onFechar={() => setMenu(null)}
         onDetalhes={() => {
           const p = menu!;
@@ -290,6 +317,23 @@ export function AbaProdutosVendedor(
           setMenu(null);
           acoes.current.onRemover(p.id);
         }}
+      />
+
+      <FolhaSimilares
+        produto={similarDe}
+        contexto={props.similares?.contexto ?? null}
+        rotuloAcao={similarDe && porId.has(similarDe.id) ? 'Trocar' : 'Incluir'}
+        ajuda={
+          similarDe && porId.has(similarDe.id)
+            ? 'Trocar mantém a quantidade do item. Mesma seção, da mesma marca ou com preço parecido, com estoque e no preço da tabela deste cliente.'
+            : undefined
+        }
+        onEscolher={(x) => {
+          const de = similarDe!;
+          setSimilarDe(null);
+          props.similares?.onTrocar(de.id, x.produto);
+        }}
+        onFechar={() => setSimilarDe(null)}
       />
 
       {trocando && (
@@ -359,6 +403,8 @@ interface PropsCard {
   onAbrir: (p: ProdutoCatalogo) => void;
   onMenu: (p: ProdutoCatalogo) => void;
   onTrocarEmbalagem: (p: ProdutoCatalogo, embalagens: EmbalagemProduto[], marcada: string | null) => void;
+  // "Ver similar" (docs/193 §4); null/ausente = desligado.
+  onSimilar?: ((p: ProdutoCatalogo) => void) | null;
 }
 
 export const CardProduto = memo(function CardProduto({
@@ -377,6 +423,7 @@ export const CardProduto = memo(function CardProduto({
   onAbrir,
   onMenu,
   onTrocarEmbalagem,
+  onSimilar,
 }: PropsCard) {
   const { preco, naFilial } = dadosDoCatalogo(p, condicoes);
   const emb = embalagemDoCard(p, linha, escolhida);
@@ -389,6 +436,7 @@ export const CardProduto = memo(function CardProduto({
   const info = campanha?.info ?? null;
   const faixa = mostrarEstoque ? faixaEstoque(naFilial.estoque) : null;
   const ean = emb?.codigo_barras ?? p.codigo_barras;
+  const verSimilar = !!onSimilar && podeVerSimilar({ ligado: true, mostrarEstoque, estoque: naFilial.estoque });
 
   return (
     <View style={[s.card, linha && s.cardNoPedido]}>
@@ -426,6 +474,7 @@ export const CardProduto = memo(function CardProduto({
           <Selo icone={ESTOQUE_VISUAL[faixa].icone} cor={ESTOQUE_VISUAL[faixa].cor} fundo={ESTOQUE_VISUAL[faixa].fundo} texto={textoEstoque(naFilial.estoque, fator)} />
         ) : null}
         {doMix && <Selo icone="repeat" cor={cores.primaria} fundo={cores.primariaClara} texto="Mix" />}
+        {p.novo === true && <Selo icone="star-four-points-outline" cor={cores.sucessoTexto} fundo={cores.sucessoFundo} texto="NOVO" />}
         {info?.selos.map((x) =>
           x.tipo === 'PROGRESSIVO' ? (
             <Selo key={x.tipo} icone="triangle" cor={cores.primaria} fundo={cores.primariaClara} texto={x.texto} />
@@ -493,6 +542,13 @@ export const CardProduto = memo(function CardProduto({
         )}
       </View>
 
+      {verSimilar && (
+        <Pressable style={s.similar} onPress={() => onSimilar!(p)} accessibilityRole="button" accessibilityLabel={`Ver similar de ${p.descricao}`}>
+          <MaterialCommunityIcons name="swap-horizontal" size={18} color={cores.primaria} />
+          <Text style={s.similarTexto}>{linha ? 'Sem estoque: trocar por similar' : 'Sem estoque: ver similar'}</Text>
+        </Pressable>
+      )}
+
       {info?.faixas && (
         <View style={s.faixas} accessibilityRole="list" accessibilityLabel="Faixas de desconto por quantidade">
           {info.faixas.map((f) => (
@@ -545,9 +601,11 @@ function MenuProduto({
   onDetalhes,
   onHistorico,
   onRemover,
+  onSimilar,
 }: {
   produto: ProdutoCatalogo | null;
   noPedido: boolean;
+  onSimilar: (() => void) | null;
   onFechar: () => void;
   onDetalhes: () => void;
   onHistorico: () => void;
@@ -557,6 +615,7 @@ function MenuProduto({
   const itens: { rotulo: string; icone: keyof typeof MaterialCommunityIcons.glyphMap; onPress: () => void; perigo?: boolean }[] = [
     { rotulo: 'Detalhes do produto', icone: 'information-outline', onPress: onDetalhes },
     { rotulo: 'Histórico de compra do cliente', icone: 'history', onPress: onHistorico },
+    ...(onSimilar ? [{ rotulo: noPedido ? 'Trocar por similar' : 'Ver similar', icone: 'swap-horizontal' as const, onPress: onSimilar }] : []),
     ...(noPedido ? [{ rotulo: 'Remover', icone: 'delete-outline' as const, onPress: onRemover, perigo: true }] : []),
   ];
   return (
@@ -644,4 +703,6 @@ const s = StyleSheet.create({
   folhaTitulo: { ...tipografia.subtitulo, color: cores.texto, marginBottom: espaco.sm },
   menuItem: { flexDirection: 'row', alignItems: 'center', gap: espaco.md, height: 52, paddingHorizontal: espaco.sm, borderRadius: raio.md },
   menuTexto: { ...tipografia.corpo, color: cores.texto, fontWeight: '600' },
+  similar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: espaco.xs, height: 40, borderRadius: raio.md, borderWidth: 1, borderColor: cores.primariaBorda, backgroundColor: cores.primariaClara },
+  similarTexto: { ...tipografia.legenda, fontSize: 14, color: cores.primaria },
 });

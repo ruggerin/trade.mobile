@@ -16,7 +16,7 @@ import {
   type UltimaCompra,
 } from '../lib/api/pedidosVenda';
 import { useCadastroPendenteDaLoja } from '../lib/api/clientesNovos';
-import { buscarConfigOrcamento, buscarPedidoIntegracaoErp, buscarPedidoPorFoto, buscarPedidoSemVisitaPermitido, buscarPedidoVendaOffline } from '../lib/api/parametros';
+import { buscarConfigOrcamento, buscarPedidoIntegracaoErp, buscarPedidoPorFoto, buscarPedidoSemVisitaPermitido, buscarPedidoVendaOffline, buscarPedidoVendaSimilares } from '../lib/api/parametros';
 import { buscarAlertasPedido, buscarMixCliente } from '../lib/api/pedidoVendedor';
 import { alertasDaConferencia, alertasDoServidor, contarAlertas, type AcaoRapida } from '../lib/alertasPedido';
 import { numeroParaMoeda } from '../lib/mascaraMoeda';
@@ -100,6 +100,7 @@ import { AbaProdutosVendedor } from './pedidoVenda/vendedor/AbaProdutosVendedor'
 import { FolhaOrcamento } from './pedidoVenda/vendedor/FolhaOrcamento';
 import { HistoricoCompraFolha } from './pedidoVenda/vendedor/HistoricoCompraFolha';
 import { PainelAlertas } from './pedidoVenda/vendedor/PainelAlertas';
+import { trocarPorSimilar } from './pedidoVenda/similares';
 import { resumoDeValores } from './pedidoVenda/vendedor/produtoVendedor';
 import { usePedidoCampanhasFlex, unidadeDaLinha } from './pedidoVenda/flex/usePedidoCampanhasFlex';
 import { usePedidosNaFila } from '../components/PedidosNaFila';
@@ -220,6 +221,8 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
   const [folhaOrcamento, setFolhaOrcamento] = useState(false);
   const [historicoDe, setHistoricoDe] = useState<ProdutoCatalogo | null>(null);
   const orcamentoQuery = useQuery({ queryKey: ['pedido-venda-orcamento-config'], queryFn: buscarConfigOrcamento, enabled: vendedor });
+  // Produtos similares (docs/193 §4): "Ver similar" no produto sem estoque, só no modo vendedor.
+  const similaresQuery = useQuery({ queryKey: ['pedido-venda-similares'], queryFn: buscarPedidoVendaSimilares, enabled: vendedor });
   // Cliente novo aguardando aprovação (docs/147, decisão 1): pedido novo só como orçamento, venha de
   // onde vier (ficha, acompanhamento, visita, foto, repetir itens). A lista de cadastros vem do cache
   // sem internet; sem isso, o pedido iria para a fila do aparelho e só seria recusado ao sincronizar.
@@ -538,6 +541,21 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
     } finally {
       setIncluindoTrade(null);
     }
+  }
+
+  // "Ver similar" (docs/193 §4): o item sem estoque vira o similar com a mesma quantidade; produto
+  // fora do pedido, o similar entra como item novo.
+  function trocarPeloSimilar(produtoIdAntigo: string, similar: ProdutoCatalogo) {
+    if (exigeCodigoErp && !similar.codigo_externo) {
+      Alert.alert('Similar sem código do ERP', `${similar.descricao} não tem código do ERP e não pode entrar no pedido.`);
+      return;
+    }
+    const trocadas = trocarPorSimilar(linhas, produtoIdAntigo, similar, condicoesAtuais);
+    if (!trocadas) {
+      Alert.alert('Similar indisponível', `${similar.descricao} está sem preço ou bloqueado nesta filial.`);
+      return;
+    }
+    mudar(() => trocadas);
   }
 
   function trocarEmbalagemDaLinha(produtoId: string, embalagem: EmbalagemProduto) {
@@ -1208,6 +1226,11 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
             onSugestao={sugestaoLigada ? abrirSugestao : null}
             onCatalogoDoAparelho={(em) => setCatalogoDoAparelho(em !== null)}
             campanhas={flexCampanhas.campanhasLigadas ? { infoCard: flexCampanhas.infoCard, porProduto: resumoCF?.porProduto ?? null } : null}
+            similares={
+              similaresQuery.data && pontoVenda && editavel
+                ? { contexto: { pontoVendaId: pontoVenda.id, planoId: planoId ?? planoPadraoId, filialId: condicoesAtuais.filialId }, onTrocar: trocarPeloSimilar }
+                : null
+            }
           />
         )}
         {abaAtual === 'produtos' && !vendedor && (

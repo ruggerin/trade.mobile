@@ -2,9 +2,12 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../../components/base/Texto';
-import { buscarAcompanhamentoErp, buscarPedidoVenda } from '../../lib/api/pedidosVenda';
+import { buscarPedidoSemVisitaPermitido, buscarPedidoVendaSimilares } from '../../lib/api/parametros';
+import { buscarAcompanhamentoErp, buscarPedidoVenda, type UltimaCompra } from '../../lib/api/pedidosVenda';
+import { buscarPontoVenda } from '../../lib/api/pontosVenda';
+import { destinoIniciarPedido, rotaExiste } from '../../lib/navegacaoVendedor';
 import { useAuth } from '../../lib/auth/AuthContext';
 import { criticasDoPedido, esteiraDoPedido, tituloDoPedido, type TipoCritica } from '../../lib/esteiraPedido';
 import { acompanhamentoTemCorte, criticasDoAcompanhamento, itensDaAbaFaltas, quantidadeErp, SELO_SITUACAO_ITEM, textoItensComCorte, type CriticaComProduto } from '../../lib/faltasCortes';
@@ -14,7 +17,9 @@ import { useEstaOnline } from '../../lib/network';
 import type { NavegacaoPosVenda } from '../../navigation/rotasPosVenda';
 import { cores, espaco, raio, tipografia } from '../../theme';
 import { CompartilharPedido } from '../pedidoVenda/CompartilharPedido';
+import { itensCortados } from '../pedidoVenda/similares';
 import { EsteiraPedido } from './EsteiraPedido';
+import { FolhaPedidoComSimilares } from './FolhaPedidoComSimilares';
 import { AbasTicket, Aviso, Botao, Cartao, dataDeIso, dataHora, EstadoServidor, LinhaValor, moedaBR, quantidadeDoItem, Rodape, Selo, TopoTicket, ui } from './ui';
 
 type Props = NativeStackScreenProps<NavegacaoPosVenda, 'AcompanhamentoPedido'>;
@@ -34,6 +39,11 @@ export function AcompanhamentoPedidoScreen({ navigation, route }: Props) {
   const online = useEstaOnline();
   const [aba, setAba] = useState<Aba>('detalhes');
   const [compartilhando, setCompartilhando] = useState(false);
+  const [comSimilares, setComSimilares] = useState(false);
+  const [abrindoPedido, setAbrindoPedido] = useState(false);
+  // "Emitir pedido com similares" (docs/193 §4): só com PEDIDO_VENDA_SIMILARES ligado.
+  const similaresQuery = useQuery({ queryKey: ['pedido-venda-similares'], queryFn: buscarPedidoVendaSimilares });
+  const semVisitaQuery = useQuery({ queryKey: ['pedido-sem-visita-permitido', usuario?.id], queryFn: () => buscarPedidoSemVisitaPermitido(usuario) });
   const query = useQuery({ queryKey: ['pedido-venda', pedidoId, 'acompanhamento'], queryFn: () => buscarPedidoVenda(pedidoId) });
   const pedido = query.data?.pedido_venda;
   const permissoes = query.data?.permissoes;
@@ -74,6 +84,30 @@ export function AcompanhamentoPedidoScreen({ navigation, route }: Props) {
   const previsao = pedido.previsao_entrega ?? erp?.pedido?.data_previsao_entrega ?? null;
   const faturadoTexto = erp?.pedido?.faturado_em ? `em ${dataDeIso(erp.pedido.faturado_em)}` : esteira.faturado ? 'sim' : 'ainda não';
   const rascunho = pedido.status === 'RASCUNHO';
+  const cortados = similaresQuery.data && pedido.ponto_venda ? itensCortados(acomp) : [];
+  const loja = pedido.ponto_venda;
+
+  // O pedido novo nasce com os similares. Onde a empresa exige a visita, abre o check-in e os itens
+  // seguem para o pedido da visita (como o "Repetir este pedido" da ficha, docs/171 §5).
+  async function emitirComSimilares(repetirItens: UltimaCompra['itens']) {
+    if (!loja || repetirItens.length === 0) return;
+    const destino = destinoIniciarPedido(semVisitaQuery.data);
+    if (destino === 'PedidoVenda' || !rotaExiste(navigation as never, 'PontoVendaCheckin')) {
+      setComSimilares(false);
+      navigation.navigate('PedidoVenda', { pontoVenda: { id: loja.id, fantasia: loja.fantasia }, repetirItens });
+      return;
+    }
+    setAbrindoPedido(true);
+    try {
+      const pontoVenda = await buscarPontoVenda(loja.id);
+      setComSimilares(false);
+      (navigation as never as { navigate: (r: string, p: object) => void }).navigate('PontoVendaCheckin', { pontoVenda, pedidoInicial: { repetirItens } });
+    } catch (e) {
+      Alert.alert('Não deu para abrir a visita', mensagemErroPedido(e, 'Confira a internet e tente de novo.'));
+    } finally {
+      setAbrindoPedido(false);
+    }
+  }
 
   return (
     <View style={ui.tela}>
@@ -163,6 +197,9 @@ export function AcompanhamentoPedidoScreen({ navigation, route }: Props) {
             semErp={!erp?.situacao}
           />
         )}
+        {aba === 'faltas' && cortados.length > 0 && (
+          <Botao icone="swap-horizontal" titulo="Emitir pedido com similares" onPress={() => setComSimilares(true)} />
+        )}
 
         {aba === 'criticas' &&
           (criticas.length === 0 ? (
@@ -199,6 +236,17 @@ export function AcompanhamentoPedidoScreen({ navigation, route }: Props) {
           </View>
         )}
       </Rodape>
+
+      {cortados.length > 0 && loja && (
+        <FolhaPedidoComSimilares
+          visivel={comSimilares}
+          cortados={cortados}
+          contexto={{ pontoVendaId: loja.id, planoId: pedido.plano_pagamento?.id ?? null, filialId: pedido.filial?.id ?? null }}
+          ocupado={abrindoPedido}
+          onEmitir={(itens) => void emitirComSimilares(itens)}
+          onFechar={() => setComSimilares(false)}
+        />
+      )}
 
       <CompartilharPedido visivel={compartilhando} pedido={pedido} empresa={usuario?.empresa?.nome_fantasia} onFechar={() => setCompartilhando(false)} />
     </View>
