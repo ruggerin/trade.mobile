@@ -81,6 +81,9 @@ jest.mock('../lib/api/comissaoPrevista', () => ({
 // docs/171: cartão "Pergunte ao assistente" só com o assistente disponível para o vendedor.
 let mockAssistente = { disponivel: false };
 jest.mock('../lib/api/assistente', () => ({ buscarSituacaoAssistente: jest.fn(async () => mockAssistente) }));
+// docs/194: pendências de cadastro no Início só com INICIO_VENDEDOR_PENDENCIAS_CADASTRO ligado.
+let mockPendenciasCadastro: unknown = { ligado: false, recursos: { cliente_novo: false, limite: false, localizacao: false }, itens: [] };
+jest.mock('../lib/api/inicioVendedor', () => ({ buscarPendenciasCadastro: jest.fn(async () => mockPendenciasCadastro) }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
@@ -142,6 +145,7 @@ beforeEach(() => {
   mockContadorCentral = null;
   mockComissaoLigada = false;
   mockComissao = { habilitado: false };
+  mockPendenciasCadastro = { ligado: false, recursos: { cliente_novo: false, limite: false, localizacao: false }, itens: [] };
 });
 
 it('docs/159: tudo desligado = Início igual a hoje (sino abre as notificações, sem bloco do trade)', async () => {
@@ -417,4 +421,47 @@ it('docs/171: cartão do assistente só quando disponível; a sugestão já abre
   const campo = arvore.root.findAll((n) => n.props.accessibilityLabel === 'Escrever pergunta ao assistente' && typeof n.props.onPress === 'function')[0];
   await act(async () => campo.props.onPress());
   expect(navigation.navigate).toHaveBeenCalledWith('Assistente', undefined);
+});
+
+it('docs/194: pendências de cadastro desligadas = bloco "Pedidos com pendência" como antes', async () => {
+  const { arvore } = await montar();
+  const t = textos(arvore);
+  expect(t).toContain('Pedidos com pendência');
+  expect(t).not.toContain('Pendências');
+});
+
+it('docs/194: ligado, o bloco "Pendências" junta cliente novo, limite e localização e abre a tela certa', async () => {
+  const item = (chave: string, cliente: string, texto: string, selo: string, tom: string, destino: unknown) => ({ chave, tipo: 'CLIENTE_NOVO', cliente, cliente_id: null, texto, selo, tom, destino, em: null });
+  mockPendenciasCadastro = {
+    ligado: true,
+    recursos: { cliente_novo: true, limite: true, localizacao: true },
+    itens: [
+      item('cliente-novo:cn1', 'Mercearia Bom Preço do Coroado', 'Cliente novo enviado hoje 09:15', 'Aguardando aprovação', 'atencao', { tela: 'ClienteNovoAcompanhar', id: 'cn1' }),
+      item('limite:l1', 'Minibox Japiim', 'Aumento de limite para R$ 12.000,00', 'Com o financeiro', 'info', { tela: 'Cliente', cliente_id: 'pv-1', aba: 'financeiro' }),
+      item('sem-localizacao', '3 clientes da carteira', 'Sem localização confirmada.', 'Localização', 'neutro', { tela: 'MapaClientes' }),
+    ],
+  };
+  const { arvore, navigation } = await montar();
+  const t = textos(arvore);
+  expect(t).toContain('Pendências');
+  expect(t).toContain('Ver pedidos');
+  expect(t).not.toContain('Pedidos com pendência');
+  expect(t).toEqual(expect.arrayContaining(['Mercearia Bom Preço do Coroado', 'Aguardando aprovação', 'Aumento de limite para R$ 12.000,00', 'Com o financeiro', '3 clientes da carteira']));
+  // Pela urgência: aguardando aprovação, depois com o financeiro, depois a localização.
+  const nomes = t.filter((x) => ['Mercearia Bom Preço do Coroado', 'Minibox Japiim', '3 clientes da carteira'].includes(x));
+  expect(nomes).toEqual(['Mercearia Bom Preço do Coroado', 'Minibox Japiim', '3 clientes da carteira']);
+
+  const tocarLinha = async (inicio: string) => {
+    const linha = arvore.root.findAll((n) => typeof n.props.accessibilityLabel === 'string' && n.props.accessibilityLabel.startsWith(inicio) && typeof n.props.onPress === 'function')[0];
+    await act(async () => {
+      linha.props.onPress();
+      await new Promise((r) => setTimeout(r, 10));
+    });
+  };
+  await tocarLinha('Mercearia Bom Preço do Coroado');
+  expect(navigation.navigate).toHaveBeenCalledWith('ClienteNovoAcompanhar', { id: 'cn1' });
+  await tocarLinha('Minibox Japiim');
+  expect(navigation.navigate).toHaveBeenCalledWith('Cliente', { cliente: mockLojaGuardada, abrirAba: 'financeiro' });
+  await tocarLinha('3 clientes da carteira');
+  expect(navigation.navigate).toHaveBeenCalledWith('MapaClientes');
 });

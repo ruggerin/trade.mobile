@@ -10,7 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CartaoComissao } from '../components/CartaoComissao';
 import { formatarIndicador, SeloSituacao, Trilho } from '../components/BarraMeta';
 import { NaoVendasRecusadas } from '../components/NaoVendasRecusadas';
-import { BlocoDoTrade } from '../components/inicio/BlocoDoTrade';
+import { BlocoDoTrade, lojaParaFicha } from '../components/inicio/BlocoDoTrade';
 import { BlocoRupturasDoAviso, CHAVE_CARTOES_RUPTURA } from '../components/inicio/BlocoRupturasDoAviso';
 import { CartaoAssistente, useAssistenteDisponivel } from '../components/inicio/CartaoAssistente';
 import { BlocoMinhasAcoes } from '../components/inicio/BlocoMinhasAcoes';
@@ -21,6 +21,7 @@ import { usePedidosNaFila } from '../components/PedidosNaFila';
 import { dataLocal } from '../lib/acompanhamentos';
 import { buscarCadastroClienteLigado } from '../lib/api/clientesNovos';
 import { buscarComissaoLigada } from '../lib/api/comissaoPrevista';
+import { buscarPendenciasCadastro } from '../lib/api/inicioVendedor';
 import { buscarMinhasMetas } from '../lib/api/metas';
 import { buscarPoliticaSaldoFlex } from '../lib/api/parametros';
 import { listarMeusPedidosVenda, listarTodosMeusPedidosVenda } from '../lib/api/pedidosVenda';
@@ -36,6 +37,7 @@ import { formatarMoeda } from '../lib/pedidoVenda';
 import { cartaoInicio, pontosVendedorVisivel } from '../lib/pontosVendedor';
 import { modoSupervisor } from '../lib/modoSupervisor';
 import { usePendenciasEnvio } from '../lib/useFilaEnvioAtualizada';
+import { cadastroLigado, linhasDePendencias, tituloDoBloco, type PendenciaCadastro } from '../lib/pendenciasCadastro';
 import { useRecarregarAoFocar } from '../lib/useRecarregarAoFocar';
 import { CHAVE_CAIXA, useSino } from '../lib/useComunicados';
 import { xpVisivel } from '../lib/xp';
@@ -95,11 +97,14 @@ export function HomeVendedorScreen({ navigation }: Props) {
   // Pontos do vendedor (docs/162): só com XP_VENDEDOR = LIGADO (vem com a empresa, sem internet também).
   const pontosVisivel = pontosVendedorVisivel(usuario);
   const pontosQuery = useQuery({ queryKey: ['xp-vendedor', 'eu'], queryFn: buscarPontuacaoVendedor, enabled: pontosVisivel, retry: false });
+  // Pendências de cadastro e financeiro (docs/194): só com INICIO_VENDEDOR_PENDENCIAS_CADASTRO ligado
+  // (a API responde `ligado: false` desligado, e API antiga sem a rota dá erro: os dois = como antes).
+  const cadastroQuery = useQuery({ queryKey: ['inicio-pendencias-cadastro', usuario?.id], queryFn: () => buscarPendenciasCadastro(usuario!.id), enabled: Boolean(usuario), retry: false });
   // Sino (comunicados, comentários, avisos) e "Do trade na sua carteira" também relêem ao puxar e ao
   // voltar para o Início (revisão docs/159). Query desligada pelo parâmetro não é chamada.
   const recarregarSinoEDoTrade = () =>
     Promise.allSettled(
-      [CHAVE_CAIXA, ['alertas-carteira'], [CHAVE_CARTOES_RUPTURA], ['comentarios-nao-lidos'], ['avisos-pedido'], ['prioridades'], ['prioridades-fila'], ['minhas-acoes'], ['minhas-acoes-fila']].map((queryKey) => queryClient.refetchQueries({ queryKey: [...queryKey] })),
+      [CHAVE_CAIXA, ['alertas-carteira'], [CHAVE_CARTOES_RUPTURA], ['inicio-pendencias-cadastro'], ['comentarios-nao-lidos'], ['avisos-pedido'], ['prioridades'], ['prioridades-fila'], ['minhas-acoes'], ['minhas-acoes-fila']].map((queryKey) => queryClient.refetchQueries({ queryKey: [...queryKey] })),
     );
   const { atualizando, puxarParaAtualizar } = useRecarregarAoFocar(
     clientesQuery.refetch,
@@ -122,6 +127,9 @@ export function HomeVendedorScreen({ navigation }: Props) {
     () => pendenciasDoVendedor([...(abertosQuery.data ?? []), ...pedidos], pedidosNaFila, new Date()),
     [abertosQuery.data, pedidos, pedidosNaFila],
   );
+  const comCadastro = cadastroLigado(cadastroQuery.data);
+  const linhas = useMemo(() => linhasDePendencias(pendencias, cadastroQuery.data), [pendencias, cadastroQuery.data]);
+  const bloco = tituloDoBloco(comCadastro);
   const notificacoes = sino.total;
   const pendenteEnvio = envio.pendentes + pedidosNaFila.length > 0;
   const semDados = pedidosQuery.isError && !pedidosQuery.data;
@@ -163,6 +171,20 @@ export function HomeVendedorScreen({ navigation }: Props) {
     if (p.destino === 'continuar') return navigation.navigate('PedidoVenda', { pedidoId: p.pedidoId });
     if (p.destino === 'orcamento') return navigation.navigate('Orcamento', { pedidoId: p.pedidoId });
     return navigation.navigate('AcompanhamentoPedido', { pedidoId: p.pedidoId });
+  }
+
+  // Cada pendência de cadastro abre a tela certa (docs/194 §4): o acompanhamento do cliente novo, a
+  // ficha do cliente (na aba Financeiro para o limite) ou o mapa dos clientes.
+  async function abrirPendenciaCadastro(p: PendenciaCadastro) {
+    const d = p.destino;
+    if (d.tela === 'ClienteNovoAcompanhar') return navigation.navigate('ClienteNovoAcompanhar', { id: d.id });
+    if (d.tela === 'MapaClientes') return navigation.navigate('MapaClientes');
+    const loja = await lojaParaFicha(d.cliente_id).catch(() => null);
+    if (!loja) {
+      Alert.alert('Cliente fora do celular', 'Este cliente ainda não está na carteira baixada neste celular. Sincronize com internet e tente de novo.');
+      return;
+    }
+    navigation.navigate('Cliente', { cliente: loja, ...(d.aba ? { abrirAba: d.aba } : {}) });
   }
 
   const maiorSemana = Math.max(...semanas.map((s) => s.valor), linhaMeta ?? 0, 1);
@@ -364,19 +386,20 @@ export function HomeVendedorScreen({ navigation }: Props) {
 
         <Blocos lista={blocosDaCarteira} />
 
-        <Secao titulo="Pedidos com pendência" acao="Ver todos" onAcao={ir.pedidos}>
-          {pendencias.length === 0 ? (
+        <Secao titulo={bloco.titulo} acao={bloco.acao} onAcao={ir.pedidos}>
+          {linhas.length === 0 ? (
             <Text style={s.vazio}>
-              {semDados && pedidosNaFila.length === 0 ? 'Sem conexão para conferir os pedidos agora.' : 'Nenhum pedido pedindo ação. Bom trabalho!'}
+              {semDados && pedidosNaFila.length === 0 ? 'Sem conexão para conferir os pedidos agora.' : comCadastro ? 'Nada pedindo ação. Bom trabalho!' : 'Nenhum pedido pedindo ação. Bom trabalho!'}
             </Text>
           ) : (
-            pendencias.slice(0, 5).map((p, i) => {
+            linhas.map((l, i) => {
+              const p = l.item;
               const tom = COR_DO_TOM[p.tom];
               return (
                 <Pressable
-                  key={p.chave}
+                  key={`${l.origem}:${p.chave}`}
                   style={({ pressed }) => [s.linha, i > 0 && s.divisor, pressed && { backgroundColor: cores.fundo }]}
-                  onPress={() => abrirPendencia(p)}
+                  onPress={() => (l.origem === 'pedido' ? abrirPendencia(l.item) : void abrirPendenciaCadastro(l.item))}
                   accessibilityRole="button"
                   accessibilityLabel={`${p.cliente}: ${p.texto}. ${p.selo}`}
                 >

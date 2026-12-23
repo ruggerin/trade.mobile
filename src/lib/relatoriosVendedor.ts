@@ -1,5 +1,5 @@
 import type { ResultadoIndicador } from './api/metas';
-import type { FiltroPeriodo, PeriodoRelatorio, ResumoRelatorios } from './api/relatoriosVendedor';
+import type { ClasseAbc, FiltroPeriodo, NumerosVisitas, PeriodoRelatorio, ResumoRelatorios } from './api/relatoriosVendedor';
 import { valorCurto } from './painelVendedor';
 
 // Regras de tela dos relatórios do vendedor (docs/148). Os números vêm prontos da API; aqui só se
@@ -16,8 +16,15 @@ export const PERIODOS: { id: PeriodoRelatorio; nome: string }[] = [
 /** Positivação e cortes não têm "hoje" nem "semana" na tela: abrem no mês. */
 export const PERIODOS_DO_MES = PERIODOS.filter((p) => p.id === 'mes' || p.id === 'mes_anterior' || p.id === 'datas');
 
-export type DestinoRelatorio = 'RelatorioVendas' | 'Metas' | 'RelatorioPositivacao' | 'Desempenho' | 'RelatorioCortes';
-export type IconeRelatorio = 'chart-bar' | 'bullseye-arrow' | 'account-check-outline' | 'chart-box-outline' | 'content-cut';
+/** Curva ABC (docs/194): mês, mês anterior e os últimos 3 meses. */
+export const PERIODOS_CURVA: { id: PeriodoRelatorio; nome: string }[] = [
+  { id: 'mes', nome: 'Mês' },
+  { id: 'mes_anterior', nome: 'Mês anterior' },
+  { id: 'tres_meses', nome: '3 meses' },
+];
+
+export type DestinoRelatorio = 'RelatorioVendas' | 'RelatorioCurvaAbc' | 'Metas' | 'RelatorioPositivacao' | 'RelatorioVisitas' | 'Desempenho' | 'RelatorioCortes';
+export type IconeRelatorio = 'chart-bar' | 'cube-outline' | 'bullseye-arrow' | 'account-check-outline' | 'map-marker-check-outline' | 'chart-box-outline' | 'content-cut';
 export type TomPrevia = 'normal' | 'atencao' | 'erro';
 
 export interface ItemRelatorio {
@@ -69,6 +76,18 @@ export function gruposDeRelatorios(resumo: ResumoRelatorios | null | undefined, 
       tom: 'normal',
     },
   ];
+  // docs/194: só com VENDEDOR_RELATORIO_CURVA_ABC ligado (a prévia vem null desligado).
+  if (resumo?.curva_abc) {
+    vendas.push({
+      destino: 'RelatorioCurvaAbc',
+      icone: 'cube-outline',
+      nome: 'Venda por produto',
+      descricao: 'Curva ABC: os produtos que fazem a sua venda',
+      valor: plural(resumo.curva_abc.produtos, 'item', 'itens'),
+      sub: resumo.curva_abc.produtos > 0 ? `${resumo.curva_abc.produtos_a} ${resumo.curva_abc.produtos_a === 1 ? 'faz' : 'fazem'} 80%` : 'no mês',
+      tom: 'normal',
+    });
+  }
   if (temMeta) {
     vendas.push({
       destino: 'Metas',
@@ -104,6 +123,20 @@ export function gruposDeRelatorios(resumo: ResumoRelatorios | null | undefined, 
           sub: pos ? `${pos.carteira - pos.positivados} sem pedido` : null,
           tom: 'normal',
         },
+        // docs/194: só com VENDEDOR_RELATORIO_CONVERSAO ligado.
+        ...(resumo?.conversao
+          ? [
+              {
+                destino: 'RelatorioVisitas' as const,
+                icone: 'map-marker-check-outline' as const,
+                nome: 'Visitas × pedidos',
+                descricao: 'Visitas, pedidos, não vendas e coletas por dia',
+                valor: `${resumo.conversao.visitas} / ${resumo.conversao.com_pedido}`,
+                sub: 'visitas / com pedido',
+                tom: 'normal' as const,
+              },
+            ]
+          : []),
       ],
     },
   ];
@@ -165,6 +198,45 @@ export function filtroDasDatas(deTexto: string, ateTexto: string): { filtro: Fil
   const dias = (new Date(`${ate}T12:00:00`).getTime() - new Date(`${de}T12:00:00`).getTime()) / 86_400_000 + 1;
   if (dias > 366) return { erro: 'Escolha no máximo um ano.' };
   return { filtro: { periodo: 'datas', de, ate } };
+}
+
+const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
+
+/** Selo de cada classe da curva ABC: A forte, B média, C fraca (só tons do tema na tela). */
+export const NOME_CLASSE: Record<ClasseAbc, string> = { A: 'Classe A', B: 'Classe B', C: 'Classe C' };
+export const FAIXA_CLASSE: Record<ClasseAbc, string> = { A: 'até 80% da venda', B: 'os 15% seguintes', C: 'os 5% finais' };
+
+/** Quantidade sem casas quando é inteira: "12", "2,5". */
+export function textoQuantidade(q: number): string {
+  return Number.isInteger(q) ? String(q) : q.toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+}
+
+/** "%" com uma casa: "42,9%"; "—" sem número. */
+export function textoPct(pct: number | null | undefined): string {
+  if (pct === null || pct === undefined) return '—';
+  return `${pct.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
+}
+
+/** Partes da barra empilhada de um dia de visitas, em % das visitas (somam 100; vazia sem visitas). */
+export function partesDoDia(n: Pick<NumerosVisitas, 'visitas' | 'com_pedido' | 'nao_venda' | 'coleta' | 'sem_desfecho'>) {
+  if (n.visitas <= 0) return [];
+  return (
+    [
+      ['com_pedido', n.com_pedido],
+      ['nao_venda', n.nao_venda],
+      ['coleta', n.coleta],
+      ['sem_desfecho', n.sem_desfecho],
+    ] as const
+  )
+    .filter(([, v]) => v > 0)
+    .map(([chave, v]) => ({ chave, pct: (v * 100) / n.visitas }));
+}
+
+/** "Seg, 07/12" de "2026-12-07". */
+export function diaDaSemana(iso: string): string {
+  const [a, m, d] = iso.split('-').map(Number);
+  const dia = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'][new Date(a, m - 1, d).getDay()];
+  return `${dia}, ${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 }
 
 /** "07/12" de "2026-12-07". */
