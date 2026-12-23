@@ -126,3 +126,52 @@ export function detalheDoPedidoLimite(p: PedidoLimiteCredito): string {
   }
   return `${pedido} · ${quem} recusou em ${quando(p.decidido_em)}${p.observacao_decisao ? `: "${p.observacao_decisao}"` : ''}`;
 }
+
+export interface AtalhoFinanceiro {
+  /**
+   * Total vencido hoje (dos títulos; sem a lista, o que veio com o crédito). null = não se sabe
+   * (sem a lista e o ERP não mandou o resumo): o texto mostra "—", nunca "Nada vencido".
+   */
+  vencido: number | null;
+  qtdVencidos: number;
+  /** A vencer: só com a lista de títulos (o resumo do crédito não traz). null = não se sabe. */
+  aVencer: number | null;
+  qtdAVencer: number;
+  /** "R$ 1.280,00 vencido (1 título) · R$ 3.400,00 a vencer". */
+  texto: string;
+  temVencido: boolean;
+}
+
+/**
+ * Atalho "Financeiro" no Resumo da ficha (docs/195): vencido e a vencer, contados no aparelho a
+ * partir dos títulos guardados (offline-first, como a aba). Sem a lista (ERP não integrou os títulos
+ * ou primeira vez sem conexão), o vencido que veio com o crédito e o "a vencer" fica de fora; sem
+ * a lista e sem esse vencido (carregando, falhou ou offline sem cache), "Vencido: —".
+ */
+export function atalhoFinanceiro(
+  titulos: Pick<TituloCliente, 'vencimento' | 'valor'>[] | undefined,
+  credito: { titulos_vencidos: number | null; titulos_vencidos_qtd?: number | null } | null | undefined,
+  hoje: string,
+): AtalhoFinanceiro {
+  const plural = (n: number) => `${n} ${n === 1 ? 'título' : 'títulos'}`;
+  let vencido: number | null;
+  let qtdVencidos: number;
+  let aVencer: number | null = null;
+  let qtdAVencer = 0;
+  if (titulos) {
+    const v = resumoVencido(titulos, hoje);
+    vencido = v.valor;
+    qtdVencidos = v.quantidade;
+    const futuros = titulos.filter((t) => diasDeAtraso(t, hoje) === 0);
+    aVencer = Math.round(futuros.reduce((soma, t) => soma + t.valor, 0) * 100) / 100;
+    qtdAVencer = futuros.length;
+  } else {
+    vencido = credito?.titulos_vencidos ?? null;
+    qtdVencidos = credito?.titulos_vencidos_qtd ?? 0;
+  }
+  const partes = [
+    vencido === null ? 'Vencido: —' : vencido > 0 ? `${formatarMoeda(vencido)} vencido${qtdVencidos ? ` (${plural(qtdVencidos)})` : ''}` : 'Nada vencido',
+    aVencer === null ? null : aVencer > 0 ? `${formatarMoeda(aVencer)} a vencer (${plural(qtdAVencer)})` : 'nada a vencer',
+  ].filter(Boolean);
+  return { vencido, qtdVencidos, aVencer, qtdAVencer, texto: partes.join(' · '), temVencido: (vencido ?? 0) > 0 };
+}

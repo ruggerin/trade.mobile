@@ -273,3 +273,26 @@ describe('lista guardada no aparelho (versão)', () => {
     expect(r.versao).toBe('v2');
   });
 });
+
+describe('motivo da visita sem pedido (docs/195, COLETA_MOTIVO_OBRIGATORIO)', () => {
+  it('sem o parâmetro nada muda', () => {
+    expect(etapasEncerramento({ vendedor: true, desfechoObrigatorio: false, etapaCiente: false })).toEqual([]);
+  });
+  it('com o parâmetro pede o desfecho só quando não houve pedido enviado', () => {
+    expect(etapasEncerramento({ vendedor: true, desfechoObrigatorio: false, etapaCiente: false, motivoSemPedido: true })).toEqual(['DESFECHO']);
+    expect(etapasEncerramento({ vendedor: true, desfechoObrigatorio: false, etapaCiente: false, motivoSemPedido: true, pedidoEnviado: true })).toEqual([]);
+    expect(etapasEncerramento({ vendedor: false, desfechoObrigatorio: false, etapaCiente: false, motivoSemPedido: true })).toEqual([]);
+  });
+  it('motivo do catálogo na coleta: pronto, vai motivo_coleta_id e não a lista fixa', () => {
+    const e = { tipo: 'COLETA' as const, motivo: null, coleta: null, motivoColeta: { id: 'mc-1', descricao: 'Estoque cheio' }, observacao: '' };
+    expect(desfechoPronto(e)).toBe(true);
+    const d = montarDesfecho(e, new Date('2026-12-23T12:00:00Z'))!;
+    expect(d.detalhe).toBe('Estoque cheio');
+    expect(d.coleta).toBeNull();
+    expect(desfechoParaEnvio(d)).toEqual({ tipo: 'COLETA', motivo_coleta_id: 'mc-1', em: '2026-12-23T12:00:00.000Z' });
+  });
+  it('visita guardada antes (sem motivoColetaId) continua enviando como antes', () => {
+    const d = { tipo: 'COLETA' as const, motivoNaoCompraId: null, detalhe: 'x', coleta: 'SO_COLETA', observacao: null, em: 'agora' };
+    expect(desfechoParaEnvio(d)).toEqual({ tipo: 'COLETA', coleta: 'SO_COLETA', em: 'agora' });
+  });
+});

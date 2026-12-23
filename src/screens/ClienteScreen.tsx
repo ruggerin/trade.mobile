@@ -23,7 +23,7 @@ import { listarMeusPedidosVenda } from '../lib/api/pedidosVenda';
 import { buscarTitulosCliente, type TituloCliente } from '../lib/api/pontosVenda';
 import { useAuth } from '../lib/auth/AuthContext';
 import { situacaoDoCliente } from '../lib/carteira';
-import { textoDoTituloParaCliente } from '../lib/financeiroCliente';
+import { atalhoFinanceiro, textoDoTituloParaCliente } from '../lib/financeiroCliente';
 import { ehErroDeRede } from '../lib/db/database';
 import { avisoDoCliente, chipsDoCliente, DIAS_SEM_COMPRA_PADRAO, resumoComercial, textoUltimaCompra } from '../lib/carteiraVendedor';
 import { diaMes, diaMesInstante } from '../lib/pedidoLoja';
@@ -360,6 +360,13 @@ export function ClienteScreen({ navigation, route }: Props) {
                 <Text style={s.recadoRotulo}>Recado do ERP</Text>
                 <Text style={s.recadoTexto}>{cliente.observacao_comercial}</Text>
               </View>
+            )}
+            {/* Atalho Financeiro (docs/195): vencido e a vencer à vista, abre a aba de títulos (#447). */}
+            {cliente.credito !== undefined && (
+              <AtalhoFinanceiro
+                atalho={atalhoFinanceiro(titulosQuery.data?.titulos, credito, hoje)}
+                onPress={() => setAba('financeiro')}
+              />
             )}
             {!!acoes.verSugestao && (
               <Pressable style={({ pressed }) => [s.sugestao, pressed && { opacity: 0.85 }]} onPress={acoes.verSugestao} accessibilityRole="button">
@@ -770,7 +777,34 @@ function ReposicaoDoPedido({ reposicao: r, aberto }: { reposicao: NonNullable<Pe
   );
 }
 
+function AtalhoFinanceiro({ atalho, onPress }: { atalho: ReturnType<typeof atalhoFinanceiro>; onPress: () => void }) {
+  return (
+    <Pressable
+      style={({ pressed }) => [s.atalhoFin, atalho.temVencido && s.atalhoFinVencido, pressed && { opacity: 0.85 }]}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`Financeiro: ${atalho.texto}. Ver títulos`}
+    >
+      <View style={[s.atalhoFinIcone, atalho.temVencido && { backgroundColor: cores.erroTexto }]}>
+        <MaterialCommunityIcons name="cash-multiple" size={22} color={cores.onPrimaria} />
+      </View>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={[s.atalhoFinTitulo, atalho.temVencido && { color: cores.erroTexto }]}>Financeiro</Text>
+        <Text style={s.atalhoFinSub}>{atalho.texto}</Text>
+      </View>
+      <Text style={s.atalhoFinAcao}>Ver títulos</Text>
+      <MaterialCommunityIcons name="chevron-right" size={20} color={cores.textoSecundario} />
+    </Pressable>
+  );
+}
+
 const s = StyleSheet.create({
+  atalhoFin: { flexDirection: 'row', alignItems: 'center', gap: espaco.md, padding: espaco.md, borderRadius: raio.md + 2, backgroundColor: cores.fundoCard, borderWidth: 1, borderColor: cores.borda },
+  atalhoFinVencido: { backgroundColor: cores.erroFundo, borderColor: cores.erroBorda },
+  atalhoFinIcone: { width: 40, height: 40, borderRadius: raio.md, backgroundColor: cores.primaria, alignItems: 'center', justifyContent: 'center' },
+  atalhoFinTitulo: { ...tipografia.destaque, color: cores.texto },
+  atalhoFinSub: { fontSize: 12, color: cores.textoSecundario },
+  atalhoFinAcao: { ...tipografia.legenda, color: cores.primaria },
   reposicao: { paddingHorizontal: espaco.lg, paddingBottom: espaco.sm, gap: espaco.xs },
   reposicaoFoto: { width: 120, height: 120, borderRadius: raio.md },
   reposicaoNaoDeu: { ...tipografia.corpoSecundario, fontSize: 12, color: cores.erroTexto },

@@ -1038,10 +1038,13 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
   }
 
   // Etapas do "Encerrar visita" do vendedor (docs/161). Ciente: VISITA_CIENTE_OBRIGATORIO ligado e
-  // ocorrência ainda sem ciente; desfecho: VISITA_DESFECHO_OBRIGATORIO.
+  // ocorrência ainda sem ciente; desfecho: VISITA_DESFECHO_OBRIGATORIO, ou COLETA_MOTIVO_OBRIGATORIO
+  // numa visita sem pedido enviado (docs/195).
   const etapasDoEncerramento = etapasEncerramento({
     vendedor,
     desfechoObrigatorio: vv.parametros.desfechoObrigatorio,
+    motivoSemPedido: vv.parametros.motivoSemPedido,
+    pedidoEnviado: vv.pedido.estado === 'ENVIADO',
     etapaCiente: precisaEtapaCiente(vv.parametros.modo, vv.alertas, vv.pedido.produtosNoPedido),
   });
 
@@ -2129,6 +2132,7 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
         modo={vv.parametros.modo}
         pedido={vv.pedido}
         motivos={vv.motivos}
+        motivosColeta={vv.motivosColeta}
         ciencias={ciencias}
         onCiencias={setCiencias}
         minutos={Math.max(1, Math.round((Date.now() - new Date(visita.inicioEm).getTime()) / 60_000))}

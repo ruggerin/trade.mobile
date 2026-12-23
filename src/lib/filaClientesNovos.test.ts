@@ -1,12 +1,12 @@
 import { AxiosError, AxiosHeaders } from 'axios';
-import { criarClienteNovo, enviarFachadaClienteNovo, type ClienteNovo } from './api/clientesNovos';
+import { criarClienteNovo, enviarCartaoCnpjClienteNovo, enviarFachadaClienteNovo, type ClienteNovo } from './api/clientesNovos';
 import { excluirClienteNovoLocal, listarClientesNovosLocais, marcarClienteNovoComErro, marcarClienteNovoCriado, type ClienteNovoLocal } from './db/filaClientesNovos';
 import { enviarClientesNovosPendentes } from './filaClientesNovos';
 
 // docs/147 — fila do cadastro de cliente novo feito sem internet.
 
 jest.mock('expo-file-system/legacy', () => ({ deleteAsync: jest.fn(() => Promise.resolve()) }));
-jest.mock('./api/clientesNovos', () => ({ criarClienteNovo: jest.fn(), enviarFachadaClienteNovo: jest.fn() }));
+jest.mock('./api/clientesNovos', () => ({ criarClienteNovo: jest.fn(), enviarFachadaClienteNovo: jest.fn(), enviarCartaoCnpjClienteNovo: jest.fn() }));
 jest.mock('./db/filaClientesNovos', () => ({
   listarClientesNovosLocais: jest.fn(),
   excluirClienteNovoLocal: jest.fn(),
@@ -72,4 +72,27 @@ it('itens em ERRO não são reenviados', async () => {
   mockListar.mockResolvedValue([local({ status: 'ERRO', erro: 'x' })]);
   await enviarClientesNovosPendentes('u');
   expect(mockCriar).not.toHaveBeenCalled();
+});
+
+describe('cartão CNPJ na fila (docs/195)', () => {
+  const mockCartao = enviarCartaoCnpjClienteNovo as jest.MockedFunction<typeof enviarCartaoCnpjClienteNovo>;
+  const leitura = { lida: true, motivo: null, mensagem: null, cnpj: '11222333000181', cnpj_formatado: null, razao_social: 'X', fantasia: null, provedor: null, modelo: null };
+
+  it('cria, manda fachada e cartão com a leitura: sai da fila', async () => {
+    mockListar.mockResolvedValue([local({ cartaoUri: 'file:///c.jpg', cartaoLeitura: leitura })]);
+    mockCriar.mockResolvedValue(criado());
+    mockFoto.mockResolvedValue(criado({ fachada_url: 'x' }));
+    mockCartao.mockResolvedValue(criado({ cartao_cnpj_url: 'y' }));
+    await expect(enviarClientesNovosPendentes('u')).resolves.toEqual({ enviados: 1, comErro: 0 });
+    expect(mockCartao).toHaveBeenCalledWith('srv-1', 'file:///c.jpg', leitura);
+    expect(excluirClienteNovoLocal).toHaveBeenCalledWith('uuid-1');
+  });
+
+  it('cadastro guardado antes (sem cartão) não chama o envio do cartão', async () => {
+    mockListar.mockResolvedValue([local()]);
+    mockCriar.mockResolvedValue(criado());
+    mockFoto.mockResolvedValue(criado({ fachada_url: 'x' }));
+    await enviarClientesNovosPendentes('u');
+    expect(mockCartao).not.toHaveBeenCalled();
+  });
 });
