@@ -1,3 +1,4 @@
+import type { LeituraCartaoCnpj } from '../clienteNovo';
 import { escrever, getDatabase } from './database';
 
 // Fila do cadastro de cliente novo feito sem internet (docs/147). Cada linha é um cadastro esperando
@@ -6,6 +7,7 @@ import { escrever, getDatabase } from './database';
 //
 // status: PENDENTE (o cadastro ainda não subiu), FOTO (subiu; falta a foto da fachada) e ERRO
 // (o servidor recusou: CNPJ já cliente, baixado...; o vendedor vê o motivo e descarta ou corrige).
+// A foto do cartão CNPJ (docs/195) vai no dados_json, sem coluna nova: FOTO cobre as duas fotos.
 
 export interface ClienteNovoLocal {
   id: string;
@@ -15,6 +17,9 @@ export interface ClienteNovoLocal {
   nome: string;
   cnpjFormatado: string;
   fotoUri: string | null;
+  /** Foto do cartão CNPJ (docs/195) e o que a IA leu nela; ausentes em linha gravada antes. */
+  cartaoUri?: string | null;
+  cartaoLeitura?: LeituraCartaoCnpj | null;
   servidorId: string | null;
   status: 'PENDENTE' | 'FOTO' | 'ERRO';
   erro: string | null;
@@ -58,14 +63,24 @@ function garantirTabela(): Promise<void> {
 }
 
 /** `servidorId`: o cadastro já subiu (com internet) e só a foto ficou para depois. */
-export async function criarClienteNovoLocal(c: { id: string; usuarioId: string; payload: Record<string, unknown>; nome: string; cnpjFormatado: string; fotoUri: string | null; servidorId?: string }): Promise<void> {
+export async function criarClienteNovoLocal(c: {
+  id: string;
+  usuarioId: string;
+  payload: Record<string, unknown>;
+  nome: string;
+  cnpjFormatado: string;
+  fotoUri: string | null;
+  cartaoUri?: string | null;
+  cartaoLeitura?: LeituraCartaoCnpj | null;
+  servidorId?: string;
+}): Promise<void> {
   await garantirTabela();
   const agora = new Date().toISOString();
   // OR IGNORE: tocar "Enviar" duas vezes com o mesmo uuid não cria duas linhas.
   await escrever(
     `INSERT OR IGNORE INTO fila_clientes_novos (id, usuario_id, dados_json, foto_uri, servidor_id, status, erro, criado_em, atualizado_em)
      VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
-    [c.id, c.usuarioId, JSON.stringify({ payload: c.payload, nome: c.nome, cnpjFormatado: c.cnpjFormatado }), c.fotoUri, c.servidorId ?? null, c.servidorId ? 'FOTO' : 'PENDENTE', agora, agora],
+    [c.id, c.usuarioId, JSON.stringify({ payload: c.payload, nome: c.nome, cnpjFormatado: c.cnpjFormatado, cartaoUri: c.cartaoUri ?? null, cartaoLeitura: c.cartaoLeitura ?? null }), c.fotoUri, c.servidorId ?? null, c.servidorId ? 'FOTO' : 'PENDENTE', agora, agora],
   );
 }
 
@@ -74,7 +89,7 @@ export async function listarClientesNovosLocais(usuarioId: string): Promise<Clie
   const db = await getDatabase();
   const linhas = await db.getAllAsync<Linha>('SELECT * FROM fila_clientes_novos WHERE usuario_id = ? ORDER BY criado_em', [usuarioId]);
   return linhas.map((l) => {
-    const dados = JSON.parse(l.dados_json) as { payload: Record<string, unknown>; nome: string; cnpjFormatado: string };
+    const dados = JSON.parse(l.dados_json) as { payload: Record<string, unknown>; nome: string; cnpjFormatado: string; cartaoUri?: string | null; cartaoLeitura?: LeituraCartaoCnpj | null };
     return {
       id: l.id,
       usuarioId: l.usuario_id,
@@ -82,6 +97,8 @@ export async function listarClientesNovosLocais(usuarioId: string): Promise<Clie
       nome: dados.nome,
       cnpjFormatado: dados.cnpjFormatado,
       fotoUri: l.foto_uri,
+      cartaoUri: dados.cartaoUri ?? null,
+      cartaoLeitura: dados.cartaoLeitura ?? null,
       servidorId: l.servidor_id,
       status: l.status as ClienteNovoLocal['status'],
       erro: l.erro,

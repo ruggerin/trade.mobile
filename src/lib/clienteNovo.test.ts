@@ -1,4 +1,4 @@
-import { documentoValido, lerConsulta, mascararDocumento, montarPayload, pendenciasDoPasso, preencherDaReceita, rascunhoVazio, resumoDoCadastro, seloDoStatus, textoRecebimento, tomDoStatus, type ConsultaCnpj, type RascunhoClienteNovo } from './clienteNovo';
+import { aplicarLeituraCartao, documentoValido, leituraParaEnvio, lerConsulta, mascararDocumento, montarPayload, pendenciasDoPasso, preencherDaReceita, rascunhoVazio, resumoDoCadastro, seloDoStatus, textoRecebimento, tomDoStatus, type ConsultaCnpj, type LeituraCartaoCnpj, type RascunhoClienteNovo } from './clienteNovo';
 
 // docs/147 — regras puras do cadastro de cliente novo no app.
 
@@ -119,5 +119,48 @@ describe('acompanhar', () => {
   it('recebimento por extenso', () => {
     expect(textoRecebimento(['seg', 'qua', 'sex'], '07:00', '11:30')).toBe('Seg, Qua, Sex · 07:00 às 11:30');
     expect(textoRecebimento([], null, null)).toBe('Não informado');
+  });
+});
+
+describe('rede e cartão CNPJ (docs/195)', () => {
+  const leitura = (extra: Partial<LeituraCartaoCnpj> = {}): LeituraCartaoCnpj => ({
+    lida: true, motivo: null, mensagem: null, cnpj: '11444777000161', cnpj_formatado: '11.444.777/0001-61',
+    razao_social: 'Comercial Lida Ltda', fantasia: 'Lida', provedor: 'anthropic', modelo: 'claude', ...extra,
+  });
+
+  it('sem rede o payload não manda rede_loja_uuid; com rede manda o uuid', () => {
+    expect(montarPayload(preenchido(), 'u1')).not.toHaveProperty('rede_loja_uuid');
+    expect(montarPayload(preenchido({ rede: null }), 'u1')).not.toHaveProperty('rede_loja_uuid');
+    expect(montarPayload(preenchido({ rede: { id: 'rede-1', descricao: 'Rede Norte' } }), 'u1')).toMatchObject({ rede_loja_uuid: 'rede-1' });
+  });
+
+  it('leitura da IA preenche CNPJ e razão social; fantasia só se vazia; CNPJ novo pede consulta de novo', () => {
+    const { rascunho, mudouCnpj } = aplicarLeituraCartao(preenchido({ situacaoCadastral: 'ATIVA' }), leitura());
+    expect(mudouCnpj).toBe(true);
+    expect(rascunho.cnpj).toBe('11.444.777/0001-61');
+    expect(rascunho.razaoSocial).toBe('Comercial Lida Ltda');
+    expect(rascunho.fantasia).toBe('Mercearia Bom Preço');
+    expect(rascunho.situacaoCadastral).toBeNull();
+    expect(aplicarLeituraCartao(rascunhoVazio(), leitura()).rascunho.fantasia).toBe('Lida');
+  });
+
+  it('mesmo CNPJ não pede consulta de novo', () => {
+    const { mudouCnpj, rascunho } = aplicarLeituraCartao(preenchido({ situacaoCadastral: 'ATIVA' }), leitura({ cnpj: '11222333000181' }));
+    expect(mudouCnpj).toBe(false);
+    expect(rascunho.situacaoCadastral).toBe('ATIVA');
+  });
+
+  it('sem IA (lida false) a foto é só anexo: nada do rascunho muda', () => {
+    const antes = preenchido();
+    const { rascunho, mudouCnpj } = aplicarLeituraCartao(antes, leitura({ lida: false, motivo: 'desligada', cnpj: null, razao_social: null }));
+    expect(mudouCnpj).toBe(false);
+    expect(rascunho.cnpj).toBe(antes.cnpj);
+    expect(rascunho.razaoSocial).toBe(antes.razaoSocial);
+  });
+
+  it('leituraParaEnvio só manda o que a IA leu', () => {
+    expect(leituraParaEnvio(null)).toBeNull();
+    expect(leituraParaEnvio(leitura({ lida: false }))).toBeNull();
+    expect(leituraParaEnvio(leitura({ fantasia: null }))).toEqual({ lida: '1', cnpj: '11444777000161', razao_social: 'Comercial Lida Ltda', provedor: 'anthropic', modelo: 'claude' });
   });
 });

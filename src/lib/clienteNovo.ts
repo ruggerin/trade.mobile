@@ -47,6 +47,56 @@ export interface RascunhoClienteNovo {
   gps: { latitude: number; longitude: number; precisao: number | null; em: string } | null;
   fotoUri: string | null;
   fotoEm: string | null;
+  // docs/195: rede escolhida (PEDIDO_VENDA_CADASTRO_REDE) e foto do cartão CNPJ
+  // (PEDIDO_VENDA_CADASTRO_FOTO_CNPJ), com o que a IA leu nela quando havia internet e IA.
+  rede?: { id: string; descricao: string } | null;
+  cartaoUri?: string | null;
+  cartaoEm?: string | null;
+  cartaoLeitura?: LeituraCartaoCnpj | null;
+}
+
+/** POST /clientes-pendentes/ler-cartao-cnpj (docs/195). `lida: false` = foto só como anexo. */
+export interface LeituraCartaoCnpj {
+  lida: boolean;
+  motivo: string | null;
+  mensagem: string | null;
+  cnpj: string | null;
+  cnpj_formatado: string | null;
+  razao_social: string | null;
+  fantasia: string | null;
+  provedor: string | null;
+  modelo: string | null;
+}
+
+/**
+ * Leitura da IA no rascunho (docs/195): CNPJ e razão social lidos entram para o vendedor conferir;
+ * a fantasia só se ele ainda não escreveu. `mudouCnpj` = a consulta do CNPJ tem de rodar de novo.
+ */
+export function aplicarLeituraCartao(r: RascunhoClienteNovo, l: LeituraCartaoCnpj): { rascunho: RascunhoClienteNovo; mudouCnpj: boolean } {
+  if (!l.lida) return { rascunho: { ...r, cartaoLeitura: l }, mudouCnpj: false };
+  const cnpj = l.cnpj ? mascararDocumento(l.cnpj) : r.cnpj;
+  const mudouCnpj = apenasDigitos(cnpj) !== apenasDigitos(r.cnpj);
+  return {
+    rascunho: {
+      ...r,
+      cnpj,
+      situacaoCadastral: mudouCnpj ? null : r.situacaoCadastral,
+      razaoSocial: l.razao_social ?? r.razaoSocial,
+      fantasia: r.fantasia.trim() ? r.fantasia : (l.fantasia ?? r.fantasia),
+      cartaoLeitura: l,
+    },
+    mudouCnpj,
+  };
+}
+
+/** Corpo de `cartao_cnpj_leitura` no envio da foto: só o que a IA leu (o servidor guarda para quem aprova). */
+export function leituraParaEnvio(l: LeituraCartaoCnpj | null | undefined): Record<string, string> | null {
+  if (!l || !l.lida) return null;
+  return Object.fromEntries(
+    Object.entries({ lida: '1', cnpj: l.cnpj, razao_social: l.razao_social, fantasia: l.fantasia, provedor: l.provedor, modelo: l.modelo }).filter(
+      (e): e is [string, string] => typeof e[1] === 'string' && e[1] !== '',
+    ),
+  );
 }
 
 export function rascunhoVazio(): RascunhoClienteNovo {
@@ -56,6 +106,7 @@ export function rascunhoVazio(): RascunhoClienteNovo {
     contatoNome: '', contatoTelefone: '', email: '', dias: [], das: '', ate: '',
     ramo: null, plano: null, cobranca: null, limiteDesejado: '', observacao: '',
     gps: null, fotoUri: null, fotoEm: null,
+    rede: null, cartaoUri: null, cartaoEm: null, cartaoLeitura: null,
   };
 }
 
@@ -174,6 +225,8 @@ export function montarPayload(r: RascunhoClienteNovo, uuidAparelho: string, agor
     latitude: r.gps?.latitude ?? null,
     longitude: r.gps?.longitude ?? null,
     precisao_gps: r.gps?.precisao ?? null,
+    // docs/195: só quando o vendedor escolheu (sem o parâmetro o campo nem aparece).
+    ...(r.rede ? { rede_loja_uuid: r.rede.id } : {}),
     solicitado_em: agora.toISOString(),
   };
 }

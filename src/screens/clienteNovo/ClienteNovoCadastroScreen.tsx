@@ -8,18 +8,24 @@ import { ActivityIndicator, Alert, FlatList, Image, KeyboardAvoidingView, Modal,
 import { Text, TextInput } from '../../components/base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  buscarCadastroFotoCnpjLigado,
+  buscarCadastroRedeLigado,
   buscarClienteNovo,
   buscarOrcamentoParaPendente,
   consultarCnpj,
   corrigirClienteNovo,
   criarClienteNovo,
+  enviarCartaoCnpjClienteNovo,
   enviarFachadaClienteNovo,
+  lerCartaoCnpj,
   listarRamosAtividade,
+  listarRedesClienteNovo,
   type ClienteNovo,
 } from '../../lib/api/clientesNovos';
 import { buscarCondicoesPagamento } from '../../lib/api/condicoesPagamento';
 import { useAuth } from '../../lib/auth/AuthContext';
 import {
+  aplicarLeituraCartao,
   DIAS_RECEBIMENTO,
   documentoValido,
   lerConsulta,
@@ -58,6 +64,9 @@ const PRECISAO_BOA_M = 30;
 // consulta do servidor, contato e condições pedidas, GPS na porta e foto da fachada, revisar e enviar.
 // Sem internet, o cadastro vai para a fila do aparelho (uuid_aparelho) e sobe sozinho. Com
 // `corrigirId`, os mesmos passos corrigem o que o escritório pediu (CNPJ travado, só com internet).
+// docs/195: "Fotografar cartão CNPJ" no passo CNPJ (PEDIDO_VENDA_CADASTRO_FOTO_CNPJ; com internet e a
+// IA da empresa, a foto preenche CNPJ e razão social para conferir; sem, vai só como anexo) e a Rede
+// no passo Contato (PEDIDO_VENDA_CADASTRO_REDE).
 export function ClienteNovoCadastroScreen({ navigation, route }: Props) {
   const corrigirId = route.params?.corrigirId;
   const { usuario } = useAuth();
@@ -71,11 +80,17 @@ export function ClienteNovoCadastroScreen({ navigation, route }: Props) {
   const [enviando, setEnviando] = useState(false);
   const [erroEnvio, setErroEnvio] = useState<string | null>(null);
   const [fotoTrocada, setFotoTrocada] = useState(false);
+  const [cartaoTrocado, setCartaoTrocado] = useState(false);
+  const [lendoCartao, setLendoCartao] = useState(false);
   const uuidAparelho = useRef(gerarUuidLocal()).current;
   const scroll = useRef<ScrollView>(null);
 
   const original = useQuery({ queryKey: ['clientes-novos', corrigirId], queryFn: () => buscarClienteNovo(corrigirId!), enabled: !!corrigirId });
   const orcamentoQuery = useQuery({ queryKey: ['cliente-novo-orcamento-pendente'], queryFn: buscarOrcamentoParaPendente });
+  const redeQuery = useQuery({ queryKey: ['cliente-novo-rede'], queryFn: buscarCadastroRedeLigado });
+  const fotoCnpjQuery = useQuery({ queryKey: ['cliente-novo-foto-cnpj'], queryFn: buscarCadastroFotoCnpjLigado });
+  const comRede = redeQuery.data === true;
+  const comFotoCnpj = fotoCnpjQuery.data === true;
   useEffect(() => {
     if (original.data) setR(rascunhoDoCadastro(original.data));
   }, [original.data]);
@@ -128,6 +143,33 @@ export function ClienteNovoCadastroScreen({ navigation, route }: Props) {
     setFotoTrocada(true);
   }
 
+  /** Cartão CNPJ (docs/195): a foto fica no aparelho; com internet, a IA da empresa tenta ler. */
+  async function fotografarCartao() {
+    const permissao = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permissao.granted) return Alert.alert('Sem permissão da câmera', 'Ative nas configurações do aparelho.');
+    const foto = await ImagePicker.launchCameraAsync({ quality: 0.8 });
+    if (foto.canceled || !foto.assets[0]) return;
+    const persistente = await copiarImagemParaArmazenamentoPersistente(await comprimirFoto(foto.assets[0]));
+    mudar({ cartaoUri: persistente, cartaoEm: new Date().toISOString(), cartaoLeitura: null });
+    setCartaoTrocado(true);
+    if (!online || corrigirId) return;
+    setLendoCartao(true);
+    try {
+      const leitura = await lerCartaoCnpj(persistente);
+      setR((atual) => {
+        const { rascunho, mudouCnpj } = aplicarLeituraCartao(atual, leitura);
+        if (mudouCnpj) setConsulta(null);
+        return rascunho;
+      });
+    } catch {
+      mudar({
+        cartaoLeitura: { lida: false, motivo: 'erro', mensagem: 'Não deu para ler o cartão agora: a foto vai como anexo. Preencha os dados.', cnpj: null, cnpj_formatado: null, razao_social: null, fantasia: null, provedor: null, modelo: null },
+      });
+    } finally {
+      setLendoCartao(false);
+    }
+  }
+
   function irPara(p: Passo) {
     setErroEnvio(null);
     setPasso(p);
@@ -152,12 +194,22 @@ export function ClienteNovoCadastroScreen({ navigation, route }: Props) {
       if (corrigirId) {
         const { uuid_aparelho: _u, cnpj: _c, solicitado_em: _s, ...correcao } = payload;
         await corrigirClienteNovo(corrigirId, correcao, fotoTrocada ? r.fotoUri : null);
+        if (cartaoTrocado && r.cartaoUri && r.cartaoUri !== 'servidor') await enviarCartaoCnpjClienteNovo(corrigirId, r.cartaoUri, r.cartaoLeitura);
         await queryClient.invalidateQueries({ queryKey: ['clientes-novos'] });
         navigation.goBack();
         return;
       }
       const nome = r.fantasia.trim() || r.razaoSocial.trim();
-      const local = { id: uuidAparelho, usuarioId: usuario.id, payload, nome, cnpjFormatado: mascararDocumento(r.cnpj), fotoUri: r.fotoUri };
+      const local = {
+        id: uuidAparelho,
+        usuarioId: usuario.id,
+        payload,
+        nome,
+        cnpjFormatado: mascararDocumento(r.cnpj),
+        fotoUri: r.fotoUri,
+        cartaoUri: comFotoCnpj ? (r.cartaoUri ?? null) : null,
+        cartaoLeitura: r.cartaoLeitura ?? null,
+      };
       if (!online) {
         await criarClienteNovoLocal(local);
         Alert.alert('Guardado no aparelho', 'Sem internet agora: o cadastro vai sozinho quando o celular voltar a ter rede, e só então segue para a aprovação.');
@@ -174,11 +226,14 @@ export function ClienteNovoCadastroScreen({ navigation, route }: Props) {
         navigation.replace('ClientesNovos');
         return;
       }
-      if (r.fotoUri && !criado.fachada_url) {
+      const faltaFachada = !!r.fotoUri && !criado.fachada_url;
+      const faltaCartao = !!local.cartaoUri && !criado.cartao_cnpj_url;
+      if (faltaFachada || faltaCartao) {
         try {
-          await enviarFachadaClienteNovo(criado.id, r.fotoUri);
+          if (faltaFachada) await enviarFachadaClienteNovo(criado.id, r.fotoUri!);
+          if (faltaCartao) await enviarCartaoCnpjClienteNovo(criado.id, local.cartaoUri!, local.cartaoLeitura);
         } catch {
-          // A foto sobe pela fila (o cadastro já está no servidor).
+          // As fotos sobem pela fila (o cadastro já está no servidor).
           await criarClienteNovoLocal({ ...local, servidorId: criado.id });
           void processarFilaEnvio(usuario.id);
         }
@@ -227,11 +282,23 @@ export function ClienteNovoCadastroScreen({ navigation, route }: Props) {
           <Aviso tom="atencao" icone="pencil-outline" texto={`O escritório pediu: "${original.data.motivo_correcao}"`} />
         )}
         {passo === 0 && (
-          <PassoCnpj r={r} mudar={mudar} travado={!!corrigirId} consulta={consulta} consultando={consultando} online={online} onConsultar={() => void consultar()} onMudarCnpj={() => setConsulta(null)} />
+          <PassoCnpj
+            r={r}
+            mudar={mudar}
+            travado={!!corrigirId}
+            consulta={consulta}
+            consultando={consultando}
+            online={online}
+            onConsultar={() => void consultar()}
+            onMudarCnpj={() => setConsulta(null)}
+            comFotoCnpj={comFotoCnpj}
+            lendoCartao={lendoCartao}
+            onFotografarCartao={() => void fotografarCartao()}
+          />
         )}
-        {passo === 1 && <PassoContato r={r} mudar={mudar} />}
+        {passo === 1 && <PassoContato r={r} mudar={mudar} comRede={comRede} />}
         {passo === 2 && <PassoLocal r={r} marcando={marcando} onMarcar={() => void marcarPosicao()} onFotografar={() => void fotografar()} />}
-        {passo === 3 && <PassoRevisar r={r} onAlterar={irPara} orcamento={!!orcamentoQuery.data} corrigindo={!!corrigirId} />}
+        {passo === 3 && <PassoRevisar r={r} onAlterar={irPara} orcamento={!!orcamentoQuery.data} corrigindo={!!corrigirId} comRede={comRede} comFotoCnpj={comFotoCnpj} />}
 
         {passo < 3 && falta.length > 0 && !precisaConsultar && !bloqueado && <Text style={s.falta}>Falta: {falta.join(' · ')}</Text>}
         {erroEnvio && <Aviso tom="erro" icone="alert-circle-outline" texto={erroEnvio} />}
@@ -291,13 +358,18 @@ function rascunhoDoCadastro(c: ClienteNovo): RascunhoClienteNovo {
     // A foto que já está no servidor vale; trocar é opcional.
     fotoUri: c.fachada_url ? 'servidor' : null,
     fotoEm: null,
+    rede: c.rede_loja ?? null,
+    cartaoUri: c.cartao_cnpj_url ? 'servidor' : null,
   };
 }
 
 // ——— Passo 1: CNPJ ———
 
-function PassoCnpj({ r, mudar, travado, consulta, consultando, online, onConsultar, onMudarCnpj }: {
+function PassoCnpj({ r, mudar, travado, consulta, consultando, online, onConsultar, onMudarCnpj, comFotoCnpj, lendoCartao, onFotografarCartao }: {
   r: RascunhoClienteNovo;
+  comFotoCnpj: boolean;
+  lendoCartao: boolean;
+  onFotografarCartao: () => void;
   mudar: (c: Partial<RascunhoClienteNovo>) => void;
   travado: boolean;
   consulta: ResultadoConsulta | 'semRede' | 'semReceita' | null;
@@ -307,8 +379,43 @@ function PassoCnpj({ r, mudar, travado, consulta, consultando, online, onConsult
   onMudarCnpj: () => void;
 }) {
   const bloqueio = consulta && typeof consulta === 'object' && consulta.tipo !== 'livre' ? consulta : null;
+  const leitura = r.cartaoLeitura ?? null;
   return (
     <>
+      {comFotoCnpj && (
+        <Cartao titulo="Fotografar cartão CNPJ">
+          {r.cartaoUri && r.cartaoUri !== 'servidor' ? (
+            <View>
+              <Image source={{ uri: r.cartaoUri }} style={s.foto} resizeMode="cover" accessibilityLabel="Foto do cartão CNPJ" />
+              {r.cartaoEm && <Text style={s.sub}>Tirada às {dataHora(r.cartaoEm)} · vai anexada ao cadastro</Text>}
+            </View>
+          ) : r.cartaoUri === 'servidor' ? (
+            <Text style={s.texto}>A foto do cartão enviada antes continua valendo.</Text>
+          ) : (
+            <Text style={s.texto}>Foto do cartão CNPJ ou de uma nota com o CNPJ. Vai anexada ao cadastro para o escritório conferir.</Text>
+          )}
+          {lendoCartao && (
+            <View style={s.linhaCampo}>
+              <ActivityIndicator color={cores.primaria} />
+              <Text style={s.sub}>Lendo o cartão...</Text>
+            </View>
+          )}
+          {!lendoCartao && leitura?.lida && <Aviso icone="check-circle-outline" texto="CNPJ e razão social preenchidos pela foto. Confira com o cartão antes de seguir." />}
+          {!lendoCartao && leitura && !leitura.lida && <Aviso tom="atencao" icone="information-outline" texto={leitura.mensagem ?? 'A foto vai só como anexo. Preencha os dados.'} />}
+          {!lendoCartao && !leitura && r.cartaoUri && r.cartaoUri !== 'servidor' && !online && (
+            <Aviso tom="atencao" icone="cloud-off-outline" texto="Sem internet: a foto vai como anexo quando o celular voltar a ter rede. Preencha os dados do cartão." />
+          )}
+          <View style={s.botaoCartao}>
+            <Botao
+              titulo={r.cartaoUri ? 'Tirar outra foto do cartão' : 'Fotografar cartão CNPJ'}
+              icone="card-account-details-outline"
+              tipo={r.cartaoUri ? 'secundario' : 'principal'}
+              onPress={onFotografarCartao}
+              ocupado={lendoCartao}
+            />
+          </View>
+        </Cartao>
+      )}
       <Campo rotulo="CNPJ do cliente (ou CPF)">
         <View style={s.linhaCampo}>
           <TextInput
@@ -367,16 +474,21 @@ function PassoCnpj({ r, mudar, travado, consulta, consultando, online, onConsult
 
 // ——— Passo 2: contato e condições ———
 
-function PassoContato({ r, mudar }: { r: RascunhoClienteNovo; mudar: (c: Partial<RascunhoClienteNovo>) => void }) {
+/** "Nenhuma": o cliente é loja única (docs/195). */
+const SEM_REDE = { id: '', descricao: 'Nenhuma (loja única)' };
+
+function PassoContato({ r, mudar, comRede }: { r: RascunhoClienteNovo; mudar: (c: Partial<RascunhoClienteNovo>) => void; comRede: boolean }) {
   const ramos = useQuery({ queryKey: ['clientes-novos', 'ramos'], queryFn: listarRamosAtividade, retry: false });
+  const redes = useQuery({ queryKey: ['clientes-novos', 'redes'], queryFn: listarRedesClienteNovo, retry: false, enabled: comRede });
   const condicoes = useQuery({ queryKey: ['condicoes-pagamento'], queryFn: buscarCondicoesPagamento, retry: false });
-  const [escolhendo, setEscolhendo] = useState<'ramo' | 'plano' | 'cobranca' | null>(null);
+  const [escolhendo, setEscolhendo] = useState<'ramo' | 'rede' | 'plano' | 'cobranca' | null>(null);
   const opcoes = useMemo(() => {
     if (escolhendo === 'ramo') return ramos.data ?? [];
+    if (escolhendo === 'rede') return [SEM_REDE, ...(redes.data ?? [])];
     if (escolhendo === 'plano') return (condicoes.data?.planos_pagamento ?? []).map((p) => ({ id: p.id, descricao: p.descricao }));
     if (escolhendo === 'cobranca') return (condicoes.data?.cobrancas ?? []).map((c) => ({ id: c.id, descricao: c.descricao }));
     return [];
-  }, [escolhendo, ramos.data, condicoes.data]);
+  }, [escolhendo, ramos.data, redes.data, condicoes.data]);
 
   function alternarDia(d: DiaRecebimento) {
     mudar({ dias: r.dias.includes(d) ? r.dias.filter((x) => x !== d) : [...r.dias, d] });
@@ -414,8 +526,9 @@ function PassoContato({ r, mudar }: { r: RascunhoClienteNovo; mudar: (c: Partial
         </View>
       </Cartao>
 
-      <Cartao titulo="Ramo e cobrança">
+      <Cartao titulo={comRede ? 'Ramo, rede e cobrança' : 'Ramo e cobrança'}>
         <LinhaEscolha rotulo="Ramo" valor={r.ramo?.descricao} onPress={() => setEscolhendo('ramo')} primeira />
+        {comRede && <LinhaEscolha rotulo="Rede" valor={r.rede ? r.rede.descricao : 'Nenhuma (loja única)'} onPress={() => setEscolhendo('rede')} />}
         <LinhaEscolha rotulo="Plano de pagamento desejado" valor={r.plano?.descricao} onPress={() => setEscolhendo('plano')} />
         <LinhaEscolha rotulo="Cobrança desejada" valor={r.cobranca?.descricao} onPress={() => setEscolhendo('cobranca')} />
         <CampoTexto rotulo="Limite de crédito desejado (R$)" valor={r.limiteDesejado} onMudar={(t) => mudar({ limiteDesejado: t })} teclado="decimal-pad" placeholder="5.000,00" />
@@ -428,12 +541,13 @@ function PassoContato({ r, mudar }: { r: RascunhoClienteNovo; mudar: (c: Partial
 
       <Escolha
         visivel={escolhendo !== null}
-        titulo={escolhendo === 'ramo' ? 'Ramo' : escolhendo === 'plano' ? 'Plano de pagamento' : 'Cobrança'}
+        titulo={escolhendo === 'ramo' ? 'Ramo' : escolhendo === 'rede' ? 'Rede do cliente' : escolhendo === 'plano' ? 'Plano de pagamento' : 'Cobrança'}
         opcoes={opcoes}
-        carregando={escolhendo === 'ramo' ? ramos.isLoading : condicoes.isLoading}
+        carregando={escolhendo === 'ramo' ? ramos.isLoading : escolhendo === 'rede' ? redes.isLoading : condicoes.isLoading}
         onFechar={() => setEscolhendo(null)}
         onEscolher={(o) => {
           if (escolhendo === 'ramo') mudar({ ramo: o });
+          if (escolhendo === 'rede') mudar({ rede: o.id ? o : null });
           if (escolhendo === 'plano') mudar({ plano: o });
           if (escolhendo === 'cobranca') mudar({ cobranca: o });
           setEscolhendo(null);
@@ -488,7 +602,14 @@ function PassoLocal({ r, marcando, onMarcar, onFotografar }: { r: RascunhoClient
 
 // ——— Passo 4: revisar ———
 
-function PassoRevisar({ r, onAlterar, orcamento, corrigindo }: { r: RascunhoClienteNovo; onAlterar: (p: Passo) => void; orcamento: boolean; corrigindo: boolean }) {
+function PassoRevisar({ r, onAlterar, orcamento, corrigindo, comRede, comFotoCnpj }: {
+  r: RascunhoClienteNovo;
+  onAlterar: (p: Passo) => void;
+  orcamento: boolean;
+  corrigindo: boolean;
+  comRede: boolean;
+  comFotoCnpj: boolean;
+}) {
   const limite = r.limiteDesejado.trim() ? Number(r.limiteDesejado.replace(/\./g, '').replace(',', '.')) : NaN;
   const blocos: { titulo: string; passo: Passo; linhas: [string, string][] }[] = [
     {
@@ -498,6 +619,9 @@ function PassoRevisar({ r, onAlterar, orcamento, corrigindo }: { r: RascunhoClie
         ['CNPJ', r.cnpj],
         ['Razão social', r.razaoSocial],
         ['IE', r.inscricaoEstadual || 'Não informada'],
+        ...(comFotoCnpj
+          ? ([['Cartão CNPJ', r.cartaoUri ? (r.cartaoEm ? `1 foto · ${dataHora(r.cartaoEm)}` : 'Foto já enviada') : 'Sem foto']] as [string, string][])
+          : []),
         ['Endereço', [r.endereco, r.numero, r.bairro].filter(Boolean).join(', ') + ` · ${r.cidade}/${r.uf.toUpperCase()}`],
       ],
     },
@@ -514,6 +638,7 @@ function PassoRevisar({ r, onAlterar, orcamento, corrigindo }: { r: RascunhoClie
       passo: 1,
       linhas: [
         ['Ramo', r.ramo?.descricao ?? 'Não informado'],
+        ...(comRede ? ([['Rede', r.rede?.descricao ?? 'Nenhuma (loja única)']] as [string, string][]) : []),
         ['Plano', [r.plano?.descricao, r.cobranca?.descricao].filter(Boolean).join(' · ') || 'Não informado'],
         ['Limite', Number.isFinite(limite) ? moedaBR(limite) : 'Não informado'],
       ],
