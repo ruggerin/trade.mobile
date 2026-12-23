@@ -7,6 +7,8 @@ const mockListar = jest.fn();
 const mockTransformar = jest.fn();
 let mockOnline = true;
 const mockNavegarAbas = jest.fn();
+let mockSimilaresLigado = false;
+const mockBuscarSimilares = jest.fn();
 
 jest.mock('../../lib/api/pedidosVenda', () => ({
   buscarPedidoVenda: (...a: unknown[]) => mockBuscar(...a),
@@ -18,6 +20,17 @@ jest.mock('../../lib/api/posVendaPedido', () => ({
   transformarEmPedido: (...a: unknown[]) => mockTransformar(...a),
 }));
 jest.mock('../../lib/network', () => ({ useEstaOnline: () => mockOnline }));
+// docs/193: parâmetros e similares sem SQLite (o cache dos parâmetros não roda no jest).
+jest.mock('../../lib/api/parametros', () => ({
+  buscarPedidoVendaSimilares: async () => mockSimilaresLigado,
+  buscarPedidoSemVisitaPermitido: async () => true,
+  buscarConfigOrcamento: async () => ({ habilitado: false, validadeDias: 7 }),
+}));
+jest.mock('../../lib/api/pontosVenda', () => ({ buscarPontoVenda: jest.fn() }));
+jest.mock('../../lib/api/similares', () => ({
+  ...jest.requireActual('../../lib/api/similares'),
+  buscarSimilares: (...a: unknown[]) => mockBuscarSimilares(...a),
+}));
 jest.mock('../../lib/auth/AuthContext', () => ({ useAuth: () => ({ usuario: { id: 'u1', empresa: { nome_fantasia: 'Boa Mesa' } } }) }));
 jest.mock('../../lib/useRecarregarAoFocar', () => ({ useRecarregarAoFocar: () => ({ atualizando: false, puxarParaAtualizar: jest.fn() }) }));
 jest.mock('../../components/PedidosNaFila', () => ({ PedidosNaFila: () => null }));
@@ -115,6 +128,7 @@ jest.setTimeout(90_000);
 
 beforeEach(() => {
   mockOnline = true;
+  mockSimilaresLigado = false;
   jest.clearAllMocks();
   mockAcompanhamento.mockResolvedValue(acompanhamentoVazio());
 });
@@ -190,6 +204,8 @@ describe('AcompanhamentoPedidoScreen', () => {
     expect(t).toContain('NF 88001 · 07/12/2026');
     expect(t.indexOf('Feijão 1kg')).toBeLessThan(t.indexOf('Arroz 5 kg'));
     expect(t.some((x) => x.includes('O ERP ainda não mandou'))).toBe(false);
+    // PEDIDO_VENDA_SIMILARES desligado (padrão): sem o botão do protótipo (docs/193).
+    expect(t).not.toContain('Emitir pedido com similares');
 
     // Críticas: a fila do histórico + as estruturadas, sem a linha repetida, com o produto.
     await act(async () => botao(arvore, 'Críticas (3)').props.onPress());
@@ -347,5 +363,44 @@ describe('OQueMudouScreen', () => {
 
     await act(async () => botao(arvore, 'Abrir pedido em rascunho').props.onPress());
     expect(nav.replace).toHaveBeenCalledWith('PedidoVenda', { pedidoId: 'novo' });
+  });
+});
+
+describe('Emitir pedido com similares (docs/193)', () => {
+  it('com o parâmetro ligado e um corte: escolhe o similar e o pedido novo nasce com a quantidade cortada', async () => {
+    mockSimilaresLigado = true;
+    mockBuscar.mockResolvedValue({ pedido_venda: pedido(), permissoes: { duplicar: true } });
+    mockAcompanhamento.mockResolvedValue(
+      acompanhamentoVazio({
+        tem_retorno_itens: true,
+        resumo: { itens: 1, itens_com_corte: 1, valor_pedido: 20, valor_cortado: 20, criticas: 0, criticas_erro: 0, criticas_alerta: 0 },
+        itens: [
+          { id: 'i1', produto_id: 'pr1', codigo_externo_produto: '1', descricao: 'Feijão Carioca 1kg', preco: 7.8, quantidade_pedida: 6, quantidade_atendida: 0, quantidade_faturada: null, quantidade_cortada: 6, situacao: 'CORTADO', motivo: 'Sem estoque', motivo_codigo: null, numero_nf: null, data_nf: null, atualizado_em: null },
+        ],
+      }),
+    );
+    mockBuscarSimilares.mockResolvedValue({
+      produto: { id: 'pr1', descricao: 'Feijão Carioca 1kg' },
+      similares: [{ produto: { id: 'pr9', descricao: 'Feijão Grão Nobre 1kg', codigo_barras: '789', codigo_externo: '3240', desconto_maximo_pct: null }, motivo: 'MESMA_MARCA', preco_tabela: 7.5, estoque: 80 }],
+    });
+    const nav = navegacao();
+    const arvore = await montar(<AcompanhamentoPedidoScreen navigation={nav as never} route={{ key: 'k', name: 'AcompanhamentoPedido', params: { pedidoId: 'p1' } } as never} />);
+
+    await act(async () => botao(arvore, 'Faltas e cortes (1)').props.onPress());
+    await act(async () => botao(arvore, 'Emitir pedido com similares').props.onPress());
+    await act(async () => botao(arvore, 'Escolher similar para Feijão Carioca 1kg').props.onPress());
+    for (let i = 0; i < 5; i++) {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 10));
+      });
+    }
+    expect(mockBuscarSimilares).toHaveBeenCalledWith('pr1', { pontoVendaId: 'c1', planoId: null, filialId: null });
+    await act(async () => botao(arvore, 'Escolher por Feijão Grão Nobre 1kg').props.onPress());
+    expect(textos(arvore)).toContain('Ficou fora: 6 un');
+    await act(async () => botao(arvore, 'Emitir pedido com 1 similar').props.onPress());
+    expect(nav.navigate).toHaveBeenCalledWith('PedidoVenda', {
+      pontoVenda: { id: 'c1', fantasia: 'Comercial Aleixo' },
+      repetirItens: [{ produto: { id: 'pr9', descricao: 'Feijão Grão Nobre 1kg', codigo_barras: '789', codigo_externo: '3240', preco_tabela: 7.5, desconto_maximo_pct: null }, quantidade: 6 }],
+    });
   });
 });
