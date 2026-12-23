@@ -1,4 +1,4 @@
-import type { AlertaAberto, TipoAlerta } from './encerramentoVisita';
+import type { AlertaAberto, RupturaAbertaDoAlerta, TipoAlerta } from './encerramentoVisita';
 
 // Aba Pendências da visita do promotor (docs/186): os alertas abertos da loja agrupados para
 // conferir. Funções puras, para teste.
@@ -101,11 +101,27 @@ export function paraPendencia(a: AlertaAberto, hoje: Date = new Date()): Pendenc
 
   switch (a.tipo) {
     case 'RUPTURA':
+      // Ruptura aberta unificada (docs/190): a mesma ruptura segue aberta entre as visitas e o
+      // promotor só confirma se continua. Com entrega do ERP, a pergunta da entrega vale.
+      if (a.ruptura_aberta && !entrega) {
+        return {
+          alerta: a,
+          titulo: tituloDoAlerta(a),
+          detalhe: a.observacao,
+          quando: quandoDaRupturaAberta(a.ruptura_aberta, hoje),
+          entrega,
+          pergunta: 'Ainda está em ruptura?',
+          rotuloContinua: 'Sim, continua',
+          rotuloResolvido: 'Não, já tem na gôndola',
+          resolvidoTexto: 'Resolvido · já tem na gôndola',
+          continuaTexto: 'Confirmada. Continua aberta até alguém resolver.',
+        };
+      }
       return {
         alerta: a,
         titulo: tituloDoAlerta(a),
         detalhe: a.observacao,
-        quando,
+        quando: a.ruptura_aberta ? quandoDaRupturaAberta(a.ruptura_aberta, hoje) : quando,
         entrega,
         pergunta: entrega ? 'Já está na gôndola?' : 'Já tem o produto?',
         rotuloContinua: 'Ainda falta',
@@ -166,6 +182,19 @@ export function paraPendencia(a: AlertaAberto, hoje: Date = new Date()): Pendenc
         continuaTexto: 'Continua aberto. Volta na próxima visita.',
       };
   }
+}
+
+/** "Aberta desde 12/12 · confirmada 2 vezes · última 20/12 por Ana" (docs/190). */
+export function quandoDaRupturaAberta(r: RupturaAbertaDoAlerta, hoje: Date = new Date()): string {
+  const dias = diasDesde(r.aberta_desde, hoje);
+  const ha = dias === null || dias === 0 ? '' : dias === 1 ? ' (há 1 dia)' : ` (há ${dias} dias)`;
+  const partes = [`Aberta desde ${ddmm(r.aberta_desde)}${ha}`];
+  if (r.confirmacoes > 0) {
+    partes.push(r.confirmacoes === 1 ? 'confirmada 1 vez' : `confirmada ${r.confirmacoes} vezes`);
+    const quem = r.ultima_confirmacao_por ? ` por ${r.ultima_confirmacao_por.split(' ')[0]}` : '';
+    partes.push(`última ${ddmm(r.ultima_confirmacao_em)}${quem}`);
+  }
+  return partes.join(' · ');
 }
 
 /**
