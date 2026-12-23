@@ -24,11 +24,15 @@ export interface ResumoRelatorios {
   curva_abc?: { fonte: FonteCurvaAbc; produtos: number; produtos_a: number } | null;
   /** docs/194: null (ou ausente) = VENDEDOR_RELATORIO_CONVERSAO desligado: sem a linha. */
   conversao?: { visitas: number; com_pedido: number; conversao_pct: number | null } | null;
+  /** docs/197: null (ou ausente) = VENDEDOR_RELATORIO_NAO_VENDA desligado: sem a linha. */
+  nao_venda?: { nao_vendas: number; motivos: number; principal: string | null } | null;
 }
 
 /** De onde sai a curva ABC (docs/194 §2): faturado do ERP ou pedidos enviados pelo app. */
 export type FonteCurvaAbc = 'pedidos' | 'faturado';
 export type ClasseAbc = 'A' | 'B' | 'C';
+/** Por onde a curva ABC agrupa (docs/197 §1): a mesma conta por produto, marca ou seção. */
+export type AgrupamentoCurva = 'produto' | 'marca' | 'secao';
 
 export interface ProdutoCurvaAbc {
   /** uuid do produto no Horus; null para item do ERP só com o código. */
@@ -41,16 +45,48 @@ export interface ProdutoCurvaAbc {
   pct: number | null;
   pct_acumulado: number | null;
   clientes: number;
+  /** docs/197: por marca ou seção, quantos produtos diferentes entraram na linha. */
+  produtos?: number;
 }
 
 export interface CurvaAbcDoVendedor {
+  /** docs/197: ausente na API antiga (= produto). */
+  agrupamento?: AgrupamentoCurva;
   periodo: PeriodoDaResposta;
   fonte: FonteCurvaAbc;
   fontes: { pedidos: boolean; faturado: boolean };
-  total: { valor: number; quantidade: number; produtos: number; clientes: number };
-  classes: Record<ClasseAbc, { produtos: number; valor: number; pct: number | null }>;
+  /** `produtos` = produtos diferentes; `linhas` = linhas da lista (produtos, marcas ou seções). */
+  total: { valor: number; quantidade: number; produtos: number; clientes: number; linhas?: number };
+  /** `itens` = linhas da classe (docs/197); `produtos` = produtos da classe. */
+  classes: Record<ClasseAbc, { itens?: number; produtos: number; valor: number; pct: number | null }>;
+  /** As linhas da curva: produtos, ou marcas/seções com `agrupamento` marca/secao. */
   produtos: ProdutoCurvaAbc[];
   produtos_total: number;
+}
+
+export interface ClienteNaoVenda {
+  /** uuid da loja. */
+  id: string;
+  fantasia: string;
+  bairro: string | null;
+  nao_vendas: number;
+  /** AAAA-MM-DD da última não venda do motivo no período. */
+  ultima: string;
+}
+
+export interface MotivoNaoVenda {
+  id: string;
+  descricao: string;
+  nao_vendas: number;
+  pct: number | null;
+  clientes_total: number;
+  clientes: ClienteNaoVenda[];
+}
+
+export interface NaoVendasDoVendedor {
+  periodo: PeriodoDaResposta;
+  total: { nao_vendas: number; clientes: number; motivos: number };
+  motivos: MotivoNaoVenda[];
 }
 
 export interface NumerosVisitas {
@@ -125,10 +161,20 @@ export function buscarPositivacao(f: FiltroPeriodo, hoje: string): Promise<Posit
   return consultaComCache(chave('positivacao', f, hoje), async () => (await apiClient.get<PositivacaoDoVendedor>('/relatorios/vendedor/positivacao', { params: params(f) })).data);
 }
 
-export function buscarCurvaAbc(f: FiltroPeriodo, fonte: FonteCurvaAbc | null, hoje: string): Promise<CurvaAbcDoVendedor> {
-  return consultaComCache(`${chave('curva-abc', f, hoje)}:${fonte ?? ''}`, async () =>
-    (await apiClient.get<CurvaAbcDoVendedor>('/relatorios/vendedor/curva-abc', { params: { ...params(f), ...(fonte ? { fonte } : {}) } })).data,
+export function buscarCurvaAbc(f: FiltroPeriodo, fonte: FonteCurvaAbc | null, hoje: string, agrupamento: AgrupamentoCurva = 'produto'): Promise<CurvaAbcDoVendedor> {
+  // Por produto, a mesma chave de cache e os mesmos parâmetros de antes (docs/194).
+  const porGrupo = agrupamento !== 'produto';
+  return consultaComCache(`${chave('curva-abc', f, hoje)}:${fonte ?? ''}${porGrupo ? `:${agrupamento}` : ''}`, async () =>
+    (
+      await apiClient.get<CurvaAbcDoVendedor>('/relatorios/vendedor/curva-abc', {
+        params: { ...params(f), ...(fonte ? { fonte } : {}), ...(porGrupo ? { agrupamento } : {}) },
+      })
+    ).data,
   );
+}
+
+export function buscarNaoVendas(f: FiltroPeriodo, hoje: string): Promise<NaoVendasDoVendedor> {
+  return consultaComCache(chave('nao-vendas', f, hoje), async () => (await apiClient.get<NaoVendasDoVendedor>('/relatorios/vendedor/nao-vendas', { params: params(f) })).data);
 }
 
 export function buscarVisitasPedidos(f: FiltroPeriodo, hoje: string): Promise<VisitasDoVendedor> {
