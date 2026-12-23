@@ -530,6 +530,8 @@ export interface ProdutoCatalogo {
   precos?: PrecoRegiao[];
   // Comissão prevista (docs/163): % do ERP, só na busca do pedido com PEDIDO_VENDA_COMISSAO ligado.
   percentual_comissao?: number | null;
+  // Selo NOVO (docs/193 §3): só vem com PRODUTO_NOVO_DIAS > 0 na empresa; ausente = sem selo.
+  novo?: boolean;
 }
 
 export interface ProdutoNaFilial {

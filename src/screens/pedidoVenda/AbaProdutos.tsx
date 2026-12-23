@@ -216,6 +216,11 @@ function LinhaProduto({
               <Ponto cor={estoque <= 0 ? cores.erro : estoque < 30 ? cores.acento : cores.sucesso} texto={estoque <= 0 ? 'Sem estoque' : `${numero(estoque)} un`} />
             ) : null}
             {ultima !== undefined && <Text style={s.codigo}>Última compra: {numero(ultima)} un</Text>}
+            {p.novo === true && (
+              <View style={s.seloNovo} accessibilityLabel="Produto novo">
+                <Text style={s.seloNovoTexto}>NOVO</Text>
+              </View>
+            )}
           </View>
         </View>
       </Pressable>
@@ -291,6 +296,8 @@ const s = StyleSheet.create({
   contadorTexto: { ...tipografia.legenda, fontSize: 13, color: cores.onPrimaria, minWidth: 40, textAlign: 'center', fontVariant: ['tabular-nums'] },
   travado: { height: 32, paddingHorizontal: espaco.md, justifyContent: 'center', borderRadius: raio.pill, backgroundColor: cores.erroFundo },
   travadoTexto: { ...tipografia.legenda, color: cores.erroTexto },
+  seloNovo: { paddingHorizontal: 6, height: 18, justifyContent: 'center', borderRadius: raio.sm, backgroundColor: cores.sucessoFundo },
+  seloNovoTexto: { ...tipografia.legenda, fontSize: 10, color: cores.sucessoTexto },
   repetir: { flexDirection: 'row', alignItems: 'center', gap: espaco.md, margin: espaco.lg, marginTop: espaco.xs, padding: espaco.md, borderRadius: raio.md, borderWidth: 1, borderColor: cores.primariaBorda, backgroundColor: cores.primariaClara },
   repetirTitulo: { ...tipografia.destaque, color: cores.primaria },
   repetirSub: { ...tipografia.corpoSecundario, fontSize: 12, color: cores.primaria },
