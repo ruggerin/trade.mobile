@@ -138,7 +138,7 @@ function CartaoPendencia({
               onPress={() => onResponder('CONTINUA')}
               accessibilityRole="button"
             >
-              <Text style={styles.botaoContinuaTexto} numberOfLines={1}>
+              <Text style={styles.botaoContinuaTexto} numberOfLines={2}>
                 {p.rotuloContinua}
               </Text>
             </Pressable>
@@ -147,7 +147,7 @@ function CartaoPendencia({
               onPress={() => onResponder('RESOLVIDO')}
               accessibilityRole="button"
             >
-              <Text style={styles.botaoResolvidoTexto} numberOfLines={1}>
+              <Text style={styles.botaoResolvidoTexto} numberOfLines={2}>
                 {p.rotuloResolvido}
               </Text>
             </Pressable>

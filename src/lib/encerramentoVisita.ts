@@ -49,6 +49,18 @@ export interface AlertaAberto {
    * vem com PENDENCIAS_NA_VISITA ligado; null = nenhuma entrega desde a ruptura.
    */
   entrega?: EntregaDoAlerta | null;
+  /**
+   * Ruptura aberta unificada (docs/190): só vem com RUPTURA_UNIFICAR_ABERTA ligado, e só na
+   * ruptura (null nos outros tipos). Desde quando está aberta e a última confirmação.
+   */
+  ruptura_aberta?: RupturaAbertaDoAlerta | null;
+}
+
+export interface RupturaAbertaDoAlerta {
+  aberta_desde: string;
+  confirmacoes: number;
+  ultima_confirmacao_em: string;
+  ultima_confirmacao_por: string | null;
 }
 
 export interface EntregaDoAlerta {
