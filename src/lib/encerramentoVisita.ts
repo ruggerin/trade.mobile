@@ -86,6 +86,8 @@ export interface DesfechoLocal {
   /** Descrição do motivo/coleta, para o selo da tela final (o servidor não precisa). */
   detalhe: string | null;
   coleta: string | null;
+  /** Motivo do catálogo da empresa na "Só coleta" (docs/195); ausente em visita guardada antes. */
+  motivoColetaId?: string | null;
   observacao: string | null;
   em: string;
 }
@@ -399,13 +401,15 @@ export interface EscolhaDesfecho {
   tipo: TipoDesfecho | null;
   motivo: MotivoNaoCompra | null;
   coleta: string | null;
+  /** Motivo do catálogo da "Só coleta" (docs/195): com catálogo, no lugar da lista fixa. */
+  motivoColeta?: { id: string; descricao: string } | null;
   observacao: string;
 }
 
 export function desfechoPronto(e: EscolhaDesfecho): boolean {
   if (e.tipo === 'PEDIDO') return true;
   if (e.tipo === 'NAO_VENDA') return !!e.motivo;
-  if (e.tipo === 'COLETA') return !!e.coleta;
+  if (e.tipo === 'COLETA') return !!e.coleta || !!e.motivoColeta;
   return false;
 }
 
@@ -427,8 +431,15 @@ export function montarDesfecho(e: EscolhaDesfecho, agora = new Date()): Desfecho
   return {
     tipo: e.tipo,
     motivoNaoCompraId: e.tipo === 'NAO_VENDA' ? (e.motivo?.id ?? null) : null,
-    detalhe: e.tipo === 'NAO_VENDA' ? (e.motivo?.descricao ?? null) : e.tipo === 'COLETA' ? (COLETAS.find((c) => c.chave === e.coleta)?.rotulo ?? null) : null,
-    coleta: e.tipo === 'COLETA' ? e.coleta : null,
+    detalhe:
+      e.tipo === 'NAO_VENDA'
+        ? (e.motivo?.descricao ?? null)
+        : e.tipo === 'COLETA'
+          ? (e.motivoColeta?.descricao ?? COLETAS.find((c) => c.chave === e.coleta)?.rotulo ?? null)
+          : null,
+    // Com motivo do catálogo vai só ele; o servidor guarda OUTRO na coluna da lista fixa.
+    coleta: e.tipo === 'COLETA' && !e.motivoColeta ? e.coleta : null,
+    motivoColetaId: e.tipo === 'COLETA' ? (e.motivoColeta?.id ?? null) : null,
     observacao: obs ? obs.slice(0, 500) : null,
     em: agora.toISOString(),
   };
@@ -440,6 +451,7 @@ export function desfechoParaEnvio(d: DesfechoLocal): Record<string, string> {
     tipo: d.tipo,
     ...(d.motivoNaoCompraId ? { motivo_nao_compra_id: d.motivoNaoCompraId } : {}),
     ...(d.coleta ? { coleta: d.coleta } : {}),
+    ...(d.motivoColetaId ? { motivo_coleta_id: d.motivoColetaId } : {}),
     ...(d.observacao ? { observacao: d.observacao } : {}),
     em: d.em,
   };
@@ -459,8 +471,19 @@ export function resumoCiente(p: ProgressoCiente): string {
   return p.faltam === 0 ? `${vistas} · todas com ciente ou motivo` : `${vistas} · ${p.faltam} sem ciente (fica registrado)`;
 }
 
-/** Desfecho obrigatório e/ou ciente: quais etapas o "Encerrar visita" do vendedor mostra. */
-export function etapasEncerramento(opc: { vendedor: boolean; desfechoObrigatorio: boolean; etapaCiente: boolean }): ('CIENTE' | 'DESFECHO')[] {
+/**
+ * Desfecho obrigatório e/ou ciente: quais etapas o "Encerrar visita" do vendedor mostra. Com
+ * COLETA_MOTIVO_OBRIGATORIO (docs/195, `motivoSemPedido`), a etapa do desfecho também aparece em
+ * toda visita sem pedido enviado: o vendedor diz se não vendeu ou se foi só coleta, com o motivo.
+ */
+export function etapasEncerramento(opc: {
+  vendedor: boolean;
+  desfechoObrigatorio: boolean;
+  etapaCiente: boolean;
+  motivoSemPedido?: boolean;
+  pedidoEnviado?: boolean;
+}): ('CIENTE' | 'DESFECHO')[] {
   if (!opc.vendedor) return [];
-  return [...(opc.etapaCiente ? (['CIENTE'] as const) : []), ...(opc.desfechoObrigatorio ? (['DESFECHO'] as const) : [])];
+  const desfecho = opc.desfechoObrigatorio || (!!opc.motivoSemPedido && !opc.pedidoEnviado);
+  return [...(opc.etapaCiente ? (['CIENTE'] as const) : []), ...(desfecho ? (['DESFECHO'] as const) : [])];
 }

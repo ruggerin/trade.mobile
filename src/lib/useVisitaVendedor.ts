@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { buscarAlertasAbertos } from './api/alertasAbertos';
+import { listarMotivosColeta, type MotivoColeta } from './api/motivosColeta';
 import { listarMotivosNaoCompra } from './api/naoVendas';
 import { buscarParametros } from './api/parametros';
 import { listarMeusPedidosVenda } from './api/pedidosVenda';
@@ -24,6 +25,8 @@ export interface ParametrosVisitaVendedor {
   // Sinergia na visita (docs/187): aba Mix com "+" e cartão "Oportunidades desta visita".
   mix: boolean;
   oportunidades: boolean;
+  // COLETA_MOTIVO_OBRIGATORIO (docs/195): visita sem pedido só encerra com o motivo.
+  motivoSemPedido?: boolean;
 }
 
 export async function buscarParametrosVisitaVendedor(): Promise<ParametrosVisitaVendedor> {
@@ -35,6 +38,7 @@ export async function buscarParametrosVisitaVendedor(): Promise<ParametrosVisita
     rupturaNaoIncluida: modoRupturaNaoIncluida(parametros),
     mix: parametroLigado(parametros, 'VISITA_VENDEDOR_MIX'),
     oportunidades: parametroLigado(parametros, 'VISITA_VENDEDOR_OPORTUNIDADES'),
+    motivoSemPedido: parametroLigado(parametros, 'COLETA_MOTIVO_OBRIGATORIO'),
   };
 }
 
@@ -64,6 +68,7 @@ export function useVisitaVendedor(opc: {
   alertasErro: boolean;
   pedido: PedidoDaVisita;
   motivos: MotivoNaoCompra[];
+  motivosColeta: MotivoColeta[];
   recarregarAlertas: () => Promise<unknown>;
 } {
   const { ativo, usuarioId, pontoVendaUuid, visitaLocalId, visitaServidorId } = opc;
@@ -86,7 +91,9 @@ export function useVisitaVendedor(opc: {
     queryFn: () => listarPedidosLocais(usuarioId!),
     enabled: ativo && !!usuarioId,
   });
-  const motivosQuery = useQuery({ queryKey: ['motivos-nao-compra'], queryFn: listarMotivosNaoCompra, enabled: ativo && parametros.desfechoObrigatorio });
+  const comDesfecho = parametros.desfechoObrigatorio || !!parametros.motivoSemPedido;
+  const motivosQuery = useQuery({ queryKey: ['motivos-nao-compra'], queryFn: listarMotivosNaoCompra, enabled: ativo && comDesfecho });
+  const motivosColetaQuery = useQuery({ queryKey: ['motivos-coleta'], queryFn: listarMotivosColeta, enabled: ativo && comDesfecho, retry: false });
 
   // Volta do pedido (incluiu ruptura, salvou rascunho, enviou): relê o pedido da visita.
   useRecarregarAoFocar(
@@ -106,6 +113,7 @@ export function useVisitaVendedor(opc: {
     alertasErro: alertasQuery.isError,
     pedido,
     motivos: (motivosQuery.data ?? []).filter((m) => m.ativo !== false),
+    motivosColeta: (motivosColetaQuery.data ?? []).filter((m) => m.ativo !== false),
     recarregarAlertas: () => alertasQuery.refetch(),
   };
 }

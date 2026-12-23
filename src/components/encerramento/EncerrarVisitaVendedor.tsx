@@ -50,6 +50,8 @@ interface Props {
   modo: ModoCiente;
   pedido: PedidoDaVisita;
   motivos: MotivoNaoCompra[];
+  /** Catálogo da "Só coleta" (docs/195). Vazio = lista fixa (COLETAS), como antes. */
+  motivosColeta?: { id: string; descricao: string }[];
   ciencias: CienteLocal[];
   onCiencias: (c: CienteLocal[]) => void;
   /** "Tempo na loja", "Ações" do resumo. */
@@ -263,7 +265,8 @@ function EtapaDesfecho(
   const { escolha, onEscolha, pedido } = p;
   const opcoes = opcoesDesfecho(pedido);
   const aviso = avisoRascunho(pedido, escolha.tipo);
-  const escolher = (tipo: TipoDesfecho) => onEscolha({ ...escolha, tipo, motivo: null, coleta: null });
+  const escolher = (tipo: TipoDesfecho) => onEscolha({ ...escolha, tipo, motivo: null, coleta: null, motivoColeta: null });
+  const motivosColeta = p.motivosColeta ?? [];
   const textoPedido =
     pedido.estado === 'ENVIADO'
       ? `${pedido.numero ? `${pedido.numero.toLocaleString('pt-BR')} · ` : ''}${textoItens(pedido.itens, pedido.total)}`
@@ -314,9 +317,18 @@ function EtapaDesfecho(
               <View style={{ gap: espaco.sm }}>
                 <Text style={s.pergunta}>Qual foi a coleta?</Text>
                 <View style={s.chips}>
-                  {COLETAS.map((c) => (
-                    <Opcao key={c.chave} rotulo={c.rotulo} marcada={escolha.coleta === c.chave} onPress={() => onEscolha({ ...escolha, coleta: c.chave })} />
-                  ))}
+                  {motivosColeta.length > 0
+                    ? motivosColeta.map((m) => (
+                        <Opcao
+                          key={m.id}
+                          rotulo={m.descricao}
+                          marcada={escolha.motivoColeta?.id === m.id}
+                          onPress={() => onEscolha({ ...escolha, coleta: null, motivoColeta: { id: m.id, descricao: m.descricao } })}
+                        />
+                      ))
+                    : COLETAS.map((c) => (
+                        <Opcao key={c.chave} rotulo={c.rotulo} marcada={escolha.coleta === c.chave} onPress={() => onEscolha({ ...escolha, coleta: c.chave, motivoColeta: null })} />
+                      ))}
                 </View>
               </View>
             )}
