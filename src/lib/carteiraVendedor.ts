@@ -7,8 +7,8 @@ import { SITUACAO_CLIENTE, type ItemCarteira } from './carteira';
 // cada cliente. Tudo sai do que a carteira já guarda no aparelho (lista de clientes com crédito,
 // bloqueio e última compra do ERP, docs/120) mais a situação do dia — funciona sem internet.
 
-export type FiltroCarteira = 'todos' | 'hoje' | 'bloqueado' | 'credito' | 'sem_compra' | 'ativo';
-export type ChaveChip = 'hoje' | 'ativo' | 'bloqueado' | 'credito' | 'sem_compra' | 'vendido' | 'na_fila' | 'rascunho' | 'nao_vendeu';
+export type FiltroCarteira = 'todos' | 'hoje' | 'bloqueado' | 'vencido' | 'credito' | 'sem_compra' | 'ativo';
+export type ChaveChip = 'hoje' | 'ativo' | 'bloqueado' | 'vencido' | 'credito' | 'sem_compra' | 'vendido' | 'na_fila' | 'rascunho' | 'nao_vendeu';
 type Icone = keyof typeof MaterialCommunityIcons.glyphMap;
 
 export interface Chip {
@@ -33,6 +33,9 @@ export interface ResumoComercial {
   creditoDisponivel: number | null;
   limite: number | null;
   creditoEstourado: boolean;
+  // Valor dos títulos vencidos que o ERP mandou (docs/120); null = o ERP não mandou. Docs/193 §1.
+  valorVencido: number | null;
+  tituloVencido: boolean;
   // null = sem data de última compra (o ERP não mandou e não há pedido hoje).
   diasSemCompra: number | null;
   semCompra: boolean;
@@ -44,6 +47,7 @@ export function resumoComercial(item: Pick<ItemCarteira, 'cliente' | 'situacao'>
   const bloqueado = !!cliente.comercial?.bloqueado;
   const creditoDisponivel = cliente.credito?.disponivel ?? null;
   const creditoEstourado = creditoDisponivel !== null && creditoDisponivel < 0;
+  const valorVencido = cliente.credito?.titulos_vencidos ?? null;
   // Pedido emitido hoje conta como compra de hoje; senão vale a última compra do ERP.
   const diasErp = cliente.ultima_compra_em ? Math.max(0, diasEntre(cliente.ultima_compra_em, hoje)) : null;
   const diasSemCompra = item.situacao === 'POSITIVADO' ? 0 : diasErp;
@@ -54,6 +58,8 @@ export function resumoComercial(item: Pick<ItemCarteira, 'cliente' | 'situacao'>
     creditoDisponivel,
     limite: cliente.credito?.limite ?? null,
     creditoEstourado,
+    valorVencido,
+    tituloVencido: valorVencido !== null && valorVencido > 0,
     diasSemCompra,
     semCompra,
     // "Ativo" afirma que está liberado: só com o bloqueio e o crédito vindos do ERP. Sem crédito do
@@ -70,6 +76,8 @@ export function chipDe(chave: ChaveChip, limiteDias = DIAS_SEM_COMPRA_PADRAO): C
       return { chave, label: 'Ativo', icone: 'check', cor: cores.textoSecundario, fundo: cores.divisor };
     case 'bloqueado':
       return { chave, label: 'Bloqueado', icone: 'cancel', cor: cores.erroTexto, fundo: cores.erroFundo };
+    case 'vencido':
+      return { chave, label: 'Título vencido', icone: 'cash-clock', cor: cores.erroTexto, fundo: cores.erroFundo };
     case 'credito':
       return { chave, label: 'Crédito estourado', icone: 'alert-circle-outline', cor: cores.erroForte, fundo: cores.erroMedio };
     case 'sem_compra':
@@ -98,6 +106,7 @@ export function chipsDoCliente(item: Pick<ItemCarteira, 'cliente' | 'situacao' |
   const chaves: ChaveChip[] = [];
   if (item.naRota) chaves.push('hoje');
   if (r.bloqueado) chaves.push('bloqueado');
+  if (r.tituloVencido) chaves.push('vencido');
   if (r.creditoEstourado) chaves.push('credito');
   if (r.semCompra) chaves.push('sem_compra');
   const doDia = CHIP_DA_SITUACAO[item.situacao];
@@ -111,6 +120,7 @@ export function passaNoFiltro(item: Pick<ItemCarteira, 'cliente' | 'situacao' | 
   if (filtro === 'hoje') return item.naRota;
   const r = resumoComercial(item, hoje, limiteDias);
   if (filtro === 'bloqueado') return r.bloqueado;
+  if (filtro === 'vencido') return r.tituloVencido;
   if (filtro === 'credito') return r.creditoEstourado;
   if (filtro === 'sem_compra') return r.semCompra;
   return r.ativo;
@@ -121,6 +131,7 @@ export function filtrosDaCarteira(limiteDias: number): [FiltroCarteira, string][
     ['todos', 'Todos'],
     ['hoje', 'Visitar hoje'],
     ['bloqueado', 'Bloqueado'],
+    ['vencido', 'Título vencido'],
     ['credito', 'Crédito estourado'],
     ['sem_compra', `Sem compra +${limiteDias} dias`],
     ['ativo', 'Ativo'],
@@ -160,6 +171,7 @@ export function legendaDaCarteira(limiteDias: number): ItemLegenda[] {
     { chip: chipDe('ativo'), texto: 'Liberado para comprar: sem bloqueio e com o crédito do ERP não estourado. Sem crédito vindo do ERP, o chip não aparece.' },
     { chip: chipDe('vendido'), texto: 'Já tem pedido emitido hoje.' },
     { chip: chipDe('bloqueado'), texto: 'Bloqueado no ERP. A empresa decide se o pedido pode ser emitido.' },
+    { chip: chipDe('vencido'), texto: 'Tem título vencido no financeiro que o ERP mandou.' },
     { chip: chipDe('credito'), texto: 'O crédito disponível que o ERP mandou está negativo.' },
     { chip: chipDe('sem_compra', limiteDias), texto: `Última compra no ERP há mais de ${limiteDias} dias (prazo definido pela empresa).` },
   ];
@@ -172,4 +184,57 @@ export function avisoDoCliente(r: ResumoComercial, formatarMoeda: (v: number) =>
     return `Crédito estourado em ${formatarMoeda(Math.abs(r.creditoDisponivel))}. O pedido pode cair nos alertas antes de enviar.`;
   }
   return null;
+}
+
+// ——— Ordem da carteira (docs/193 §1; protótipo V1 "Clientes · carteira") ———
+
+export type OrdemCarteira = 'prioridade' | 'ultima_compra' | 'valor';
+
+/**
+ * Na ordem em que o botão troca, as 3 do protótipo V1. A primeira é a de sempre (rota de hoje,
+ * depois por nome).
+ */
+export const ORDENS_CARTEIRA: { id: OrdemCarteira; rotulo: string; curto: string }[] = [
+  { id: 'prioridade', rotulo: 'Ordem da rota de hoje', curto: 'Rota de hoje' },
+  { id: 'ultima_compra', rotulo: 'Mais dias sem compra primeiro', curto: 'Última compra' },
+  { id: 'valor', rotulo: 'Maior valor vencido primeiro', curto: 'Valor vencido' },
+];
+
+export const ORDEM_CARTEIRA_PADRAO: OrdemCarteira = 'prioridade';
+
+export function ehOrdemCarteira(v: unknown): v is OrdemCarteira {
+  return ORDENS_CARTEIRA.some((o) => o.id === v);
+}
+
+export function proximaOrdem(atual: OrdemCarteira): OrdemCarteira {
+  const i = ORDENS_CARTEIRA.findIndex((o) => o.id === atual);
+  return ORDENS_CARTEIRA[(i + 1) % ORDENS_CARTEIRA.length].id;
+}
+
+export function rotuloOrdem(ordem: OrdemCarteira): string {
+  return ORDENS_CARTEIRA.find((o) => o.id === ordem)?.rotulo ?? ORDENS_CARTEIRA[0].rotulo;
+}
+
+const porNome = (a: Pick<ItemCarteira, 'cliente'>, b: Pick<ItemCarteira, 'cliente'>) => a.cliente.fantasia.localeCompare(b.cliente.fantasia, 'pt-BR');
+
+/**
+ * Ordena sem mudar a lista recebida. "Prioridade" = rota de hoje pelo horário, depois o resto por
+ * nome (a ordem de antes). "Última compra" = mais dias sem compra primeiro; quem nunca comprou (sem
+ * data) vem antes de todos, como no protótipo. "Valor" = maior valor vencido primeiro; sem vencido no fim.
+ */
+export function ordenarCarteira<T extends Pick<ItemCarteira, 'cliente' | 'situacao' | 'naRota' | 'horario'>>(itens: T[], ordem: OrdemCarteira, hoje: string, limiteDias: number): T[] {
+  const lista = [...itens];
+  if (ordem === 'ultima_compra') {
+    const dias = (i: T) => resumoComercial(i, hoje, limiteDias).diasSemCompra ?? Number.POSITIVE_INFINITY;
+    return lista.sort((a, b) => dias(b) - dias(a) || porNome(a, b));
+  }
+  if (ordem === 'valor') {
+    const valor = (i: T) => resumoComercial(i, hoje, limiteDias).valorVencido ?? 0;
+    return lista.sort((a, b) => valor(b) - valor(a) || porNome(a, b));
+  }
+  return lista.sort((a, b) => {
+    if (a.naRota !== b.naRota) return a.naRota ? -1 : 1;
+    if (a.naRota) return (a.horario ?? '99:99').localeCompare(b.horario ?? '99:99') || porNome(a, b);
+    return porNome(a, b);
+  });
 }

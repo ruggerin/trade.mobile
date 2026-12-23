@@ -1,7 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
-import { useLayoutEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput } from '../components/base/Texto';
 import { BotaoNotificacoes } from '../components/BotaoNotificacoes';
@@ -22,11 +22,17 @@ import {
   DIAS_SEM_COMPRA_PADRAO,
   filtrosDaCarteira,
   legendaDaCarteira,
+  ORDEM_CARTEIRA_PADRAO,
+  ordenarCarteira,
   passaNoFiltro,
+  proximaOrdem,
   resumoComercial,
+  rotuloOrdem,
   textoUltimaCompra,
   type FiltroCarteira,
+  type OrdemCarteira,
 } from '../lib/carteiraVendedor';
+import { lerOrdemCarteira, salvarOrdemCarteira } from '../lib/ordemCarteiraSalva';
 import { formatarMoeda } from '../lib/pedidoVenda';
 import { useRecarregarAoFocar } from '../lib/useRecarregarAoFocar';
 import type { VendasStackParamList } from '../navigation/VendasStack';
@@ -37,7 +43,8 @@ type Props = NativeStackScreenProps<VendasStackParamList, 'Carteira'>;
 // Carteira do vendedor (docs/120; carteira rica do docs/138, #435). Só existe no modo vendas
 // (VendasStack). Busca, chips de filtro com contagem e legenda; cada cliente com os chips de
 // situação, o crédito disponível e há quanto tempo comprou. "Visitar hoje" é um filtro (substitui
-// as abas "Rota de hoje / Todos"); a ordem continua: rota de hoje, depois por nome. Tocar abre a
+// as abas "Rota de hoje / Todos"). A ordem troca no botão (prioridade, nome, última compra, valor
+// vencido; docs/193) e fica guardada no aparelho; a de sempre é rota de hoje, depois por nome. Tocar abre a
 // folha rápida. A carteira vem do cache offline; rota, pedidos e não vendas do dia precisam de rede
 // (sem ela, a lista aparece sem a situação do dia, com aviso).
 export function CarteiraScreen({ navigation }: Props) {
@@ -47,6 +54,21 @@ export function CarteiraScreen({ navigation }: Props) {
   const [busca, setBusca] = useState('');
   const [legenda, setLegenda] = useState(false);
   const [escolhido, setEscolhido] = useState<ItemCarteira | null>(null);
+  const [ordem, setOrdem] = useState<OrdemCarteira>(ORDEM_CARTEIRA_PADRAO);
+
+  useEffect(() => {
+    let vivo = true;
+    void lerOrdemCarteira().then((salva) => vivo && setOrdem(salva));
+    return () => {
+      vivo = false;
+    };
+  }, []);
+
+  const trocarOrdem = () => {
+    const nova = proximaOrdem(ordem);
+    setOrdem(nova);
+    void salvarOrdemCarteira(nova);
+  };
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -102,7 +124,12 @@ export function CarteiraScreen({ navigation }: Props) {
 
   const todos = useMemo(() => [...carteira.rota, ...carteira.outros], [carteira]);
   const encontrados = useMemo(() => todos.filter((i) => buscaCliente(i.cliente, busca)), [todos, busca]);
-  const lista = encontrados.filter((i) => passaNoFiltro(i, filtro, hoje, limiteDias));
+  const lista = ordenarCarteira(
+    encontrados.filter((i) => passaNoFiltro(i, filtro, hoje, limiteDias)),
+    ordem,
+    hoje,
+    limiteDias,
+  );
   const filtros = filtrosDaCarteira(limiteDias).map(([id, nome]) => ({ id, nome, qtd: encontrados.filter((i) => passaNoFiltro(i, id, hoje, limiteDias)).length }));
   const semSituacaoDoDia = rotaQuery.isError || pedidosQuery.isError || naoVendasQuery.isError;
 
@@ -125,7 +152,6 @@ export function CarteiraScreen({ navigation }: Props) {
     `${lista.length} de ${todos.length} clientes`,
     carteira.resumo.positivados ? `${carteira.resumo.positivados} ${carteira.resumo.positivados === 1 ? 'vendido' : 'vendidos'} hoje` : null,
     carteira.resumo.naoVendas ? `${carteira.resumo.naoVendas} não ${carteira.resumo.naoVendas === 1 ? 'vendeu' : 'venderam'}` : null,
-    'ordem: rota de hoje, depois por nome',
   ]
     .filter(Boolean)
     .join(' · ');
@@ -178,7 +204,21 @@ export function CarteiraScreen({ navigation }: Props) {
       )}
 
       {semSituacaoDoDia && <Text style={styles.aviso}>Sem conexão: a rota e a situação de hoje de cada cliente aparecem quando a rede voltar.</Text>}
-      <Text style={styles.resumo}>{resumoDoDia}</Text>
+      <View style={styles.resumoLinha}>
+        <Text style={[styles.resumo, { flex: 1 }]}>{resumoDoDia}</Text>
+        <Pressable
+          style={({ pressed }) => [styles.botaoOrdem, pressed && { opacity: 0.8 }]}
+          onPress={trocarOrdem}
+          accessibilityRole="button"
+          accessibilityLabel={`Ordem: ${rotuloOrdem(ordem)}. Toque para trocar.`}
+          hitSlop={6}
+        >
+          <MaterialCommunityIcons name="sort" size={16} color={cores.primaria} />
+          <Text style={styles.botaoOrdemTexto} numberOfLines={1}>
+            {rotuloOrdem(ordem)}
+          </Text>
+        </Pressable>
+      </View>
 
       <FlatList
         data={lista}
@@ -226,6 +266,11 @@ export function ClienteCard({ item, hoje, limiteDias, onPress }: { item: ItemCar
           Crédito disp.{' '}
           <Text style={[styles.cardInfoValor, r.creditoEstourado && { color: cores.erroTexto }]}>{r.creditoDisponivel !== null ? formatarMoeda(r.creditoDisponivel) : '—'}</Text>
         </Text>
+        {r.tituloVencido && r.valorVencido !== null && (
+          <Text style={styles.cardInfo}>
+            Vencido <Text style={[styles.cardInfoValor, { color: cores.erroTexto }]}>{formatarMoeda(r.valorVencido)}</Text>
+          </Text>
+        )}
         <Text style={styles.cardInfo}>
           {r.diasSemCompra === 0 ? (
             <Text style={styles.cardInfoValor}>Comprou hoje</Text>
@@ -269,7 +314,10 @@ const styles = StyleSheet.create({
   legendaLinha: { flexDirection: 'row', alignItems: 'center', gap: espaco.sm },
   legendaTexto: { flex: 1, fontSize: 12, lineHeight: 16, color: cores.textoSecundario },
   aviso: { ...tipografia.legenda, color: cores.acentoTexto, marginHorizontal: espaco.lg, marginTop: espaco.sm },
-  resumo: { fontSize: 12, color: cores.textoSecundario, paddingHorizontal: espaco.lg, paddingTop: 10 },
+  resumoLinha: { flexDirection: 'row', alignItems: 'center', gap: espaco.sm, paddingRight: espaco.lg, paddingTop: 10 },
+  resumo: { fontSize: 12, color: cores.textoSecundario, paddingHorizontal: espaco.lg },
+  botaoOrdem: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '58%', height: 32, paddingHorizontal: 10, borderRadius: raio.pill, borderWidth: 1, borderColor: cores.primariaBorda, backgroundColor: cores.primariaClara },
+  botaoOrdemTexto: { fontSize: 12, fontWeight: '600', color: cores.primaria, flexShrink: 1 },
   lista: { padding: espaco.lg, paddingTop: espaco.sm, gap: espaco.sm, paddingBottom: 96 },
   centro: { alignItems: 'center', justifyContent: 'center', padding: espaco.xl, gap: espaco.md },
   textoSecundario: { ...tipografia.corpoSecundario, color: cores.textoSecundario, textAlign: 'center' },

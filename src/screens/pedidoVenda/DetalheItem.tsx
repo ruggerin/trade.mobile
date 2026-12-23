@@ -108,6 +108,12 @@ export function DetalheItem({
             <Text style={s.codigo} numberOfLines={1}>
               {[l.codigo, l.marca].filter(Boolean).join(' · ')}
             </Text>
+            {l.produto?.novo === true && (
+              <View style={s.seloNovo} accessibilityLabel="Produto novo">
+                <MaterialCommunityIcons name="star-four-points-outline" size={11} color={cores.sucessoTexto} />
+                <Text style={s.seloNovoTexto}>NOVO</Text>
+              </View>
+            )}
           </View>
           <Pressable onPress={onFechar} hitSlop={12} accessibilityRole="button" accessibilityLabel="Fechar o item">
             <MaterialCommunityIcons name="close" size={24} color={cores.texto} />
@@ -326,6 +332,8 @@ const s = StyleSheet.create({
   cabeca: { flexDirection: 'row', alignItems: 'center', gap: espaco.md, padding: espaco.lg, backgroundColor: cores.fundoCard, borderBottomWidth: 1, borderBottomColor: cores.borda },
   nome: { ...tipografia.subtitulo, color: cores.texto },
   codigo: { ...tipografia.corpoSecundario, color: cores.textoSecundario, fontVariant: ['tabular-nums'] },
+  seloNovo: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', marginTop: 4, paddingHorizontal: espaco.sm, height: 20, borderRadius: raio.pill, backgroundColor: cores.sucessoFundo },
+  seloNovoTexto: { ...tipografia.legenda, fontSize: 11, color: cores.sucessoTexto },
   entrada: { backgroundColor: cores.fundoCard, padding: espaco.lg, gap: espaco.lg, borderBottomWidth: 1, borderBottomColor: cores.borda },
   embalagens: { flexDirection: 'row', gap: espaco.sm, padding: 4, borderRadius: raio.md, backgroundColor: cores.fundo },
   embalagem: { flex: 1, alignItems: 'center', paddingVertical: espaco.sm, borderRadius: raio.sm },

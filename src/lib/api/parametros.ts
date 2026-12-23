@@ -223,6 +223,16 @@ export async function buscarCampanhasVendaLigadas(): Promise<boolean> {
   return VALORES_VERDADEIROS.includes(parametro.valor.toLowerCase());
 }
 
+// Produtos similares (PEDIDO_VENDA_SIMILARES, docs/193 §4): "Ver similar" no produto sem estoque e
+// "Emitir pedido com similares" depois de um corte. Ausente/inativo = desligado (nada muda). O
+// servidor responde 403 com ele desligado de qualquer jeito.
+export async function buscarPedidoVendaSimilares(): Promise<boolean> {
+  const parametros = await buscarParametros();
+  const parametro = parametros.find((p) => p.chave === 'PEDIDO_VENDA_SIMILARES');
+  if (!parametro || !parametro.ativo) return false;
+  return VALORES_VERDADEIROS.includes(parametro.valor.toLowerCase());
+}
+
 async function lerAutonomia(chave: string, valorPadrao: AutonomiaPromotor): Promise<AutonomiaPromotor> {
   const parametros = await buscarParametros();
   const parametro = parametros.find((p) => p.chave === chave);
