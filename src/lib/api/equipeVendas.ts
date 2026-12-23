@@ -31,7 +31,8 @@ export interface AutorizacaoPendente {
   id: string;
   numero: string | number | null;
   cliente: { id: string | null; fantasia: string | null };
-  vendedor: PessoaEquipe;
+  // docs/192 §5: telefone para "Falar com o vendedor" (null = o botão some).
+  vendedor: PessoaEquipe & { telefone?: string | null };
   total: number;
   itens: number;
   solicitado_em: string | null;
