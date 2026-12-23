@@ -188,12 +188,14 @@ export function avisoDoCliente(r: ResumoComercial, formatarMoeda: (v: number) =>
 
 // ——— Ordem da carteira (docs/193 §1; protótipo V1 "Clientes · carteira") ———
 
-export type OrdemCarteira = 'prioridade' | 'nome' | 'ultima_compra' | 'valor';
+export type OrdemCarteira = 'prioridade' | 'ultima_compra' | 'valor';
 
-/** Na ordem em que o botão troca. A primeira é a de sempre (rota de hoje, depois por nome). */
+/**
+ * Na ordem em que o botão troca, as 3 do protótipo V1. A primeira é a de sempre (rota de hoje,
+ * depois por nome).
+ */
 export const ORDENS_CARTEIRA: { id: OrdemCarteira; rotulo: string; curto: string }[] = [
-  { id: 'prioridade', rotulo: 'Prioridade: rota de hoje primeiro', curto: 'Prioridade' },
-  { id: 'nome', rotulo: 'Nome, de A a Z', curto: 'Nome' },
+  { id: 'prioridade', rotulo: 'Ordem da rota de hoje', curto: 'Rota de hoje' },
   { id: 'ultima_compra', rotulo: 'Mais dias sem compra primeiro', curto: 'Última compra' },
   { id: 'valor', rotulo: 'Maior valor vencido primeiro', curto: 'Valor vencido' },
 ];
@@ -222,7 +224,6 @@ const porNome = (a: Pick<ItemCarteira, 'cliente'>, b: Pick<ItemCarteira, 'client
  */
 export function ordenarCarteira<T extends Pick<ItemCarteira, 'cliente' | 'situacao' | 'naRota' | 'horario'>>(itens: T[], ordem: OrdemCarteira, hoje: string, limiteDias: number): T[] {
   const lista = [...itens];
-  if (ordem === 'nome') return lista.sort(porNome);
   if (ordem === 'ultima_compra') {
     const dias = (i: T) => resumoComercial(i, hoje, limiteDias).diasSemCompra ?? Number.POSITIVE_INFINITY;
     return lista.sort((a, b) => dias(b) - dias(a) || porNome(a, b));

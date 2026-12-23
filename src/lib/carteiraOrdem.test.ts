@@ -57,10 +57,6 @@ describe('ordem da carteira', () => {
     expect(ids(ordenarCarteira(lista, 'prioridade', HOJE, 30))).toEqual(['2', '1', '3', '5', '4']);
   });
 
-  it('nome de A a Z, sem olhar a rota', () => {
-    expect(ids(ordenarCarteira(lista, 'nome', HOJE, 30))).toEqual(['3', '5', '2', '4', '1']);
-  });
-
   it('última compra: mais dias sem compra primeiro; quem nunca comprou vem antes', () => {
     expect(ids(ordenarCarteira(lista, 'ultima_compra', HOJE, 30))).toEqual(['4', '5', '1', '3', '2']);
   });
@@ -71,20 +67,20 @@ describe('ordem da carteira', () => {
 
   it('não mexe na lista recebida', () => {
     const copia = [...lista];
-    ordenarCarteira(lista, 'nome', HOJE, 30);
+    ordenarCarteira(lista, 'ultima_compra', HOJE, 30);
     expect(lista).toEqual(copia);
   });
 
-  it('o botão passa por todas e volta para a primeira', () => {
+  it('o botão passa pelas 3 do protótipo V1 e volta para a primeira', () => {
     const vistas: OrdemCarteira[] = [];
     let o: OrdemCarteira = 'prioridade';
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 3; i++) {
       vistas.push(o);
       o = proximaOrdem(o);
     }
-    expect(vistas).toEqual(['prioridade', 'nome', 'ultima_compra', 'valor']);
+    expect(vistas).toEqual(['prioridade', 'ultima_compra', 'valor']);
     expect(o).toBe('prioridade');
-    expect(rotuloOrdem('valor')).toBe('Maior valor vencido primeiro');
+    expect(vistas.map(rotuloOrdem)).toEqual(['Ordem da rota de hoje', 'Mais dias sem compra primeiro', 'Maior valor vencido primeiro']);
   });
 });
 
@@ -102,6 +98,11 @@ describe('ordem guardada no aparelho', () => {
 
   it('valor estranho no aparelho volta para a de sempre', async () => {
     mockMemoria.set('carteira_ordem', 'aleatoria');
+    expect(await lerOrdemCarteira()).toBe('prioridade');
+  });
+
+  it('"nome" guardado por uma versão anterior volta para a de sempre', async () => {
+    mockMemoria.set('carteira_ordem', 'nome');
     expect(await lerOrdemCarteira()).toBe('prioridade');
   });
 });
