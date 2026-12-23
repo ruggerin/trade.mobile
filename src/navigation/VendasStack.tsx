@@ -36,6 +36,8 @@ import { ClienteNovoCadastroScreen } from '../screens/clienteNovo/ClienteNovoCad
 import { ClientesNovosScreen } from '../screens/clienteNovo/ClientesNovosScreen';
 import type { RotasClienteNovoParamList } from './rotasClienteNovo';
 import { CortesScreen } from '../screens/relatorios/CortesScreen';
+import { CurvaAbcScreen } from '../screens/relatorios/CurvaAbcScreen';
+import { VisitasPedidosScreen } from '../screens/relatorios/VisitasPedidosScreen';
 import { PositivacaoScreen } from '../screens/relatorios/PositivacaoScreen';
 import { RelatoriosScreen } from '../screens/relatorios/RelatoriosScreen';
 import { VendaPeriodoScreen } from '../screens/relatorios/VendaPeriodoScreen';
@@ -67,6 +69,9 @@ export type VendasStackParamList = Omit<PontosVendaStackParamList, 'PontosVendaL
   RelatorioVendas: undefined;
   RelatorioPositivacao: undefined;
   RelatorioCortes: undefined;
+  // docs/194: curva ABC e visitas × pedidos (cada uma só com o próprio parâmetro).
+  RelatorioCurvaAbc: undefined;
+  RelatorioVisitas: undefined;
   // Comissão prevista (docs/163): aberta pelo cartão do Início.
   Comissao: undefined;
   Cliente: ClienteParams;
@@ -105,6 +110,8 @@ export function VendasStack() {
       <Stack.Screen name="RelatorioVendas" component={VendaPeriodoScreen} options={{ title: 'Venda por período' }} />
       <Stack.Screen name="RelatorioPositivacao" component={PositivacaoScreen} options={{ title: 'Positivação' }} />
       <Stack.Screen name="RelatorioCortes" component={CortesScreen} options={{ title: 'Cortes e faltas' }} />
+      <Stack.Screen name="RelatorioCurvaAbc" component={CurvaAbcScreen} options={{ title: 'Venda por produto' }} />
+      <Stack.Screen name="RelatorioVisitas" component={VisitasPedidosScreen} options={{ title: 'Visitas × pedidos' }} />
       <Stack.Screen name="Comissao" component={ComissaoScreen} options={{ title: 'Comissão prevista' }} />
       <Stack.Screen name="Cliente" component={ClienteScreen} options={{ title: 'Cliente' }} />
       <Stack.Screen name="LimiteAumento" component={LimiteAumentoScreen} options={{ title: 'Pedir aumento de limite' }} />
