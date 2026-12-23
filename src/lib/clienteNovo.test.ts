@@ -132,6 +132,9 @@ describe('rede e cartão CNPJ (docs/195)', () => {
     expect(montarPayload(preenchido(), 'u1')).not.toHaveProperty('rede_loja_uuid');
     expect(montarPayload(preenchido({ rede: null }), 'u1')).not.toHaveProperty('rede_loja_uuid');
     expect(montarPayload(preenchido({ rede: { id: 'rede-1', descricao: 'Rede Norte' } }), 'u1')).toMatchObject({ rede_loja_uuid: 'rede-1' });
+    // Correção: trocar para "Nenhuma (loja única)" tira a rede (antes a rede antiga ficava).
+    expect(montarPayload(preenchido({ rede: null }), 'u1', new Date(), { corrigindo: true })).toHaveProperty('rede_loja_uuid', null);
+    expect(montarPayload(preenchido({ rede: { id: 'rede-2', descricao: 'Rede Sul' } }), 'u1', new Date(), { corrigindo: true })).toMatchObject({ rede_loja_uuid: 'rede-2' });
   });
 
   it('leitura da IA preenche CNPJ e razão social; fantasia só se vazia; CNPJ novo pede consulta de novo', () => {

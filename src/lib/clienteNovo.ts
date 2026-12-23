@@ -190,8 +190,11 @@ export function numeroDoTexto(v: string): number {
   return normalizado ? Number(normalizado) : NaN;
 }
 
-/** Corpo do POST /clientes-pendentes (docs/143 §3 + docs/147). */
-export function montarPayload(r: RascunhoClienteNovo, uuidAparelho: string, agora: Date = new Date()): Record<string, unknown> {
+/**
+ * Corpo do POST /clientes-pendentes (docs/143 §3 + docs/147). `corrigindo` = correção pedida pelo
+ * escritório: a rede vai sempre (null = "Nenhuma (loja única)"), senão a rede antiga ficava.
+ */
+export function montarPayload(r: RascunhoClienteNovo, uuidAparelho: string, agora: Date = new Date(), opcoes: { corrigindo?: boolean } = {}): Record<string, unknown> {
   const texto = (v: string) => (v.trim() ? v.trim() : null);
   const limite = numeroDoTexto(r.limiteDesejado);
   const recebimento = r.dias.length || r.das || r.ate ? { dias: r.dias, das: r.das || null, ate: r.ate || null } : null;
@@ -225,8 +228,9 @@ export function montarPayload(r: RascunhoClienteNovo, uuidAparelho: string, agor
     latitude: r.gps?.latitude ?? null,
     longitude: r.gps?.longitude ?? null,
     precisao_gps: r.gps?.precisao ?? null,
-    // docs/195: só quando o vendedor escolheu (sem o parâmetro o campo nem aparece).
-    ...(r.rede ? { rede_loja_uuid: r.rede.id } : {}),
+    // docs/195: no envio, só quando o vendedor escolheu (sem o parâmetro o campo nem aparece). Na
+    // correção vai sempre, para tirar a rede; sem o parâmetro o servidor ignora o campo.
+    ...(r.rede ? { rede_loja_uuid: r.rede.id } : opcoes.corrigindo ? { rede_loja_uuid: null } : {}),
     solicitado_em: agora.toISOString(),
   };
 }

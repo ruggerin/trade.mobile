@@ -189,7 +189,7 @@ export function ClienteNovoCadastroScreen({ navigation, route }: Props) {
     }
     setEnviando(true);
     setErroEnvio(null);
-    const payload = montarPayload(r, uuidAparelho);
+    const payload = montarPayload(r, uuidAparelho, new Date(), { corrigindo: !!corrigirId });
     try {
       if (corrigirId) {
         const { uuid_aparelho: _u, cnpj: _c, solicitado_em: _s, ...correcao } = payload;
