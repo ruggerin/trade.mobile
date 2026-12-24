@@ -1185,3 +1185,46 @@ describe('visita gravada avulsa pelo servidor (docs/128 P2)', () => {
     expect(marcarVisitaAvulsa).not.toHaveBeenCalled();
   });
 });
+
+describe('docs/57 #11: sessão encerrada (401) no meio do envio não perde o que foi feito', () => {
+  const sessaoEncerrada = { isAxiosError: true, response: { status: 401, data: { message: 'Unauthenticated.' } } };
+
+  it('check-in com o token vencido: a visita NÃO vira REJEITADA e os registros NÃO são descartados', async () => {
+    mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([visitaLocal()]);
+    mockIniciarVisita.mockRejectedValue(sessaoEncerrada);
+    mockEhErroTransitorio.mockReturnValue(false);
+
+    const resultado = await processarFilaEnvio('usuario-1');
+
+    expect(mockMarcarVisitaRejeitada).not.toHaveBeenCalled();
+    expect(mockDescartarRegistrosDaVisita).not.toHaveBeenCalled();
+    expect(resultado.visitasRejeitadas).toBe(0);
+    expect(mockAtualizarErroVisita).toHaveBeenCalledWith('visita-1', expect.stringContaining('entre de novo'));
+  });
+
+  it('registro com o token vencido: fica PENDENTE (não vira ERRO) e o checkout espera', async () => {
+    mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([
+      visitaLocal({ servidorId: 'servidor-1', status: 'FINALIZADA_LOCAL', latitudeFim: -3.1, longitudeFim: -60.0 }),
+    ]);
+    mockListarRegistrosLocais.mockResolvedValue([registroLocal({ id: 'r1' }), registroLocal({ id: 'r2' })]);
+    mockCriarRegistro.mockRejectedValue(sessaoEncerrada);
+    mockEhErroTransitorio.mockReturnValue(false);
+
+    const resultado = await processarFilaEnvio('usuario-1');
+
+    expect(mockCriarRegistro).toHaveBeenCalledTimes(1);
+    expect(mockMarcarRegistroComErro).not.toHaveBeenCalled();
+    expect(resultado.registrosComErro).toBe(0);
+    expect(mockFinalizarVisita).not.toHaveBeenCalled();
+  });
+
+  it('outra recusa 4xx continua sendo recusa (o 401 é a única exceção nova)', async () => {
+    mockListarVisitasLocaisPendentesOuRejeitadas.mockResolvedValue([visitaLocal()]);
+    mockIniciarVisita.mockRejectedValue({ isAxiosError: true, response: { status: 403, data: { message: 'Sem permissão.' } } });
+    mockEhErroTransitorio.mockReturnValue(false);
+
+    await processarFilaEnvio('usuario-1');
+
+    expect(mockMarcarVisitaRejeitada).toHaveBeenCalledWith('visita-1', 'Sem permissão.');
+  });
+});

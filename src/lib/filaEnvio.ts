@@ -395,7 +395,7 @@ async function enviarRespostasAcompanhamento(visita: VisitaLocal): Promise<boole
       });
       await marcarRespostaEnviada(r.id);
     } catch (err) {
-      if (ehErroTransitorio(err)) return false;
+      if (ehFalhaPassageira(err)) return false;
       // Recusa permanente (acompanhamento sumiu, outra loja...): não trava a visita nem o checkout.
       reportarRecusaFila('registro', err);
       await marcarRespostaComErro(r.id, mensagemDeErroServidor(err) ?? 'Resposta recusada pelo servidor.');
@@ -426,11 +426,27 @@ async function enviarConferenciasDaVisita(visita: VisitaLocal): Promise<boolean>
       await marcarConferenciaEnviada(c.id, r?.situacao === 'IGNORADO' ? (r.motivo ?? 'Resposta recusada pelo servidor.') : null);
     }
   } catch (err) {
-    if (ehErroTransitorio(err)) return false;
+    if (ehFalhaPassageira(err)) return false;
     reportarRecusaFila('registro', err);
     for (const c of pendentes) await marcarConferenciaEnviada(c.id, mensagemDeErroServidor(err) ?? 'Resposta recusada pelo servidor.');
   }
   return true;
+}
+
+/** Token vencido ou derrubado (401): a API nem olhou o que foi enviado. */
+function ehSessaoEncerrada(err: unknown): boolean {
+  return axios.isAxiosError(err) && err.response?.status === 401;
+}
+
+/**
+ * Falha que não é recusa do que foi enviado: rede, 5xx, 426 (`ehErroTransitorio`) e também a sessão
+ * encerrada (401). Sem o 401 aqui, quem passava mais de 7 dias sem abrir o app voltava, a fila
+ * mandava o check-in com o token vencido e a visita virava REJEITADA com os registros e fotos
+ * DESCARTADOS (docs/57 #11, docs/207). Fica tudo guardado e sobe depois do novo login — as outras
+ * filas (pedidos, não vendas, reposições...) já tratavam o 401 assim.
+ */
+function ehFalhaPassageira(err: unknown): boolean {
+  return ehErroTransitorio(err) || ehSessaoEncerrada(err);
 }
 
 /** O check-in desta visita como a fila manda — reaproveitado pelo reenvio autorizado (docs/116). */
@@ -489,10 +505,12 @@ async function enviarCheckin(visita: VisitaLocal, resultado: ResultadoFilaEnvio)
     resultado.visitasEnviadas += 1;
     return true;
   } catch (err) {
-    if (ehErroTransitorio(err)) {
+    if (ehFalhaPassageira(err)) {
       const mensagem = ehErroDeRede(err)
         ? 'Sem conexão no momento do envio — tentando de novo automaticamente.'
-        : 'Servidor indisponível no momento — tentando de novo automaticamente.';
+        : ehSessaoEncerrada(err)
+          ? 'Sessão encerrada — entre de novo no app para enviar. Nada do que você fez foi perdido.'
+          : 'Servidor indisponível no momento — tentando de novo automaticamente.';
       await atualizarErroVisita(visita.id, mensagem);
       return false;
     }
@@ -543,7 +561,7 @@ async function enviarRegistro(visita: VisitaLocal, registro: RegistroLocal, resu
     // fila tenta de novo sozinha na próxima passada. Só uma falha PERMANENTE (4xx — validação
     // de negócio, tentar de novo com o mesmo payload dá o mesmo resultado) vira ERRO e espera o
     // promotor notar/corrigir/reenviar na mão.
-    if (ehErroTransitorio(err)) return false;
+    if (ehFalhaPassageira(err)) return false;
     reportarRecusaFila('registro', err);
     await marcarRegistroComErro(registro.id, mensagemDeErroServidor(err) ?? 'Registro recusado pelo servidor.');
     resultado.registrosComErro += 1;
@@ -567,7 +585,7 @@ async function enviarFotosDoRegistro(visita: VisitaLocal, registro: RegistroLoca
       registrarEnvioFoto({ bytes, duracaoMs: Date.now() - inicio, resultado: 'ok' });
       await marcarImagemEnviada(registro, uri);
     } catch (err) {
-      if (ehErroTransitorio(err)) {
+      if (ehFalhaPassageira(err)) {
         registrarEnvioFoto({ bytes: 0, duracaoMs: Date.now() - inicio, resultado: 'transitorio' });
         return false;
       }
@@ -624,7 +642,7 @@ async function enviarCheckout(visita: VisitaLocal): Promise<boolean> {
       return false;
     }
     // Checkout não vira terminal (continua tentando), mas uma recusa 4xx merece rastro.
-    if (!ehErroTransitorio(err)) reportarRecusaFila('checkout', err);
+    if (!ehFalhaPassageira(err)) reportarRecusaFila('checkout', err);
     const mensagem = ehErroDeRede(err)
       ? 'Sem conexão no momento do envio — tentando de novo automaticamente.'
       : (mensagemDeErroServidor(err) ?? 'Não foi possível confirmar o checkout — tentando de novo automaticamente.');
