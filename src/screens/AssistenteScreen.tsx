@@ -9,7 +9,16 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CartaoDaResposta } from '../components/assistente/CartoesAssistente';
 import { lojaParaFicha } from '../components/inicio/BlocoDoTrade';
 import { dataLocal } from '../lib/acompanhamentos';
-import { avisarGestorAssistente, buscarSituacaoAgora, ErroAssistente, perguntarAssistente, type AcaoAssistente, type EstadoAssistente } from '../lib/api/assistente';
+import {
+  avisarGestorAssistente,
+  buscarAndamentoAssistente,
+  buscarSituacaoAgora,
+  ErroAssistente,
+  perguntarAssistente,
+  type AcaoAssistente,
+  type EstadoAssistente,
+  type EtapaAndamento,
+} from '../lib/api/assistente';
 import {
   acoesValidas,
   cartoesConhecidos,
@@ -19,9 +28,10 @@ import {
   historicoParaEnvio,
   novoId,
   partesDoTexto,
-  PASSOS_CARREGANDO,
+  passosDaTela,
   SUGESTOES_CLIENTE,
   SUGESTOES_CONVERSA,
+  SUGESTOES_SUPERVISOR,
   telaDoEstado,
   textoFonte,
   textoRodapeFonte,
@@ -39,34 +49,43 @@ export type AssistenteParams = {
   cliente?: PontoVenda;
   // Pergunta tocada numa sugestão (ou escrita no cartão do Início): já sai enviada.
   pergunta?: string;
+  // Aberto do Início do supervisor (docs/198 §2): o assistente responde só sobre a equipe dele.
+  escopo?: 'equipe';
 };
 type Props = NativeStackScreenProps<VendasStackParamList, 'Assistente'>;
 
 const MAX_PERGUNTA = 500;
 
+/** Intervalo entre as consultas dos passos reais da pergunta (docs/198 §3). */
+export const INTERVALO_ANDAMENTO_MS = 1500;
+
 // Conversa com o assistente de IA do vendedor (docs/171, protótipo "Conversa" e estados). Só lê:
 // as respostas trazem cartões e botões que abrem telas que já existem. A conversa fica no celular até
 // o fim do dia; sem internet, nada vai para fila (o estado "sem internet" explica o que funciona).
 export function AssistenteScreen({ navigation, route }: Props) {
-  const { cliente, pergunta: perguntaInicial } = route.params ?? {};
+  const { cliente: clienteParam, pergunta: perguntaInicial, escopo: escopoParam } = route.params ?? {};
+  const escopo = escopoParam === 'equipe' ? 'equipe' : 'carteira';
+  // O supervisor pergunta da equipe: cliente em foco não existe nesse escopo.
+  const cliente = escopo === 'equipe' ? undefined : clienteParam;
   const insets = useSafeAreaInsets();
   const { usuario } = useAuth();
   const queryClient = useQueryClient();
   const hoje = dataLocal(new Date());
-  const chave = chaveConversa(usuario?.id ?? 'anon', cliente?.id);
+  const chave = chaveConversa(usuario?.id ?? 'anon', cliente?.id, escopo);
 
   const [mensagens, setMensagens] = useState<MensagemConversa[]>([]);
   const [carregada, setCarregada] = useState(false);
   const [texto, setTexto] = useState('');
   const [enviando, setEnviando] = useState(false);
-  const [passo, setPasso] = useState(0);
+  const [etapas, setEtapas] = useState<EtapaAndamento[]>([]);
+  const perguntaEmCurso = useRef<string | null>(null);
   const cancelar = useRef<AbortController | null>(null);
   // Muda a cada "Nova conversa": a pergunta em andamento sabe que a conversa dela acabou.
   const conversaAtual = useRef(0);
   const rolagem = useRef<ScrollView>(null);
   const jaPerguntou = useRef(false);
 
-  const situacaoQuery = useQuery({ queryKey: ['assistente-situacao-agora'], queryFn: buscarSituacaoAgora, retry: false });
+  const situacaoQuery = useQuery({ queryKey: ['assistente-situacao-agora', escopo], queryFn: () => buscarSituacaoAgora(escopo), retry: false });
   const situacao = situacaoQuery.data;
 
   useLayoutEffect(() => navigation.setOptions({ headerShown: false }), [navigation]);
@@ -90,11 +109,22 @@ export function AssistenteScreen({ navigation, route }: Props) {
     void salvarConsultaCache(chave, { dia: hoje, mensagens } satisfies ConversaGuardada).catch(() => undefined);
   }, [carregada, chave, hoje, mensagens]);
 
+  // Passos REAIS (docs/198 §3): o servidor diz o que está lendo; a tela só mostra o que ele contou.
   useEffect(() => {
     if (!enviando) return;
-    setPasso(0);
-    const t = setInterval(() => setPasso((p) => Math.min(p + 1, PASSOS_CARREGANDO.length - 1)), 3000);
-    return () => clearInterval(t);
+    setEtapas([]);
+    let vivo = true;
+    const consultar = async () => {
+      const id = perguntaEmCurso.current;
+      if (!id) return;
+      const r = await buscarAndamentoAssistente(id);
+      if (vivo && perguntaEmCurso.current === id && r.etapas.length > 0) setEtapas(r.etapas);
+    };
+    const t = setInterval(() => void consultar(), INTERVALO_ANDAMENTO_MS);
+    return () => {
+      vivo = false;
+      clearInterval(t);
+    };
   }, [enviando]);
 
   useEffect(() => {
@@ -114,11 +144,15 @@ export function AssistenteScreen({ navigation, route }: Props) {
     setEnviando(true);
     const controle = new AbortController();
     cancelar.current = controle;
+    perguntaEmCurso.current = minha.id;
     // "Nova conversa" no meio da espera: a resposta (ou o erro) desta pergunta não entra na conversa nova.
     const conversa = conversaAtual.current;
     const mesmaConversa = () => conversaAtual.current === conversa;
     try {
-      const resposta = await perguntarAssistente({ pergunta: limpa, pergunta_id: minha.id, ponto_venda_uuid: cliente?.id ?? null, historico }, controle.signal);
+      const resposta = await perguntarAssistente(
+        { pergunta: limpa, pergunta_id: minha.id, ponto_venda_uuid: cliente?.id ?? null, historico, ...(escopo === 'equipe' ? { escopo } : {}) },
+        controle.signal,
+      );
       if (!mesmaConversa()) return;
       setMensagens((atual) => [...atual, { id: novoId(), papel: 'assistente', texto: resposta.texto, em: new Date().toISOString(), resposta }]);
     } catch (err) {
@@ -132,8 +166,9 @@ export function AssistenteScreen({ navigation, route }: Props) {
       }
     } finally {
       cancelar.current = null;
+      perguntaEmCurso.current = null;
       setEnviando(false);
-      void queryClient.invalidateQueries({ queryKey: ['assistente-situacao-agora'] });
+      void queryClient.invalidateQueries({ queryKey: ['assistente-situacao-agora', escopo] });
       setTimeout(() => rolagem.current?.scrollToEnd({ animated: true }), 100);
     }
   }
@@ -147,7 +182,7 @@ export function AssistenteScreen({ navigation, route }: Props) {
 
   async function avisarGestor() {
     try {
-      const r = await avisarGestorAssistente();
+      const r = await avisarGestorAssistente(escopo);
       Alert.alert('Avisar o gestor', r.message);
     } catch (err) {
       Alert.alert('Avisar o gestor', err instanceof ErroAssistente && err.estado === 'sem_internet' ? 'Sem internet agora. Tente quando a conexão voltar.' : 'Não deu para avisar agora. Tente de novo em instantes.');
@@ -175,10 +210,15 @@ export function AssistenteScreen({ navigation, route }: Props) {
     setMensagens([]);
   }
 
-  const sugestoes = cliente ? SUGESTOES_CLIENTE : SUGESTOES_CONVERSA;
-  const subtitulo = cliente
-    ? `Sobre: ${cliente.fantasia} · ${textoFonte(situacao?.fonte_em)}`
-    : `Sua carteira${situacao?.carteira ? ` · ${situacao.carteira} clientes` : ''} · ${textoFonte(situacao?.fonte_em)}`;
+  const sugestoes = escopo === 'equipe' ? SUGESTOES_SUPERVISOR : cliente ? SUGESTOES_CLIENTE : SUGESTOES_CONVERSA;
+  const subtitulo =
+    escopo === 'equipe'
+      ? `Sua equipe${situacao?.equipe ? ` · ${situacao.equipe} vendedores` : ''} · ${textoFonte(situacao?.fonte_em)}`
+      : cliente
+        ? `Sobre: ${cliente.fantasia} · ${textoFonte(situacao?.fonte_em)}`
+        : `Sua carteira${situacao?.carteira ? ` · ${situacao.carteira} clientes` : ''} · ${textoFonte(situacao?.fonte_em)}`;
+  const inicio = escopo === 'equipe' ? 'InicioSupervisor' : 'Inicio';
+  const passos = passosDaTela(etapas);
   // Estado que impede perguntar (empresa desligou, teto, limite do dia): aparece antes de digitar.
   const bloqueio: { estado: EstadoAssistente; mensagem: string } | null =
     situacao && !situacao.disponivel
@@ -213,10 +253,12 @@ export function AssistenteScreen({ navigation, route }: Props) {
           <View style={s.boasVindas}>
             <Text style={s.ola}>{primeiroNome ? `Olá, ${primeiroNome}. ` : 'Olá. '}Em que posso ajudar?</Text>
             <Text style={s.nota}>
-              {cliente
-                ? `Pergunte sobre ${cliente.fantasia}: compras, mix, títulos, pedidos, campanhas e o trade da loja.`
-                : 'Pergunte do seu jeito ou toque numa sugestão. Eu consulto sua carteira, metas e pedidos.'}{' '}
-              Não envio pedido nem mudo nada no sistema.
+              {escopo === 'equipe'
+                ? 'Pergunte sobre a sua equipe: venda e meta de cada vendedor, quem não vendeu, autorizações e cortes. Vejo só a sua equipe.'
+                : cliente
+                  ? `Pergunte sobre ${cliente.fantasia}: compras, mix, títulos, pedidos, campanhas e o trade da loja.`
+                  : 'Pergunte do seu jeito ou toque numa sugestão. Eu consulto sua carteira, metas e pedidos.'}{' '}
+              {escopo === 'equipe' ? 'Não aprovo, não recuso nem mudo nada no sistema.' : 'Não envio pedido nem mudo nada no sistema.'}
             </Text>
             {!bloqueio &&
               sugestoes.map((sug) => (
@@ -241,7 +283,7 @@ export function AssistenteScreen({ navigation, route }: Props) {
               mensagem={m.erro.mensagem}
               onTentar={() => tentarDeNovo(i)}
               onAvisar={() => void avisarGestor()}
-              onInicio={() => navigation.navigate('Inicio')}
+              onInicio={() => navigation.navigate(inicio as never)}
               onCarteira={() => navigation.navigate('Carteira')}
             />
           ) : (
@@ -268,11 +310,15 @@ export function AssistenteScreen({ navigation, route }: Props) {
         )}
 
         {enviando && (
-          <View style={s.carregando}>
-            <ActivityIndicator color={cores.primaria} />
-            <View style={{ flex: 1 }}>
-              <Text style={s.respostaTexto}>{PASSOS_CARREGANDO[passo]}</Text>
-              <Text style={s.nota}>Costuma levar de 3 a 10 segundos.</Text>
+          <View style={s.carregando} accessibilityLiveRegion="polite">
+            <View style={{ flex: 1, gap: espaco.xs }}>
+              {passos.map((p, n) => (
+                <View key={`${n}-${p.texto}`} style={s.passo}>
+                  {p.feito ? <MaterialCommunityIcons name="check-circle" size={18} color={cores.sucesso} /> : <ActivityIndicator size="small" color={cores.primaria} />}
+                  <Text style={p.feito ? s.passoFeito : s.respostaTexto}>{p.texto}</Text>
+                </View>
+              ))}
+              <Text style={s.nota}>Costuma levar de 3 a 10 segundos. Os passos mostram o que ele está consultando.</Text>
             </View>
             <Pressable onPress={() => cancelar.current?.abort()} hitSlop={8} accessibilityRole="button">
               <Text style={s.cancelar}>Cancelar</Text>
@@ -286,7 +332,7 @@ export function AssistenteScreen({ navigation, route }: Props) {
             mensagem={bloqueio.mensagem}
             onTentar={() => void situacaoQuery.refetch()}
             onAvisar={() => void avisarGestor()}
-            onInicio={() => navigation.navigate('Inicio')}
+            onInicio={() => navigation.navigate(inicio as never)}
             onCarteira={() => navigation.navigate('Carteira')}
           />
         )}
@@ -388,7 +434,9 @@ const s = StyleSheet.create({
   acao: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: cores.primariaClara, borderRadius: raio.md, paddingHorizontal: espaco.md, paddingVertical: espaco.md },
   acaoTexto: { ...tipografia.botao, color: cores.primariaEscura },
   fonte: { ...tipografia.corpoSecundario, color: cores.textoTerciario },
-  carregando: { flexDirection: 'row', alignItems: 'center', gap: espaco.md, backgroundColor: cores.fundoCard, borderRadius: raio.md, borderWidth: 1, borderColor: cores.borda, padding: espaco.md },
+  passo: { flexDirection: 'row', alignItems: 'center', gap: espaco.sm },
+  passoFeito: { ...tipografia.corpo, color: cores.textoSecundario },
+  carregando: { flexDirection: 'row', alignItems: 'flex-start', gap: espaco.md, backgroundColor: cores.fundoCard, borderRadius: raio.md, borderWidth: 1, borderColor: cores.borda, padding: espaco.md },
   cancelar: { ...tipografia.botao, color: cores.primariaEscura },
   estado: { gap: espaco.sm, backgroundColor: cores.acentoClaro, borderWidth: 1, borderColor: cores.acentoBorda, borderRadius: raio.md, padding: espaco.md },
   estadoTitulo: { ...tipografia.destaque, color: cores.acentoTexto },

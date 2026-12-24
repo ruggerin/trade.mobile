@@ -8,6 +8,8 @@ let mockModoVendedor = true;
 let mockPorFoto = false;
 let mockOrcamento = false;
 let mockPendente: unknown = null;
+let mockSugestaoLigada = false;
+let rotas = ['PedidoVenda'];
 
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
@@ -45,7 +47,7 @@ jest.mock('../../lib/api/clientesNovos', () => ({ useCadastroPendenteDaLoja: () 
 jest.mock('../../lib/api/pedidoVendedor', () => ({ buscarAlertasPedido: jest.fn(), buscarMixCliente: jest.fn(async () => ({ dias: 180, produtos: [] })) }));
 jest.mock('../../lib/api/pontosVenda', () => ({ listarPontosVenda: jest.fn(async () => ({ pontos_venda: [] })) }));
 jest.mock('../../lib/api/leiturasPedido', () => ({ produtosDaLeitura: jest.fn(async () => []) }));
-jest.mock('../../lib/api/sugestaoPedido', () => ({ buscarSugestaoPedidoLigada: jest.fn(async () => false) }));
+jest.mock('../../lib/api/sugestaoPedido', () => ({ buscarSugestaoPedidoLigada: jest.fn(async () => mockSugestaoLigada) }));
 jest.mock('../../lib/api/condicoesPagamento', () => ({ buscarCondicoesPagamento: jest.fn(async () => ({ planos_pagamento: [], cobrancas: [], filiais: [], tipos_venda: [] })) }));
 jest.mock('../../lib/db/database', () => ({ ehErroDeRede: () => false }));
 jest.mock('../../lib/db/filaPedidosVenda', () => ({ criarPedidoLocal: jest.fn() }));
@@ -88,7 +90,7 @@ import { PedidoVendaScreen } from '../PedidoVendaScreen';
 jest.setTimeout(30_000);
 
 const CLIENTE = { id: 'pdv-1', fantasia: 'Comercial Aleixo' };
-const navegacao = { navigate: jest.fn(), goBack: jest.fn(), setOptions: jest.fn(), addListener: jest.fn(() => () => {}), getState: () => ({ routeNames: ['PedidoVenda'] }) };
+const navegacao = { navigate: jest.fn(), goBack: jest.fn(), setOptions: jest.fn(), addListener: jest.fn(() => () => {}), getState: () => ({ routeNames: rotas }) };
 
 let tela: ReactTestRenderer;
 let qc: QueryClient;
@@ -99,6 +101,8 @@ beforeEach(() => {
   mockPorFoto = false;
   mockOrcamento = false;
   mockPendente = null;
+  mockSugestaoLigada = false;
+  rotas = ['PedidoVenda'];
   qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
 });
 
@@ -208,5 +212,18 @@ describe('PedidoVendaScreen por modo', () => {
   it('sem o parâmetro do pedido por foto, abrirPorFoto não abre nada', async () => {
     await montar({ pontoVenda: CLIENTE, abrirPorFoto: true });
     expect(mockPorFotoAbrir).not.toHaveBeenCalled();
+  });
+  it('"Montar pedido sugerido" do resumo da visita (abrirSugestao) abre a Sugestão de pedido uma vez', async () => {
+    mockSugestaoLigada = true;
+    rotas = ['PedidoVenda', 'SugestaoPedido'];
+    await montar({ pontoVenda: CLIENTE, visitaLocalId: 'v-1', abrirSugestao: true });
+    expect(navegacao.navigate).toHaveBeenCalledTimes(1);
+    expect(navegacao.navigate).toHaveBeenCalledWith('SugestaoPedido', { pontoVendaUuid: 'pdv-1', pedidoUuid: undefined, fantasia: 'Comercial Aleixo' });
+  });
+
+  it('sem a Sugestão de pedido ligada, abrirSugestao não abre nada', async () => {
+    rotas = ['PedidoVenda', 'SugestaoPedido'];
+    await montar({ pontoVenda: CLIENTE, abrirSugestao: true });
+    expect(navegacao.navigate).not.toHaveBeenCalledWith('SugestaoPedido', expect.anything());
   });
 });

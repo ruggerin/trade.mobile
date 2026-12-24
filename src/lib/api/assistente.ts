@@ -6,6 +6,11 @@ import { apiClient } from './client';
 // Assistente de IA do vendedor (docs/171, Praxis #455). Só leitura: o servidor consulta os dados da
 // carteira do vendedor por ferramentas e devolve o texto, os cartões e os botões. Sem internet não
 // há pergunta (nada vai para fila): a tela mostra o estado "sem internet".
+// docs/198: o mesmo assistente para o SUPERVISOR (escopo "equipe", só a equipe dele) e os passos
+// reais da pergunta em andamento (GET /assistente/andamento), para a tela de carregamento.
+
+/** "carteira" = vendedor (docs/171); "equipe" = supervisor (docs/198 §2). */
+export type EscopoAssistente = 'carteira' | 'equipe';
 
 export type EstadoAssistente =
   | 'ok'
@@ -21,6 +26,9 @@ export type EstadoAssistente =
 
 export interface SituacaoAssistente {
   disponivel: boolean;
+  escopo?: EscopoAssistente;
+  /** Vendedores na equipe (escopo equipe). */
+  equipe?: number | null;
   estado: EstadoAssistente;
   mensagem: string | null;
   dia?: string;
@@ -130,17 +138,22 @@ export function erroDoAssistente(err: unknown): ErroAssistente {
 }
 
 /** Situação para o cartão do Início e a aba da ficha; sem rede, a última guardada (o cartão não some). */
-export function buscarSituacaoAssistente(): Promise<SituacaoAssistente> {
-  return consultaComCache('assistente:situacao', async () => (await apiClient.get<SituacaoAssistente>('/assistente/situacao')).data);
+export function buscarSituacaoAssistente(escopo: EscopoAssistente = 'carteira'): Promise<SituacaoAssistente> {
+  const chave = escopo === 'equipe' ? 'assistente:situacao:equipe' : 'assistente:situacao';
+  return consultaComCache(chave, async () => (await apiClient.get<SituacaoAssistente>('/assistente/situacao', { params: paramsDoEscopo(escopo) })).data);
+}
+
+function paramsDoEscopo(escopo: EscopoAssistente): Record<string, string> {
+  return escopo === 'equipe' ? { escopo: 'equipe' } : {};
 }
 
 /** A situação de agora, sem cache (a tela da conversa quer o estado real). */
-export async function buscarSituacaoAgora(): Promise<SituacaoAssistente> {
-  return (await apiClient.get<SituacaoAssistente>('/assistente/situacao')).data;
+export async function buscarSituacaoAgora(escopo: EscopoAssistente = 'carteira'): Promise<SituacaoAssistente> {
+  return (await apiClient.get<SituacaoAssistente>('/assistente/situacao', { params: paramsDoEscopo(escopo) })).data;
 }
 
 export async function perguntarAssistente(
-  corpo: { pergunta: string; pergunta_id: string; ponto_venda_uuid?: string | null; historico: FalaHistorico[] },
+  corpo: { pergunta: string; pergunta_id: string; ponto_venda_uuid?: string | null; historico: FalaHistorico[]; escopo?: EscopoAssistente },
   sinal?: AbortSignal,
 ): Promise<RespostaAssistente> {
   try {
@@ -159,10 +172,30 @@ export function cancelarPerguntaAssistente(perguntaId: string): void {
   apiClient.post('/assistente/cancelar', { pergunta_id: perguntaId }).catch(() => undefined);
 }
 
-export async function avisarGestorAssistente(): Promise<{ avisado: boolean; message: string }> {
+export async function avisarGestorAssistente(escopo: EscopoAssistente = 'carteira'): Promise<{ avisado: boolean; message: string }> {
   try {
-    return (await apiClient.post<{ avisado: boolean; message: string }>('/assistente/avisar-gestor')).data;
+    return (await apiClient.post<{ avisado: boolean; message: string }>('/assistente/avisar-gestor', paramsDoEscopo(escopo))).data;
   } catch (err) {
     throw erroDoAssistente(err);
+  }
+}
+
+/** Uma etapa que o servidor de fato começou (chamada à IA ou leitura de dados), docs/198 §3. */
+export interface EtapaAndamento {
+  etapa: string;
+  texto: string;
+  em: string;
+}
+
+/**
+ * Passos reais da pergunta em andamento. Falha (sem rede, servidor antigo sem a rota) = lista vazia:
+ * a tela fica só no "Pergunta enviada", sem inventar passo.
+ */
+export async function buscarAndamentoAssistente(perguntaId: string): Promise<{ etapas: EtapaAndamento[]; terminou: boolean }> {
+  try {
+    const { data } = await apiClient.get<{ etapas?: EtapaAndamento[]; terminou?: boolean }>('/assistente/andamento', { params: { pergunta_id: perguntaId }, timeout: 5_000 });
+    return { etapas: Array.isArray(data.etapas) ? data.etapas : [], terminou: data.terminou === true };
+  } catch {
+    return { etapas: [], terminou: false };
   }
 }

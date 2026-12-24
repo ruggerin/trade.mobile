@@ -2,8 +2,8 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../base/Texto';
-import { buscarSituacaoAssistente } from '../../lib/api/assistente';
-import { SUGESTOES_INICIO } from '../../lib/assistente';
+import { buscarSituacaoAssistente, type EscopoAssistente } from '../../lib/api/assistente';
+import { SUGESTOES_INICIO, SUGESTOES_INICIO_SUPERVISOR } from '../../lib/assistente';
 import { useAuth } from '../../lib/auth/AuthContext';
 import { cores, espaco, raio, tipografia } from '../../theme';
 
@@ -11,15 +11,23 @@ import { cores, espaco, raio, tipografia } from '../../theme';
  * O assistente aparece? (docs/171): só com ASSISTENTE_VENDEDOR e a IA ligados, e só para o vendedor.
  * Sem internet vale a última situação guardada (o cartão não some no carro sem sinal).
  */
-export function useAssistenteDisponivel(): boolean {
+export function useAssistenteDisponivel(escopo: EscopoAssistente = 'carteira'): boolean {
   const { usuario } = useAuth();
-  const query = useQuery({ queryKey: ['assistente-situacao', usuario?.id], queryFn: buscarSituacaoAssistente, enabled: !!usuario?.id, retry: false, staleTime: 5 * 60_000 });
+  const query = useQuery({
+    queryKey: ['assistente-situacao', usuario?.id, escopo],
+    queryFn: () => buscarSituacaoAssistente(escopo),
+    enabled: !!usuario?.id,
+    retry: false,
+    staleTime: 5 * 60_000,
+  });
   return query.data?.disponivel === true;
 }
 
 // Cartão "Pergunte ao assistente" do Início do vendedor (protótipo "Inicio"): logo abaixo da meta.
 // Sem botão flutuante nem menu inferior: tocar abre a conversa; a sugestão já sai perguntada.
-export function CartaoAssistente({ onAbrir }: { onAbrir: (pergunta?: string) => void }) {
+// No Início do supervisor (docs/198 §2, ASSISTENTE_SUPERVISOR) o mesmo cartão fala da equipe.
+export function CartaoAssistente({ onAbrir, escopo = 'carteira' }: { onAbrir: (pergunta?: string) => void; escopo?: EscopoAssistente }) {
+  const sugestoes = escopo === 'equipe' ? SUGESTOES_INICIO_SUPERVISOR : SUGESTOES_INICIO;
   return (
     <View style={s.cartao}>
       <View style={s.cabeca}>
@@ -31,7 +39,7 @@ export function CartaoAssistente({ onAbrir }: { onAbrir: (pergunta?: string) => 
               <Text style={s.novoTexto}>Novo</Text>
             </View>
           </View>
-          <Text style={s.sub}>Sobre seus clientes, metas e pedidos</Text>
+          <Text style={s.sub}>{escopo === 'equipe' ? 'Sobre a sua equipe, metas, autorizações e cortes' : 'Sobre seus clientes, metas e pedidos'}</Text>
         </View>
       </View>
       <Pressable style={({ pressed }) => [s.campo, pressed && s.pressionado]} onPress={() => onAbrir()} accessibilityRole="button" accessibilityLabel="Escrever pergunta ao assistente">
@@ -39,7 +47,7 @@ export function CartaoAssistente({ onAbrir }: { onAbrir: (pergunta?: string) => 
         <MaterialCommunityIcons name="send" size={18} color={cores.primaria} />
       </Pressable>
       <View style={s.sugestoes}>
-        {SUGESTOES_INICIO.map((sug) => (
+        {sugestoes.map((sug) => (
           <Pressable key={sug} style={({ pressed }) => [s.sugestao, pressed && s.pressionado]} onPress={() => onAbrir(sug)} accessibilityRole="button">
             <Text style={s.sugestaoTexto}>{sug}</Text>
           </Pressable>

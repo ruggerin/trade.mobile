@@ -7,6 +7,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-n
 import { Text } from '../../components/base/Texto';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Trilho } from '../../components/BarraMeta';
+import { CartaoAssistente, useAssistenteDisponivel } from '../../components/inicio/CartaoAssistente';
 import { buscarInicioSupervisor, type AutorizacaoPendente } from '../../lib/api/equipeVendas';
 import { useAuth } from '../../lib/auth/AuthContext';
 import { diasUteis } from '../../lib/metas';
@@ -60,6 +61,8 @@ export function InicioSupervisorScreen() {
   const n = dados?.equipe.vendedores ?? 0;
   const semEquipe = !!dados && n === 0 && dados.contadores.autorizacoes === 0;
   const vende = podeTirarPedido(usuario);
+  // Assistente da equipe (docs/198 §2): só com ASSISTENTE_SUPERVISOR e a IA ligados e a equipe definida.
+  const assistente = useAssistenteDisponivel('equipe');
 
   return (
     <View style={s.tela}>
@@ -124,6 +127,10 @@ export function InicioSupervisorScreen() {
               Quando houver vendedores com pedido ou meta {dados?.equipe.com_carteira ? 'na sua carteira' : 'na empresa'}, a meta da equipe, o ranking e as autorizações aparecem aqui.
             </Text>
           </View>
+        )}
+
+        {assistente && (
+          <CartaoAssistente escopo="equipe" onAbrir={(pergunta) => navigation.navigate('Assistente', { escopo: 'equipe', ...(pergunta ? { pergunta } : {}) })} />
         )}
 
         <View style={s.atalhos} accessibilityLabel="Atalhos">
