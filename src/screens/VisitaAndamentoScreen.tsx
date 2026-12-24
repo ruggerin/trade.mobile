@@ -104,7 +104,8 @@ import { useAoAtualizarFilaEnvio } from '../lib/useFilaEnvioAtualizada';
 import { descreverEmbalagem } from '../lib/embalagem';
 import { useDescarteVisita } from '../lib/useDescarteVisita';
 import { useReenvioAutorizado } from '../lib/useReenvioAutorizado';
-import { avisoPedidoInicial, paramsPedidoDaVisita } from '../lib/navegacaoVendedor';
+import { avisoPedidoInicial, paramsPedidoDaVisita, rotaExiste, ROTA_SUGESTAO_PEDIDO } from '../lib/navegacaoVendedor';
+import { buscarSugestaoPedidoLigada } from '../lib/api/sugestaoPedido';
 import {
   avisoSeparacao,
   avisoSeparacaoNoEncerramento,
@@ -394,6 +395,9 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
   const assistenteDisponivel = useAssistenteDisponivel();
   // Resumo da visita pela IA (docs/198 §1, VISITA_VENDEDOR_RESUMO_IA): só o vendedor, só no toque.
   const resumoIaDisponivel = useResumoVisitaDisponivel();
+  // "Montar pedido sugerido" do cartão do resumo: só com a Sugestão de pedido (PEDIDO_VENDA_SUGESTAO) ligada.
+  const sugestaoPedidoQuery = useQuery({ queryKey: ['pedido-venda-sugestao'], queryFn: buscarSugestaoPedidoLigada, enabled: vendedor && resumoIaDisponivel });
+  const sugestaoPedidoDisponivel = (sugestaoPedidoQuery.data ?? false) && rotaExiste(navigation as never, ROTA_SUGESTAO_PEDIDO);
   const [oportunidadesAbertas, setOportunidadesAbertas] = useState(false);
   // Cientes dados nesta visita (etapa 1): começam com os que já estavam guardados na visita.
   const [ciencias, setCiencias] = useState<CienteLocal[]>([]);
@@ -1051,7 +1055,7 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
     etapaCiente: precisaEtapaCiente(vv.parametros.modo, vv.alertas, vv.pedido.produtosNoPedido),
   });
 
-  function abrirPedidoDaVisita(abaPedido: 'trade' | null) {
+  function abrirPedidoDaVisita(abaPedido: 'trade' | null, abrirSugestao = false) {
     if (!visita || !pontoVenda) return;
     const p = vv.pedido;
     if (p.estado === 'ENVIADO' && !p.uuid) {
@@ -1071,6 +1075,7 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
           visitaLocalId: visita.id,
           abrirAba: abaPedido,
           pedidoInicial,
+          abrirSugestao,
         }),
         sinergia.separacao,
         p.estado,
@@ -1719,7 +1724,9 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
             "Iniciar pedido" ou "Ver pedido". Nunca no Início. */}
         {vendedor && !!pontoVenda && visita.status !== 'REJEITADA' && visita.status !== 'FINALIZADA_LOCAL' && (
           <>
-            {resumoIaDisponivel && <CartaoResumoIa pontoVendaId={pontoVenda.id} />}
+            {resumoIaDisponivel && (
+              <CartaoResumoIa pontoVendaId={pontoVenda.id} onMontarPedido={sugestaoPedidoDisponivel ? () => abrirPedidoDaVisita(null, true) : null} />
+            )}
             {vv.parametros.oportunidades && (
               <CartaoOportunidades
                 oportunidades={sinergia.oportunidades}

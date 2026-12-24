@@ -49,6 +49,8 @@ export function paramsPedidoDaVisita(args: {
   visitaLocalId: string;
   abrirAba?: 'trade' | null;
   pedidoInicial?: PedidoInicialRota | null;
+  // "Montar pedido sugerido" do resumo da visita (docs/198 §1): o pedido abre já na Sugestão de pedido.
+  abrirSugestao?: boolean;
 }) {
   const existente = !!args.pedidoUuid && (args.estado === 'RASCUNHO' || args.estado === 'ENVIADO');
   const inicial = !existente && args.estado === 'NENHUM' ? pedidoInicialDe(args.pedidoInicial) : undefined;
@@ -58,6 +60,7 @@ export function paramsPedidoDaVisita(args: {
     visitaServidorId: args.visitaServidorId,
     visitaLocalId: args.visitaLocalId,
     ...(args.abrirAba ? { abrirAba: args.abrirAba } : {}),
+    ...(args.abrirSugestao ? { abrirSugestao: true } : {}),
     ...(inicial ?? {}),
   };
 }

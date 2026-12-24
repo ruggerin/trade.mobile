@@ -93,3 +93,46 @@ it('teto do mês: mostra o estado do assistente, sem valor em dólar', async () 
   expect(textos(t).join(' ')).not.toMatch(/US\$/);
   act(() => t.unmount());
 });
+
+it('"Montar pedido sugerido" (protótipo V1) aparece com o resumo e a sugestão ligada, e leva ao pedido', async () => {
+  mockGuardado.valor = { texto: '- Parou de comprar o café.\nComece por: repor o café.', gerado_em: new Date().toISOString(), ponto_venda_id: 'pv-1' };
+  const montar = jest.fn();
+  let t!: ReactTestRenderer;
+  await act(async () => {
+    t = create(<CartaoResumoIa pontoVendaId="pv-1" onMontarPedido={montar} />);
+  });
+  await esperar();
+  await act(async () => botao(t, 'Montar pedido sugerido')!.props.onPress());
+  expect(montar).toHaveBeenCalledTimes(1);
+  expect(mockGerar).not.toHaveBeenCalled();
+  act(() => t.unmount());
+
+  // Sem a sugestão de pedido ligada (null) ou sem resumo ainda: o botão não aparece.
+  await act(async () => {
+    t = create(<CartaoResumoIa pontoVendaId="pv-1" onMontarPedido={null} />);
+  });
+  await esperar();
+  expect(textos(t)).not.toContain('Montar pedido sugerido');
+  act(() => t.unmount());
+  mockGuardado.valor = null;
+  await act(async () => {
+    t = create(<CartaoResumoIa pontoVendaId="pv-1" onMontarPedido={montar} />);
+  });
+  await esperar();
+  expect(textos(t)).not.toContain('Montar pedido sugerido');
+  act(() => t.unmount());
+});
+
+it('cota do dia (VISITA_VENDEDOR_RESUMO_IA_DIA): fala de resumos, não de perguntas', async () => {
+  mockGerar.mockRejectedValue(new ErroAssistente('limite_dia', 'Você já gerou os 10 resumos de hoje.'));
+  let t!: ReactTestRenderer;
+  await act(async () => {
+    t = create(<CartaoResumoIa pontoVendaId="pv-1" />);
+  });
+  await esperar();
+  await act(async () => botao(t, 'Gerar resumo da visita')!.props.onPress());
+  await esperar();
+  expect(textos(t)).toContain('Os resumos de hoje acabaram');
+  expect(textos(t)).toContain('Você já gerou os 10 resumos de hoje.');
+  act(() => t.unmount());
+});

@@ -27,6 +27,12 @@ it('pedido da visita já começado abre ele mesmo, sem os itens', () => {
   expect(paramsPedidoDaVisita({ ...BASE, pedidoUuid: null, estado: 'NENHUM' })).toEqual(BASE);
 });
 
+it('"Montar pedido sugerido" do resumo abre o pedido da visita já na sugestão', () => {
+  expect(paramsPedidoDaVisita({ ...BASE, pedidoUuid: null, estado: 'NENHUM', abrirSugestao: true })).toEqual({ ...BASE, abrirSugestao: true });
+  expect(paramsPedidoDaVisita({ ...BASE, pedidoUuid: 'ped-1', estado: 'RASCUNHO', abrirSugestao: true })).toEqual({ ...BASE, pedidoId: 'ped-1', abrirSugestao: true });
+  expect(paramsPedidoDaVisita({ ...BASE, pedidoUuid: null, estado: 'NENHUM', abrirSugestao: false })).toEqual(BASE);
+});
+
 it('cartão do pedido na visita avisa que os itens entram', () => {
   expect(avisoPedidoInicial(INICIAL, 'NENHUM')).toBe('Os 2 itens sugeridos pelo assistente entram no pedido.');
   expect(avisoPedidoInicial({ repetirItens: INICIAL.repetirItens.slice(0, 1) }, 'NENHUM')).toBe('O item do último pedido entra no pedido.');

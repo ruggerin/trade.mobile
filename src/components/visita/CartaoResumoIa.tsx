@@ -22,7 +22,9 @@ export function useResumoVisitaDisponivel(): boolean {
 // Cartão "Resumo da visita" no topo da visita do vendedor (protótipo V1 "Sugestão da IA", docs/198 §1).
 // A IA só é chamada no toque em "Gerar resumo da visita": nunca sozinha. O último resumo do cliente
 // fica no aparelho e aparece sem internet, com a data em que foi gerado.
-export function CartaoResumoIa({ pontoVendaId }: { pontoVendaId: string }) {
+// "Montar pedido sugerido" (o botão do protótipo) abre o pedido da visita na Sugestão de pedido
+// (docs/139, PEDIDO_VENDA_SUGESTAO): sem ela ligada, `onMontarPedido` vem null e o botão não aparece.
+export function CartaoResumoIa({ pontoVendaId, onMontarPedido = null }: { pontoVendaId: string; onMontarPedido?: (() => void) | null }) {
   const { usuario } = useAuth();
   const online = useEstaOnline();
   const chave = chaveResumoVisita(usuario?.id ?? 'anon', pontoVendaId);
@@ -59,7 +61,11 @@ export function CartaoResumoIa({ pontoVendaId }: { pontoVendaId: string }) {
     }
   }
 
-  const estadoErro = erro ? telaDoEstado(erro.estado, erro.mensagem) : null;
+  const estadoErro = erro
+    ? erro.estado === 'limite_dia'
+      ? { titulo: 'Os resumos de hoje acabaram', texto: erro.mensagem }
+      : telaDoEstado(erro.estado, erro.mensagem)
+    : null;
 
   return (
     <View style={s.cartao} accessibilityLabel="Resumo da visita">
@@ -117,6 +123,13 @@ export function CartaoResumoIa({ pontoVendaId }: { pontoVendaId: string }) {
           <Text style={resumo ? s.botaoSecTexto : s.botaoTexto}>{!online ? 'Precisa de internet para gerar' : resumo ? 'Gerar de novo' : 'Gerar resumo da visita'}</Text>
         </Pressable>
       )}
+
+      {!!resumo && !!onMontarPedido && (
+        <Pressable style={({ pressed }) => [s.botao, s.botaoComIcone, pressed && s.pressionado]} onPress={onMontarPedido} accessibilityRole="button">
+          <MaterialCommunityIcons name="cart-plus" size={18} color={cores.onPrimaria} />
+          <Text style={s.botaoTexto}>Montar pedido sugerido</Text>
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -139,6 +152,7 @@ const s = StyleSheet.create({
   gerando: { flexDirection: 'row', alignItems: 'center', gap: espaco.sm, paddingVertical: espaco.sm },
   botao: { alignItems: 'center', backgroundColor: cores.primaria, borderRadius: raio.md, paddingVertical: espaco.md },
   botaoTexto: { ...tipografia.botao, color: cores.onPrimaria },
+  botaoComIcone: { flexDirection: 'row', justifyContent: 'center', gap: espaco.sm },
   botaoSec: { alignItems: 'center', borderWidth: 1, borderColor: cores.borda, backgroundColor: cores.fundoCard, borderRadius: raio.md, paddingVertical: espaco.md },
   botaoSecTexto: { ...tipografia.botao, color: cores.texto },
   botaoDesligado: { opacity: 0.6 },

@@ -136,6 +136,9 @@ export type PedidoVendaParams = {
   soOrcamento?: boolean;
   // Vem da visita do vendedor (docs/161): abre direto na aba Trade ("Incluir no pedido").
   abrirAba?: 'trade';
+  // "Montar pedido sugerido" do resumo da visita (docs/198 §1): abre a Sugestão de pedido uma vez;
+  // o "Adicionar" de lá volta para este pedido com os itens marcados.
+  abrirSugestao?: boolean;
   // Visita local cuja separação (docs/187) veio em incluirNoPedido: apagada quando o pedido é salvo
   // ou vai para a fila; voltar sem salvar mantém a separação para a próxima abertura.
   separacaoVisita?: string | null;
@@ -334,6 +337,13 @@ export function PedidoVendaScreen({ route, navigation }: Props) {
       fantasia: pontoVenda.fantasia,
     });
   }
+
+  const abriuSugestao = useRef(false);
+  useEffect(() => {
+    if (!params.abrirSugestao || abriuSugestao.current || !sugestaoLigada) return;
+    abriuSugestao.current = true;
+    abrirSugestao();
+  }, [params.abrirSugestao, sugestaoLigada]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Pedido novo no modo vendedor com a sugestão ligada abre na aba Itens, nos três caminhos
   // (Sugestão, Pedido por foto, Escolher produtos) — protótipo aprovado da tarefa #434.
