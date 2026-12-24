@@ -985,6 +985,19 @@ export interface PosicaoLigaVendedor {
   nome_acima: string | null;
 }
 
+export type SituacaoVisitaHoje = 'PEDIDO' | 'VISITADA' | 'EM_VISITA' | 'A_VISITAR';
+
+/** Uma linha de "Visitas de hoje" (docs/205): um cliente da rota ou visitado hoje. */
+export interface VisitaHojeVendedor {
+  ponto_venda_id: string | null;
+  loja: string | null;
+  situacao: SituacaoVisitaHoje;
+  /** Hora do pedido (PEDIDO), do check-in (VISITADA/EM_VISITA) ou a prevista (A_VISITAR). */
+  hora: string | null;
+  pontos: number;
+  pedidos: number;
+}
+
 export interface PontuacaoVendedor {
   estado: EstadoPontosVendedor;
   hoje: string;
@@ -993,6 +1006,11 @@ export interface PontuacaoVendedor {
   desafios: DesafioVendedor[];
   regras: { chave: string; nome: string; sub: string; pontos: number; por_produto: boolean }[];
   pedidos_hoje: { pedido_id: string; loja: string | null; hora: string; pontos: number; aguarda_faturar: boolean }[];
+  /**
+   * "Visitas de hoje" (docs/205, XP_VENDEDOR_VISITAS_HOJE): null/ausente = parâmetro desligado (ou
+   * API antiga), a tela mostra só "Pedidos de hoje".
+   */
+  visitas_hoje?: VisitaHojeVendedor[] | null;
   dica: string | null;
 }
 

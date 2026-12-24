@@ -6,11 +6,11 @@ import { Text } from '../components/base/Texto';
 import { buscarPontuacaoVendedor, buscarRankingVendedor } from '../lib/api/pontosVendedor';
 import { useAuth } from '../lib/auth/AuthContext';
 import { useEstaOnline } from '../lib/network';
-import { formatarPontos, ligaVendedorVisivel, placar, progressoDesafio, textoFechamento, type PeriodoPontos } from '../lib/pontosVendedor';
+import { formatarPontos, ligaVendedorVisivel, linhaVisitaHoje, placar, progressoDesafio, resumoVisitasHoje, textoFechamento, type PeriodoPontos } from '../lib/pontosVendedor';
 import { useRecarregarAoFocar } from '../lib/useRecarregarAoFocar';
 import { formatarXp } from '../lib/xp';
 import { amber, cores, espaco, primaria, raio, tipografia, verde } from '../theme';
-import type { DesafioVendedor, PontuacaoVendedor, RankingVendedor } from '../types/api';
+import type { DesafioVendedor, PontuacaoVendedor, RankingVendedor, VisitaHojeVendedor } from '../types/api';
 
 const PERIODOS: { chave: PeriodoPontos; rotulo: string }[] = [
   { chave: 'hoje', rotulo: 'Hoje' },
@@ -83,6 +83,8 @@ export function PontosVendedorScreen() {
               ))}
             </Secao>
           )}
+
+          {periodo === 'hoje' && Array.isArray(p.visitas_hoje) && <VisitasDeHoje visitas={p.visitas_hoje} />}
 
           {periodo === 'hoje' && (
             <Secao titulo="Pedidos de hoje">
@@ -194,10 +196,46 @@ function Liga({ r, carregando }: { r: RankingVendedor | undefined; carregando: b
   );
 }
 
-function Secao({ titulo, children }: { titulo: string; children: ReactNode }) {
+// "Visitas de hoje" (docs/205, protótipo V3 "Pontos"): a rota do dia, feita e por fazer, com o que
+// cada cliente rendeu. Só com XP_VENDEDOR_VISITAS_HOJE ligado (a API manda a lista); os pedidos de
+// hoje continuam logo abaixo.
+function VisitasDeHoje({ visitas }: { visitas: VisitaHojeVendedor[] }) {
+  return (
+    <Secao titulo="Visitas de hoje" sub={visitas.length > 0 ? resumoVisitasHoje(visitas) : null}>
+      {visitas.length === 0 ? (
+        <Text style={s.vazio}>Nenhuma visita hoje. Os clientes da sua rota de hoje aparecem aqui.</Text>
+      ) : (
+        visitas.map((v, i) => {
+          const l = linhaVisitaHoje(v);
+          return (
+            <View
+              key={v.ponto_venda_id ?? `v${i}`}
+              style={[s.linha, i > 0 && s.divisor]}
+              accessible
+              accessibilityLabel={`${v.loja ?? 'Cliente'}, ${l.sub}, ${l.valor}`}
+            >
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={s.linhaTitulo} numberOfLines={1}>
+                  {v.loja ?? 'Cliente'}
+                </Text>
+                <Text style={s.linhaSub}>{l.sub}</Text>
+              </View>
+              <Text style={[s.linhaPontos, l.ganhou ? s.primaria : s.cinza]}>{l.valor}</Text>
+            </View>
+          );
+        })
+      )}
+    </Secao>
+  );
+}
+
+function Secao({ titulo, sub, children }: { titulo: string; sub?: string | null; children: ReactNode }) {
   return (
     <View style={s.secao}>
-      <Text style={s.secaoTitulo}>{titulo}</Text>
+      <View style={s.linhaEntre}>
+        <Text style={s.secaoTitulo}>{titulo}</Text>
+        {!!sub && <Text style={s.linhaSub}>{sub}</Text>}
+      </View>
       <View style={s.cartao}>{children}</View>
     </View>
   );

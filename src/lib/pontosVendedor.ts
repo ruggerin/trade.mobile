@@ -1,4 +1,4 @@
-import type { DesafioVendedor, PontuacaoVendedor, SituacaoPontoVisita, Usuario } from '../types/api';
+import type { DesafioVendedor, PontuacaoVendedor, SituacaoPontoVisita, Usuario, VisitaHojeVendedor } from '../types/api';
 import { formatarXp } from './xp';
 
 // Regras de tela dos pontos do vendedor (docs/162). O cálculo é do servidor; aqui só o que mostrar.
@@ -85,4 +85,30 @@ export function valorDaLinha(l: { pontos: number; situacao: SituacaoPontoVisita 
     sem_pedido: 'sem pedido',
   };
   return { texto: textos[l.situacao], ganhou: false };
+}
+
+/**
+ * Linha de "Visitas de hoje" (docs/205, protótipo V3): a frase de baixo e o valor à direita.
+ * Só o que já rendeu ponto ganha destaque; o que falta visitar diz "a visitar".
+ */
+export function linhaVisitaHoje(v: VisitaHojeVendedor): { sub: string; valor: string; ganhou: boolean } {
+  const hora = v.hora ? ` · ${v.hora}` : '';
+  switch (v.situacao) {
+    case 'PEDIDO': {
+      const pedidos = v.pedidos > 1 ? `${v.pedidos} pedidos emitidos` : 'pedido emitido';
+      return { sub: `${pedidos}${hora}`, valor: v.pontos > 0 ? `+${formatarPontos(v.pontos)}` : '0 pts', ganhou: v.pontos > 0 };
+    }
+    case 'VISITADA':
+      return { sub: `visitada${hora} · sem pedido`, valor: '0 pts', ganhou: false };
+    case 'EM_VISITA':
+      return { sub: v.hora ? `em visita desde ${v.hora}` : 'em visita agora', valor: 'em visita', ganhou: false };
+    default:
+      return { sub: v.hora ? `previsto ${v.hora}` : 'na rota de hoje', valor: 'a visitar', ganhou: false };
+  }
+}
+
+/** "3 de 5 visitados": cabeçalho do bloco. */
+export function resumoVisitasHoje(visitas: VisitaHojeVendedor[]): string {
+  const feitas = visitas.filter((v) => v.situacao !== 'A_VISITAR').length;
+  return `${feitas} de ${visitas.length} ${visitas.length === 1 ? 'visitado' : 'visitados'}`;
 }

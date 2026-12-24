@@ -1,5 +1,5 @@
 import type { PontuacaoVendedor, Usuario } from '../types/api';
-import { cartaoInicio, ligaVendedorVisivel, placar, pontosVendedorVisivel, progressoDesafio, textoFechamento, valorDaLinha } from './pontosVendedor';
+import { cartaoInicio, ligaVendedorVisivel, linhaVisitaHoje, placar, pontosVendedorVisivel, progressoDesafio, resumoVisitasHoje, textoFechamento, valorDaLinha } from './pontosVendedor';
 
 const base: PontuacaoVendedor = {
   estado: 'LIGADO',
@@ -69,5 +69,24 @@ describe('pontos do vendedor (docs/162)', () => {
     expect(valorDaLinha({ pontos: 0, situacao: 'nao_se_aplica' }).texto).toBe('não se aplica');
     expect(valorDaLinha({ pontos: 0, situacao: 'sem_pedido' }).texto).toBe('sem pedido');
     expect(valorDaLinha({ pontos: 0, situacao: 'cortado' }).texto).toBe('teve corte');
+  });
+});
+
+describe('visitas de hoje (docs/205)', () => {
+  const v = (situacao: 'PEDIDO' | 'VISITADA' | 'EM_VISITA' | 'A_VISITAR', hora: string | null, pontos = 0, pedidos = 0) => ({ ponto_venda_id: 'x', loja: 'Loja', situacao, hora, pontos, pedidos });
+
+  it('linha como no protótipo: pedido emitido com os pontos, a visitar sem destaque', () => {
+    expect(linhaVisitaHoje(v('PEDIDO', '09:12', 50, 1))).toEqual({ sub: 'pedido emitido · 09:12', valor: '+50 pts', ganhou: true });
+    expect(linhaVisitaHoje(v('PEDIDO', '09:12', 1240, 2))).toEqual({ sub: '2 pedidos emitidos · 09:12', valor: '+1.240 pts', ganhou: true });
+    expect(linhaVisitaHoje(v('PEDIDO', '09:12', 0, 1))).toEqual({ sub: 'pedido emitido · 09:12', valor: '0 pts', ganhou: false });
+    expect(linhaVisitaHoje(v('VISITADA', '10:00'))).toEqual({ sub: 'visitada · 10:00 · sem pedido', valor: '0 pts', ganhou: false });
+    expect(linhaVisitaHoje(v('EM_VISITA', '11:30'))).toEqual({ sub: 'em visita desde 11:30', valor: 'em visita', ganhou: false });
+    expect(linhaVisitaHoje(v('A_VISITAR', '14:00'))).toEqual({ sub: 'previsto 14:00', valor: 'a visitar', ganhou: false });
+    expect(linhaVisitaHoje(v('A_VISITAR', null))).toEqual({ sub: 'na rota de hoje', valor: 'a visitar', ganhou: false });
+  });
+
+  it('resumo do bloco conta o que já foi visitado', () => {
+    expect(resumoVisitasHoje([v('PEDIDO', '09:12'), v('EM_VISITA', '11:00'), v('A_VISITAR', null)])).toBe('2 de 3 visitados');
+    expect(resumoVisitasHoje([v('A_VISITAR', null)])).toBe('0 de 1 visitado');
   });
 });
