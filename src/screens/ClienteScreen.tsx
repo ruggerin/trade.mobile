@@ -36,6 +36,7 @@ import { atalhoFinanceiro, textoDoTituloParaCliente } from '../lib/financeiroCli
 import { ehErroDeRede } from '../lib/db/database';
 import { avisoDoCliente, chipsDoCliente, DIAS_SEM_COMPRA_PADRAO, resumoComercial, textoUltimaCompra } from '../lib/carteiraVendedor';
 import { diaMes, diaMesInstante } from '../lib/pedidoLoja';
+import { falhaDaLista, textoPedidosVazio } from '../lib/pedidosDaFicha';
 import { seloReposicaoDoPedido } from '../lib/reposicao';
 import { apiClient } from '../lib/api/client';
 import { ImagemAutenticada } from '../components/ImagemAutenticada';
@@ -155,6 +156,15 @@ export function ClienteScreen({ navigation, route }: Props) {
   const detalheEquipe = daEquipe && cliente.credito === undefined ? detalheEquipeQuery.data : undefined;
   const clienteFicha: PontoVenda = detalheEquipe && detalheEquipe.credito !== undefined ? { ...cliente, credito: detalheEquipe.credito, comercial: detalheEquipe.comercial } : cliente;
   const veCredito = clienteFicha.credito !== undefined;
+  // Aberta para o Financeiro (push do limite): o crédito do cliente da equipe chega depois, pelo
+  // detalhe (docs/206); a aba abre quando ele chegar, se a pessoa ainda não trocou de aba.
+  const abriuFinanceiro = useRef(aba === 'financeiro');
+  useEffect(() => {
+    if (abrirAba === 'financeiro' && veCredito && !abriuFinanceiro.current) {
+      abriuFinanceiro.current = true;
+      setAba((atual) => (atual === 'resumo' ? 'financeiro' : atual));
+    }
+  }, [abrirAba, veCredito]);
   // Títulos um a um (rota de títulos da integração). Sem acesso ou sem integração: fica o resumo do crédito.
   const titulosQuery = useQuery({ queryKey: ['titulos-cliente', cliente.id], queryFn: () => buscarTitulosCliente(cliente.id), retry: false, enabled: veCredito });
   // Pedidos de aumento de limite (docs/150): histórico na aba Financeiro e se o botão aparece.
@@ -581,13 +591,7 @@ export function ClienteScreen({ navigation, route }: Props) {
                   </View>
                 )}
                 {(filtro === 'app' ? pedidosApp.length : filtro === 'erp' ? pedidosErp.length : pedidosApp.length + pedidosErp.length) === 0 && (
-                  <Text style={s.vazio}>
-                    {erroDaAba(pedidosAppQuery) === 'rede' || erroDaAba(pedidosErpQuery) === 'rede'
-                      ? 'Sem conexão para buscar os pedidos.'
-                      : pedidosAppQuery.isError || pedidosErpQuery.isError
-                        ? 'Não deu para buscar os pedidos agora. Puxe para baixo para tentar de novo.'
-                        : 'Nenhum pedido ainda.'}
-                  </Text>
+                  <Text style={s.vazio}>{textoPedidosVazio(filtro, falhaDaLista(pedidosAppQuery), falhaDaLista(pedidosErpQuery))}</Text>
                 )}
               </>
             )}

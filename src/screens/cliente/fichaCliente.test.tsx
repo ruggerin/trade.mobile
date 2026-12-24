@@ -704,6 +704,27 @@ describe('ficha do cliente', () => {
         expect(textos()).not.toContain(AVISO);
       });
 
+      it('aberta para o Financeiro: abre a aba quando o crédito chega pelo detalhe', async () => {
+        mockLeitura.mockResolvedValue(DA_EQUIPE);
+        mockDetalhe.mockResolvedValue(CLIENTE);
+        await abrirFicha({ cliente: SEM_CREDITO, abrirAba: 'financeiro' });
+        const aba = tela.root.findAll((n: ReactTestInstance) => n.props.accessibilityRole === 'tab' && n.props.accessibilityState?.selected === true);
+        expect([...new Set(aba.map((n) => n.findAllByType(Text).map((t) => [t.props.children].flat().join('')).join('')))]).toEqual(['Financeiro']);
+      });
+
+      it('Pedidos sem acesso (403) não pede para tentar de novo; "Emitidos no app" não depende dos faturados', async () => {
+        mockLeitura.mockRejectedValue(erro404({ message: 'x', motivo: 'fora_da_carteira_da_equipe' }));
+        mockPedidosLoja.mockRejectedValue(Object.assign(new Error('403'), { isAxiosError: true, response: { status: 403, data: { message: 'Você não atende este ponto de venda.' } } }));
+        const { listarMeusPedidosVenda } = jest.requireMock('../../lib/api/pedidosVenda') as { listarMeusPedidosVenda: jest.Mock };
+        listarMeusPedidosVenda.mockResolvedValueOnce({ pedidos_venda: [] }).mockResolvedValueOnce({ pedidos_venda: [] });
+        await abrirFicha({ cliente: SEM_CREDITO });
+        await tocar('Pedidos');
+        expect(textos()).toContain('Você não tem acesso aos pedidos faturados deste cliente.');
+        expect(textos().some((x) => x.startsWith('Não deu para buscar'))).toBe(false);
+        await tocar('Emitidos no app');
+        expect(textos()).toContain('Nenhum pedido ainda.');
+      });
+
       it('quem emite pedido continua com "Registrar não venda" e sem o aviso', async () => {
         mockPermissoes = ['pedidos_venda.criar', 'pedidos_venda.modo_vendedor'];
         await abrirFicha();
