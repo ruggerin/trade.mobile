@@ -1,4 +1,4 @@
-import type { AcaoAssistente, CartaoAssistente, EstadoAssistente, FalaHistorico, ItemRascunho, RespostaAssistente } from './api/assistente';
+import type { AcaoAssistente, CartaoAssistente, EscopoAssistente, EstadoAssistente, EtapaAndamento, FalaHistorico, ItemRascunho, RespostaAssistente } from './api/assistente';
 import type { UltimaCompra } from './api/pedidosVenda';
 
 // Assistente do vendedor (docs/171): o que não depende de React Native. A conversa fica só no
@@ -23,8 +23,9 @@ export interface ConversaGuardada {
 /** Falas que vão ao servidor como histórico (o servidor corta de novo). */
 const MAX_HISTORICO = 12;
 
-export function chaveConversa(usuarioId: number | string, clienteId?: string | null): string {
-  return `assistente:conversa:${usuarioId}:${clienteId ?? 'inicio'}`;
+export function chaveConversa(usuarioId: number | string, clienteId?: string | null, escopo: EscopoAssistente = 'carteira'): string {
+  // A conversa do supervisor (equipe) é outra: não se mistura com a da carteira de quem também vende.
+  return `assistente:conversa:${usuarioId}:${escopo === 'equipe' ? 'equipe' : (clienteId ?? 'inicio')}`;
 }
 
 /** A conversa guardada só vale no mesmo dia; no dia seguinte começa vazia. */
@@ -61,7 +62,11 @@ export type DestinoAcao =
   | { tipo: 'cliente' | 'visita' | 'limite'; clienteId: string };
 
 /** Telas que o assistente pode abrir (as do VendasStack sem parâmetro). */
-export const TELAS_DO_ASSISTENTE = ['Metas', 'Carteira', 'RelatorioPositivacao', 'RelatorioVendas', 'RelatorioCortes', 'ExtratoFlex', 'Comissao', 'DoTrade'] as const;
+export const TELAS_DO_ASSISTENTE = [
+  'Metas', 'Carteira', 'RelatorioPositivacao', 'RelatorioVendas', 'RelatorioCortes', 'ExtratoFlex', 'Comissao', 'DoTrade',
+  // Supervisor (docs/198 §2): as telas do modo supervisor (docs/149).
+  'Equipe', 'Autorizacoes', 'CortesEquipe',
+] as const;
 
 /** Para onde cada botão leva; tela desconhecida (servidor mais novo que o app) = nenhum botão. */
 export function destinoDaAcao(acao: AcaoAssistente): DestinoAcao | null {
@@ -177,8 +182,29 @@ export const SUGESTOES_CONVERSA = [
 
 export const SUGESTOES_CLIENTE = ['O que ele costuma comprar e não comprou?', 'Ele tem título vencido?', 'Tem ruptura aberta na loja?', 'Que campanhas valem para ele hoje?', 'Monte um pedido igual ao último'];
 
-/** Passos que a tela mostra enquanto espera (o servidor não manda o progresso). */
-export const PASSOS_CARREGANDO = ['Consultando sua carteira…', 'Lendo os números…', 'Escrevendo a resposta…'];
+export const SUGESTOES_INICIO_SUPERVISOR = ['Como está a equipe este mês?', 'Quem da equipe ainda não vendeu hoje?', 'O que está esperando a minha autorização?'];
+
+export const SUGESTOES_SUPERVISOR = [
+  'Como está a equipe este mês?',
+  'Quem está abaixo da meta?',
+  'Quem da equipe ainda não vendeu hoje?',
+  'O que está esperando a minha autorização?',
+  'Teve corte nos pedidos da equipe esta semana?',
+];
+
+export interface PassoNaTela {
+  texto: string;
+  feito: boolean;
+}
+
+/**
+ * Passos da tela de carregamento (docs/198 §3), só os que o servidor informou: os já feitos com
+ * o visto e o último em andamento. Antes do primeiro, um passo só, verdadeiro: a pergunta foi enviada.
+ */
+export function passosDaTela(etapas: EtapaAndamento[], max = 4): PassoNaTela[] {
+  if (etapas.length === 0) return [{ texto: 'Pergunta enviada, esperando o servidor…', feito: false }];
+  return etapas.slice(-max).map((e, i, lista) => ({ texto: e.texto, feito: i < lista.length - 1 }));
+}
 
 export function novoId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
