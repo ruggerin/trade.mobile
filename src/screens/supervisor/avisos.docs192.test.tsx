@@ -11,6 +11,9 @@ jest.mock('../../lib/api/equipeVendas', () => ({
   recusarPedidoVenda: jest.fn(async () => ({})),
 }));
 jest.mock('../../lib/network', () => ({ useEstaOnline: () => true }));
+// docs/203: a leitura do supervisor fica desligada aqui (o link "Ver leitura do cliente" tem teste próprio).
+jest.mock('../../lib/api/leituraCliente', () => ({ CHAVE_LEITURA_SUPERVISOR: 'CLIENTE_LEITURA_COMERCIAL_SUPERVISOR', buscarLeituraSupervisorHabilitada: jest.fn(async () => false) }));
+jest.mock('../../components/inicio/BlocoDoTrade', () => ({ lojaParaFicha: jest.fn(async () => null) }));
 jest.mock('../../lib/useRecarregarAoFocar', () => ({ useRecarregarAoFocar: () => ({ atualizando: false, puxarParaAtualizar: jest.fn() }) }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));

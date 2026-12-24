@@ -23,6 +23,18 @@ export function textoVariacaoAno(ano: CompradoNoAno): { texto: string; tom: Tom 
   return { texto: `${sinal}${formatarMoeda(Math.abs(v.valor))} vs. ano passado`, tom };
 }
 
+/**
+ * Linha do topo da ficha na leitura do supervisor (docs/203): "Carteira de Ana Souza", "Carteira de
+ * Ana Souza e Beto Alves", "Carteira de Ana Souza, Beto Alves e mais 2". null = leitura do vendedor.
+ */
+export function textoResponsaveis(nomes: string[] | undefined | null): string | null {
+  const n = (nomes ?? []).map((x) => x.trim()).filter(Boolean);
+  if (n.length === 0) return null;
+  if (n.length === 1) return `Carteira de ${n[0]}`;
+  if (n.length === 2) return `Carteira de ${n[0]} e ${n[1]}`;
+  return `Carteira de ${n[0]}, ${n[1]} e mais ${n.length - 2}`;
+}
+
 const diaMes = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
 /**

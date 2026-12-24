@@ -15,8 +15,17 @@ import { buscarCondicoesPagamento } from '../lib/api/condicoesPagamento';
 import { buscarConfigOrcamento } from '../lib/api/parametros';
 import { buscarCarteiraDiasSemCompra, buscarMixCliente, buscarOcorrenciasTrade, type ErroDaAba, type ProdutoFicha } from '../lib/api/fichaCliente';
 import { buscarPedidosLoja, type PedidoLoja } from '../lib/api/historicoLoja';
-import { buscarAtalhoFinanceiroHabilitado, buscarLeituraCliente, buscarLeituraClienteHabilitada, CHAVE_ATALHO_FINANCEIRO, CHAVE_LEITURA_CLIENTE } from '../lib/api/leituraCliente';
-import { oportunidadesDoCliente, produtosDasOportunidades, rotuloCompradoNoAno, textoVariacaoAno, type TipoOportunidade } from '../lib/leituraCliente';
+import {
+  buscarAtalhoFinanceiroHabilitado,
+  buscarLeituraCliente,
+  buscarLeituraClienteHabilitada,
+  buscarLeituraSupervisorHabilitada,
+  CHAVE_ATALHO_FINANCEIRO,
+  CHAVE_LEITURA_CLIENTE,
+  CHAVE_LEITURA_SUPERVISOR,
+} from '../lib/api/leituraCliente';
+import { oportunidadesDoCliente, produtosDasOportunidades, rotuloCompradoNoAno, textoResponsaveis, textoVariacaoAno, type TipoOportunidade } from '../lib/leituraCliente';
+import { podeAprovarPedido } from '../lib/modoSupervisor';
 import { buscarPedidosLimite } from '../lib/api/limiteCredito';
 import { listarMinhasNaoVendas } from '../lib/api/naoVendas';
 import { listarMeusPedidosVenda } from '../lib/api/pedidosVenda';
@@ -123,13 +132,19 @@ export function ClienteScreen({ navigation, route }: Props) {
   // Leitura comercial (docs/188): só com CLIENTE_LEITURA_COMERCIAL_APP ligado; sem internet, a última guardada.
   const atalhoFinanceiroQuery = useQuery({ queryKey: ['parametro', CHAVE_ATALHO_FINANCEIRO], queryFn: buscarAtalhoFinanceiroHabilitado, enabled: cliente.credito !== undefined, staleTime: 5 * 60_000 });
   const leituraLigadaQuery = useQuery({ queryKey: ['parametro', CHAVE_LEITURA_CLIENTE], queryFn: buscarLeituraClienteHabilitada, enabled: acoes.emitePedido, staleTime: 5 * 60_000 });
+  // Supervisor (docs/203): quem aprova pedido vê a mesma leitura no cliente de um RCA da equipe, com o
+  // nome do vendedor no topo. O servidor decide a equipe; cliente de fora volta 404 e a ficha fica como antes.
+  const supervisor = podeAprovarPedido(usuario);
+  const leituraSupervisorQuery = useQuery({ queryKey: ['parametro', CHAVE_LEITURA_SUPERVISOR], queryFn: buscarLeituraSupervisorHabilitada, enabled: supervisor, staleTime: 5 * 60_000 });
+  const pedeLeitura = (acoes.emitePedido && leituraLigadaQuery.data === true) || (supervisor && leituraSupervisorQuery.data === true);
   const leituraQuery = useQuery({
     queryKey: ['leitura-cliente', cliente.id],
     queryFn: () => buscarLeituraCliente(cliente.id),
     retry: false,
-    enabled: acoes.emitePedido && leituraLigadaQuery.data === true,
+    enabled: pedeLeitura,
   });
-  const leitura = leituraLigadaQuery.data === true ? leituraQuery.data : undefined;
+  const leitura = pedeLeitura ? leituraQuery.data : undefined;
+  const responsaveis = textoResponsaveis(leitura?.vendedores_responsaveis);
   // "Sem conexão" só quando o aparelho não alcançou o servidor; 403/500 com internet é outro texto.
   const erroDaAba = (q: { isError: boolean; error: unknown }): ErroDaAba => (!q.isError ? null : ehErroDeRede(q.error) ? 'rede' : 'servidor');
   const { atualizando, puxarParaAtualizar } = useRecarregarAoFocar(
@@ -329,6 +344,14 @@ export function ClienteScreen({ navigation, route }: Props) {
             )}
           </View>
         </View>
+        {!!responsaveis && (
+          <View style={s.responsavel} accessibilityLabel={`Vendedor responsável: ${(leitura?.vendedores_responsaveis ?? []).join(', ')}`}>
+            <MaterialCommunityIcons name="account-tie-outline" size={16} color={cores.onPrimaria} />
+            <Text style={s.responsavelTexto} numberOfLines={2}>
+              {responsaveis}
+            </Text>
+          </View>
+        )}
         {chips.length > 0 && (
           <View style={s.chips}>
             {chips.map((c) => (
@@ -421,7 +444,7 @@ export function ClienteScreen({ navigation, route }: Props) {
               <OportunidadesDoCliente
                 oportunidades={oportunidades}
                 onAbrir={acoes.emitePedido ? abrirOportunidade : null}
-                onMontarPedido={acoes.emitePedido && produtosSugeridos.length > 0 ? montarPedidoSugerido : null}
+                onMontarPedido={acoes.emitePedido && !responsaveis && produtosSugeridos.length > 0 ? montarPedidoSugerido : null}
               />
             )}
             {!!leitura && <ExecucaoDoTrade leitura={leitura} onAbrirTrade={acoes.emitePedido && comTrade ? () => setAba('trade') : null} />}
@@ -819,6 +842,8 @@ const s = StyleSheet.create({
   nome: { ...tipografia.titulo, fontSize: 19, color: cores.onPrimaria },
   sub: { ...tipografia.corpoSecundario, fontSize: 12, color: cores.primariaMedia },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  responsavel: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', backgroundColor: cores.primariaEscura, borderRadius: raio.pill, paddingHorizontal: espaco.sm, paddingVertical: 4 },
+  responsavelTexto: { ...tipografia.destaque, fontSize: 13, color: cores.onPrimaria, flexShrink: 1 },
   abas: { backgroundColor: cores.fundoCard, borderBottomWidth: 1, borderBottomColor: cores.borda },
   abasConteudo: { flexGrow: 1, paddingHorizontal: espaco.sm },
   aba: { flexGrow: 1, alignItems: 'center', paddingHorizontal: espaco.md, paddingTop: espaco.md, paddingBottom: espaco.sm, borderBottomWidth: 3, borderBottomColor: 'transparent' },

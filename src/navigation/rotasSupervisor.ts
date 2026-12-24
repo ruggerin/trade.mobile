@@ -1,5 +1,6 @@
 import type { FiltroCortes } from '../lib/modoSupervisor';
 import type { AssistenteParams } from '../screens/AssistenteScreen';
+import type { ClienteParams } from '../screens/ClienteScreen';
 import type { RotasPosVendaParamList } from './rotasPosVenda';
 
 // Modo supervisor (docs/149): rotas registradas no VendasStack. O Início do supervisor é a rota
@@ -21,4 +22,6 @@ export type NavegacaoSupervisor = RotasSupervisorParamList & Pick<RotasPosVendaP
   MapaClientes: undefined;
   // Assistente da equipe (docs/198 §2): a mesma tela do vendedor com escopo "equipe".
   Assistente: AssistenteParams | undefined;
+  // Leitura comercial do cliente da equipe (docs/203): a ficha do cliente, a partir das Autorizações.
+  Cliente: ClienteParams;
 };

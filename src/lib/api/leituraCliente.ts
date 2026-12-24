@@ -10,6 +10,8 @@ import { buscarParametros } from './parametros';
 // ficha mostra a última leitura guardada no aparelho com a data em que ela foi feita.
 
 export const CHAVE_LEITURA_CLIENTE = 'CLIENTE_LEITURA_COMERCIAL_APP';
+/** O supervisor também vê a leitura dos clientes da equipe (docs/203); só vale com a do app ligada. */
+export const CHAVE_LEITURA_SUPERVISOR = 'CLIENTE_LEITURA_COMERCIAL_SUPERVISOR';
 
 /** Variação do docs/183: % só quando a base passa do mínimo; abaixo, diferença em R$. */
 export type Variacao = { tipo: 'pct' | 'diferenca'; valor: number } | null;
@@ -75,6 +77,11 @@ export interface LeituraCliente {
   parecidos: ParecidosCompram;
   /** null = empresa sem trade. */
   trade: ExecucaoTrade | null;
+  /**
+   * Só na leitura do supervisor (docs/203): os RCAs ativos da equipe que atendem o cliente (nome do
+   * usuário do app ou, sem ele, o do ERP). Ausente = a leitura é do próprio vendedor.
+   */
+  vendedores_responsaveis?: string[];
   /** Só no app: veio do aparelho (sem rede ou rede lenta), não do servidor agora. */
   doCache?: boolean;
 }
@@ -101,8 +108,21 @@ export async function buscarAtalhoFinanceiroHabilitado(): Promise<boolean> {
   return !!parametro && parametro.ativo && VERDADEIROS.includes(parametro.valor.trim().toLowerCase());
 }
 
+function ligado(parametros: Awaited<ReturnType<typeof buscarParametros>>, chave: string): boolean {
+  const parametro = parametros.find((p) => p.chave === chave);
+  return !!parametro && parametro.ativo && VERDADEIROS.includes(parametro.valor.trim().toLowerCase());
+}
+
 /** Padrão desligado: ausente (servidor antigo), inativo ou falso = a ficha fica como antes. */
 export async function buscarLeituraClienteHabilitada(): Promise<boolean> {
-  const parametro = (await buscarParametros()).find((p) => p.chave === CHAVE_LEITURA_CLIENTE);
-  return !!parametro && parametro.ativo && VERDADEIROS.includes(parametro.valor.trim().toLowerCase());
+  return ligado(await buscarParametros(), CHAVE_LEITURA_CLIENTE);
+}
+
+/**
+ * Leitura do supervisor (docs/203): os dois parâmetros ligados. Padrão desligado: ausente (servidor
+ * antigo), inativo ou falso = como antes.
+ */
+export async function buscarLeituraSupervisorHabilitada(): Promise<boolean> {
+  const parametros = await buscarParametros();
+  return ligado(parametros, CHAVE_LEITURA_CLIENTE) && ligado(parametros, CHAVE_LEITURA_SUPERVISOR);
 }

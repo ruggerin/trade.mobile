@@ -28,6 +28,7 @@ import {
   temEvolucao,
   textoExecucaoTrade,
   textoPeriodoAno,
+  textoResponsaveis,
   textoVariacaoAno,
 } from './leituraCliente';
 import type { MixCliente, OcorrenciaTrade, ProdutoFicha } from './api/fichaCliente';
@@ -183,5 +184,16 @@ describe('oportunidades neste cliente (Resumo, protótipo V1)', () => {
     const podeIncluir = (p: ProdutoFicha | null) => !!p && p.ativo && p.preco_tabela !== null && p.preco_tabela > 0;
     const r = produtosDasOportunidades({ mix: MIX, parecidos: PARECIDOS, ocorrencias: [ruptura(ARROZ, null), ruptura(OLEO, null)] }, podeIncluir);
     expect(r.map((p) => p.id)).toEqual(['o', 'c', 'a']);
+  });
+});
+
+describe('textoResponsaveis (docs/203)', () => {
+  it('um, dois e mais nomes; vazio = leitura do vendedor', () => {
+    expect(textoResponsaveis(undefined)).toBeNull();
+    expect(textoResponsaveis([])).toBeNull();
+    expect(textoResponsaveis(['  '])).toBeNull();
+    expect(textoResponsaveis(['Ana Souza'])).toBe('Carteira de Ana Souza');
+    expect(textoResponsaveis(['Ana Souza', 'Beto Alves'])).toBe('Carteira de Ana Souza e Beto Alves');
+    expect(textoResponsaveis(['Ana', 'Beto', 'Carla', 'Davi'])).toBe('Carteira de Ana, Beto e mais 2');
   });
 });
