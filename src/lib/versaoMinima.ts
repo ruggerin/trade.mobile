@@ -142,6 +142,27 @@ export async function tentarAtualizarPorOta(dep: DependenciasAtualizacao): Promi
   }
 }
 
+/**
+ * Na tela "Atualize o Horus": a mínima ainda vale? O gestor pode ter baixado ou apagado a mínima
+ * (ex.: digitou errado) depois que o celular travou; sem perguntar de novo, o celular só destravaria
+ * fechando o app, e o rastreamento em segundo plano pode manter o app vivo. Destrava só quando o
+ * servidor respondeu agora que esta versão NÃO está abaixo (o interceptor já guardou o cabeçalho).
+ * Sem internet ou erro: continua travado (quem travou foi o servidor).
+ */
+export async function versaoLiberadaPeloServidor(
+  consultar: () => Promise<{ abaixo_da_minima?: boolean } | null | undefined>,
+  versaoApp: string,
+): Promise<boolean> {
+  try {
+    const resposta = await consultar();
+    if (!resposta || resposta.abaixo_da_minima !== false) return false;
+    const atual = obterEstadoVersaoMinima();
+    return atual.confirmadaOnline && situacaoDaVersao(versaoApp, atual) === 'LIBERADO';
+  } catch {
+    return false;
+  }
+}
+
 /** De quanto em quanto tempo, no máximo, o app pergunta a mínima ao voltar para o primeiro plano. */
 export const INTERVALO_CONSULTA_VERSAO_MS = 15 * 60 * 1000;
 

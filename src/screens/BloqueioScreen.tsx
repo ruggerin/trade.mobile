@@ -6,7 +6,8 @@ import { atualizacaoDisponivelNoBuild, baixarAtualizacaoSeHouver } from '../lib/
 import { useAuth } from '../lib/auth/AuthContext';
 import { contarPendenciasEnvio } from '../lib/filaEnvio';
 import { VERSAO_APP } from '../lib/versao';
-import { tentarAtualizarPorOta, useVersaoMinima } from '../lib/versaoMinima';
+import { consultarVersaoMinima } from '../lib/api/versaoMinima';
+import { tentarAtualizarPorOta, useVersaoMinima, versaoLiberadaPeloServidor } from '../lib/versaoMinima';
 import { cores, espaco, raio, tipografia } from '../theme';
 
 // Telas que seguram o app antes das abas (docs/67): versão abaixo da mínima (426) e sessão
@@ -19,13 +20,18 @@ import { cores, espaco, raio, tipografia } from '../theme';
  * reinstalar. Nada local é apagado: a fila de envio continua guardada e vai depois de atualizar.
  */
 export function AtualizarAppScreen() {
-  const { usuario } = useAuth();
+  const { usuario, liberarAppDesatualizado } = useAuth();
   const { minima, motivo } = useVersaoMinima();
   const [etapa, setEtapa] = useState<'PROCURANDO' | 'RECARREGANDO' | 'INSTRUCAO'>('PROCURANDO');
   const [pendentes, setPendentes] = useState<number | null>(null);
 
   async function tentar() {
     setEtapa('PROCURANDO');
+    // A mínima pode ter baixado depois que travou (gestor corrigiu): pergunta antes de exigir o OTA.
+    if (await versaoLiberadaPeloServidor(consultarVersaoMinima, VERSAO_APP)) {
+      liberarAppDesatualizado();
+      return;
+    }
     const resultado = await tentarAtualizarPorOta({
       otaNoBuild: atualizacaoDisponivelNoBuild,
       baixarOta: baixarAtualizacaoSeHouver,

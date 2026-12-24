@@ -67,6 +67,8 @@ interface AuthContextValue {
   limparAvisoSessao: () => void;
   // API respondeu 426 (docs/67 Fase 2): versão abaixo da mínima, o app pede atualização.
   appDesatualizado: boolean;
+  // docs/201: o servidor disse que a versão voltou a valer (mínima baixada ou apagada) — sai da tela.
+  liberarAppDesatualizado: () => void;
   // Sessão ativa esperando a biometria (docs/67 §4.5) — só quando o usuário ligou a opção.
   bloqueadoPorBiometria: boolean;
   desbloquearComBiometria: () => Promise<void>;
@@ -427,6 +429,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         avisoSessao,
         limparAvisoSessao: () => setAvisoSessao(null),
         appDesatualizado,
+        liberarAppDesatualizado: () => setAppDesatualizado(false),
         bloqueadoPorBiometria,
         desbloquearComBiometria,
         biometria,

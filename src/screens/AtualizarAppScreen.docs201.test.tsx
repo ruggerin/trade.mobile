@@ -15,7 +15,16 @@ jest.mock('../lib/atualizacao', () => ({
   baixarAtualizacaoSeHouver: () => Promise.resolve(mockBaixou),
 }));
 jest.mock('../lib/filaEnvio', () => ({ contarPendenciasEnvio: (...a: unknown[]) => mockContar(...(a as [])) }));
-jest.mock('../lib/auth/AuthContext', () => ({ useAuth: () => ({ usuario: { id: 'u1' } }) }));
+const mockLiberar = jest.fn();
+// Resposta de GET /app/versao-minima; o cabeçalho que o interceptor guardaria vem em mockCabecalho.
+let mockConsulta: () => Promise<unknown> = () => Promise.reject(new Error('sem rede'));
+jest.mock('expo-secure-store', () => ({
+  getItemAsync: jest.fn(() => Promise.resolve(null)),
+  setItemAsync: jest.fn(() => Promise.resolve()),
+  deleteItemAsync: jest.fn(() => Promise.resolve()),
+}));
+jest.mock('../lib/api/versaoMinima', () => ({ consultarVersaoMinima: () => mockConsulta() }));
+jest.mock('../lib/auth/AuthContext', () => ({ useAuth: () => ({ usuario: { id: 'u1' }, liberarAppDesatualizado: mockLiberar }) }));
 jest.mock('../lib/versao', () => ({ VERSAO_APP: '1.4.0' }));
 jest.mock('../lib/versaoMinima', () => ({
   ...jest.requireActual('../lib/versaoMinima'),
@@ -44,10 +53,57 @@ async function montar(): Promise<ReactTestRenderer> {
   return arvore;
 }
 
+const versaoMinimaReal = jest.requireActual('../lib/versaoMinima') as typeof import('../lib/versaoMinima');
+
+/** Simula a resposta do servidor: o interceptor guarda o cabeçalho e a rota devolve o corpo. */
+function servidorResponde(cabecalho: string, abaixo: boolean): () => Promise<unknown> {
+  return async () => {
+    versaoMinimaReal.registrarVersaoMinima(cabecalho);
+    return { versao_minima: cabecalho === '0.0.0' ? null : cabecalho, abaixo_da_minima: abaixo, mensagem: null };
+  };
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
+  versaoMinimaReal.__reiniciarVersaoMinimaParaTestes();
   mockTemOta = true;
   mockBaixou = true;
+  mockConsulta = () => Promise.reject(new Error('sem rede'));
+});
+
+it('mínima baixada ou apagada depois de travar: o servidor libera e a tela sai sem pedir OTA', async () => {
+  mockConsulta = servidorResponde('0.0.0', false);
+  await montar();
+  expect(mockLiberar).toHaveBeenCalledTimes(1);
+  expect(mockRecarregar).not.toHaveBeenCalled();
+});
+
+it('"Procurar atualização de novo" pergunta ao servidor de novo e destrava se a mínima baixou', async () => {
+  mockBaixou = false;
+  mockConsulta = servidorResponde('1.5.0', true);
+  const arvore = await montar();
+  expect(mockLiberar).not.toHaveBeenCalled();
+
+  mockConsulta = servidorResponde('1.3.0', false);
+  const botao = arvore.root.findAll((n) => typeof n.props.onPress === 'function')[0];
+  await act(async () => {
+    botao.props.onPress();
+    await Promise.resolve();
+  });
+  expect(mockLiberar).toHaveBeenCalledTimes(1);
+});
+
+it('servidor ainda diz abaixo ou não responde: continua travado e segue para o OTA', async () => {
+  mockConsulta = servidorResponde('1.5.0', true);
+  await montar();
+  expect(mockLiberar).not.toHaveBeenCalled();
+  expect(mockRecarregar).toHaveBeenCalledTimes(1);
+
+  jest.clearAllMocks();
+  mockConsulta = () => Promise.reject(new Error('sem rede'));
+  await montar();
+  expect(mockLiberar).not.toHaveBeenCalled();
+  expect(mockRecarregar).toHaveBeenCalledTimes(1);
 });
 
 it('com OTA para este APK: baixa e recarrega sozinho', async () => {
