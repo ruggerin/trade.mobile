@@ -9,6 +9,8 @@ import { ComSeloAmbiente } from './src/components/SeloAmbiente';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
 import { TelaErro } from './src/components/TelaErro';
 import { useBaixarAtualizacao } from './src/lib/atualizacao';
+import { consultarVersaoMinima } from './src/lib/api/versaoMinima';
+import { useConferirVersaoMinima } from './src/lib/versaoMinima';
 import { useFonteTexto } from './src/lib/useFonteTexto';
 import { cores } from './src/theme';
 import { instalarTratadorGlobalDeErros } from './src/lib/crashHandler';
@@ -74,6 +76,10 @@ export default function App() {
 
   // OTA (docs/107): baixa o update ao voltar pro primeiro plano; aplica só no próximo cold start.
   useBaixarAtualizacao();
+
+  // Versão mínima (docs/201): pergunta ao abrir e ao voltar; abaixo dela o app mostra "Atualize o
+  // Horus" (via apiClient → AuthContext). Sem internet não trava.
+  useConferirVersaoMinima(consultarVersaoMinima);
 
   // Diário (docs/112): minimizou / voltou.
   useEffect(() => {

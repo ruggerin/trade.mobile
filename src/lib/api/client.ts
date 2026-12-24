@@ -3,17 +3,19 @@ import axios from 'axios';
 import { tokenStorage } from '../auth/tokenStorage';
 import { registrarFalhaDeRede, registrarResposta } from '../qualidadeRede';
 import { assinarRequisicao, caminhoDaRequisicao, registrarHorarioServidor } from '../seguranca/chaveAparelho';
-import { identificacaoDoUpdate } from '../atualizacao';
+import { identificacaoDoUpdate, runtimeDoApp } from '../atualizacao';
 import { registrarAmbienteApi } from '../ambiente';
 import { traduzirRotaAusente } from './rotaAusente';
 import { BUILD_APP, registrarVersaoApi, VERSAO_APP } from '../versao';
+import { obterEstadoVersaoMinima, registrarVersaoMinima, situacaoDaVersao } from '../versaoMinima';
 
 // Disparado quando a API responde 401 — o AuthContext escuta isso pra limpar a sessão e
 // voltar pro Login. Mesmo padrão do admin (admin/src/lib/api/client.ts), só que aqui não tem
 // window/DOM: usamos um EventTarget simples em vez de window.dispatchEvent.
 export const authEvents = new EventTarget();
 export const UNAUTHORIZED_EVENT = 'auth:unauthorized';
-// 426 da API (docs/67 Fase 2): versão abaixo da mínima — o app mostra "Atualize o Horus".
+// 426 da API (docs/67 Fase 2) ou cabeçalho X-App-Versao-Minima acima da versão do app (docs/201):
+// o app mostra "Atualize o Horus" (que antes tenta o OTA).
 export const APP_DESATUALIZADO_EVENT = 'app:desatualizado';
 
 /** Evento de sessão encerrada com o texto que a API mandou ("Sua conta entrou em outro aparelho..."). */
@@ -69,6 +71,8 @@ export const apiClient = axios.create({
     // o mesmo id do update está no Sentry (tag expo-update-id).
     ...(BUILD_APP ? { 'X-App-Build': BUILD_APP } : {}),
     ...(identificacaoDoUpdate() ? { 'X-App-Update': identificacaoDoUpdate() as string } : {}),
+    // docs/201: runtime do APK — diz ao suporte se algum OTA ainda alcança este aparelho.
+    ...(runtimeDoApp() ? { 'X-App-Runtime': runtimeDoApp() as string } : {}),
   },
 });
 
@@ -103,6 +107,7 @@ apiClient.interceptors.response.use(
     registrarHorarioServidor(response.headers.date as string | undefined);
     registrarVersaoApi(response.headers['x-api-version'] as string | undefined);
     registrarAmbienteApi(response.headers['x-ambiente'] as string | undefined);
+    conferirVersaoMinima(response.headers['x-app-versao-minima'] as string | undefined);
     return response;
   },
   async (error) => {
@@ -141,7 +146,12 @@ apiClient.interceptors.response.use(
       }
 
       if (error.response?.status === 426) {
+        // A fila NÃO trata o 426 como recusa (ehErroTransitorio): os envios ficam guardados (docs/201).
+        const dados = error.response.data as { versao_minima?: string; message?: string } | undefined;
+        registrarVersaoMinima(dados?.versao_minima ?? (error.response.headers?.['x-app-versao-minima'] as string | undefined), dados?.message ?? null);
         authEvents.dispatchEvent(new Event(APP_DESATUALIZADO_EVENT));
+      } else {
+        conferirVersaoMinima(error.response?.headers?.['x-app-versao-minima'] as string | undefined);
       }
 
       // Rota que a API ainda não tem (app atualizado por OTA antes do deploy): aviso em português.
@@ -151,6 +161,15 @@ apiClient.interceptors.response.use(
     return Promise.reject(error);
   },
 );
+
+/** Guarda a mínima do cabeçalho e bloqueia se a versão do app ficou abaixo (docs/201). */
+function conferirVersaoMinima(cabecalho: string | undefined): void {
+  if (cabecalho === undefined) return;
+  registrarVersaoMinima(cabecalho);
+  if (situacaoDaVersao(VERSAO_APP, obterEstadoVersaoMinima()) === 'BLOQUEADO') {
+    authEvents.dispatchEvent(new Event(APP_DESATUALIZADO_EVENT));
+  }
+}
 
 function duracaoDesde(config: object | undefined): number {
   const inicio = config ? inicioPorConfig.get(config) : undefined;
