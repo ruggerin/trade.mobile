@@ -119,6 +119,7 @@ import {
 import { useSinergiaVisita } from '../lib/useSinergiaVisita';
 import { AbaMixVisita } from '../components/visita/AbaMixVisita';
 import { CartaoOportunidades } from '../components/visita/CartaoOportunidades';
+import { CartaoResumoIa, useResumoVisitaDisponivel } from '../components/visita/CartaoResumoIa';
 import { useAssistenteDisponivel } from '../components/inicio/CartaoAssistente';
 import { IconeTipoRegistro } from '../components/IconeTipoRegistro';
 import { ReposicaoVisita } from '../components/reposicao/ReposicaoVisita';
@@ -391,6 +392,8 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
     pedido: vv.pedido,
   });
   const assistenteDisponivel = useAssistenteDisponivel();
+  // Resumo da visita pela IA (docs/198 §1, VISITA_VENDEDOR_RESUMO_IA): só o vendedor, só no toque.
+  const resumoIaDisponivel = useResumoVisitaDisponivel();
   const [oportunidadesAbertas, setOportunidadesAbertas] = useState(false);
   // Cientes dados nesta visita (etapa 1): começam com os que já estavam guardados na visita.
   const [ciencias, setCiencias] = useState<CienteLocal[]>([]);
@@ -1716,6 +1719,7 @@ export function VisitaAndamentoScreen({ route, navigation }: Props) {
             "Iniciar pedido" ou "Ver pedido". Nunca no Início. */}
         {vendedor && !!pontoVenda && visita.status !== 'REJEITADA' && visita.status !== 'FINALIZADA_LOCAL' && (
           <>
+            {resumoIaDisponivel && <CartaoResumoIa pontoVendaId={pontoVenda.id} />}
             {vv.parametros.oportunidades && (
               <CartaoOportunidades
                 oportunidades={sinergia.oportunidades}
