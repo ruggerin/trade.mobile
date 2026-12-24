@@ -35,6 +35,19 @@ export function textoResponsaveis(nomes: string[] | undefined | null): string | 
   return `Carteira de ${n[0]}, ${n[1]} e mais ${n.length - 2}`;
 }
 
+/** Motivo do 404 da leitura para quem só aprova (docs/206): o cliente não é de um RCA ativo da equipe. */
+export const MOTIVO_FORA_DA_EQUIPE = 'fora_da_carteira_da_equipe';
+
+/**
+ * A leitura voltou 404 com o motivo "fora da carteira da equipe" (docs/206). Distingue do erro de
+ * rede (sem resposta) e de outro 404/403 (cliente que não existe, servidor antigo): só este vira o
+ * aviso no lugar da leitura.
+ */
+export function foraDaCarteiraDaEquipe(erro: unknown): boolean {
+  const resposta = (erro as { response?: { status?: number; data?: { motivo?: unknown } } } | null)?.response;
+  return resposta?.status === 404 && resposta.data?.motivo === MOTIVO_FORA_DA_EQUIPE;
+}
+
 const diaMes = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
 /**

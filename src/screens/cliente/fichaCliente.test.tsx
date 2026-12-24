@@ -14,6 +14,10 @@ const mockOcorrencias = jest.fn();
 let mockLeituraLigada = false;
 let mockLeituraSupervisorLigada = false;
 const mockLeitura = jest.fn();
+const mockTitulos = jest.fn();
+const mockLimite = jest.fn();
+const mockPedidosLoja = jest.fn();
+const mockDetalhe = jest.fn();
 
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
@@ -56,7 +60,7 @@ jest.mock('../../lib/api/leituraCliente', () => ({
   buscarLeituraCliente: (...a: unknown[]) => mockLeitura(...a),
 }));
 jest.mock('../../lib/api/condicoesPagamento', () => ({ buscarCondicoesPagamento: jest.fn(async () => ({ planos_pagamento: [], cobrancas: [], filiais: [] })) }));
-jest.mock('../../lib/api/historicoLoja', () => ({ buscarPedidosLoja: jest.fn(async () => []) }));
+jest.mock('../../lib/api/historicoLoja', () => ({ buscarPedidosLoja: (...a: unknown[]) => mockPedidosLoja(...a) }));
 jest.mock('../../lib/api/naoVendas', () => ({ listarMinhasNaoVendas: jest.fn(async () => []) }));
 jest.mock('../../lib/api/pedidosVenda', () => ({
   listarMeusPedidosVenda: jest.fn(async (p: { ponto_venda_uuid?: string }) => ({
@@ -65,8 +69,11 @@ jest.mock('../../lib/api/pedidosVenda', () => ({
       : [],
   })),
 }));
-jest.mock('../../lib/api/limiteCredito', () => ({ buscarPedidosLimite: jest.fn(async () => ({ habilitado: false, pode_pedir: false, pedidos: [] })) }));
-jest.mock('../../lib/api/pontosVenda', () => ({ buscarTitulosCliente: jest.fn(async () => ({ titulos: [], resumo: { aberto: 0, vencido: 0, quantidade: 0 } })) }));
+jest.mock('../../lib/api/limiteCredito', () => ({ buscarPedidosLimite: (...a: unknown[]) => mockLimite(...a) }));
+jest.mock('../../lib/api/pontosVenda', () => ({
+  buscarTitulosCliente: (...a: unknown[]) => mockTitulos(...a),
+  buscarPontoVenda: (...a: unknown[]) => mockDetalhe(...a),
+}));
 jest.mock('../../components/PedidosNaFila', () => ({ usePedidosNaFila: () => ({ pedidos: [], recarregar: () => {} }) }));
 jest.mock('../../lib/network', () => ({ estaOnline: jest.fn(async () => true) }));
 jest.mock('../../lib/uuid', () => ({ gerarUuidLocal: () => 'uuid-local' }));
@@ -122,6 +129,10 @@ beforeEach(() => {
   mockLeituraLigada = false;
   mockLeituraSupervisorLigada = false;
   mockLeitura.mockReset();
+  mockTitulos.mockReset().mockResolvedValue({ titulos: [], resumo: { aberto: 0, vencido: 0, quantidade: 0 } });
+  mockLimite.mockReset().mockResolvedValue({ habilitado: false, pode_pedir: false, pedidos: [] });
+  mockPedidosLoja.mockReset().mockResolvedValue([]);
+  mockDetalhe.mockReset();
   mockMix.mockResolvedValue({
     sortimento_total: 4,
     comprando: 1,
@@ -623,6 +634,82 @@ describe('ficha do cliente', () => {
         await abrirFicha();
         expect(textos()).toContain('Comprado no ano (2026)');
         expect(textos().some((x) => x.startsWith('Carteira de'))).toBe(false);
+      });
+    });
+
+    // docs/206: o supervisor que só aprova — os blocos de leitura do cliente da equipe sem erro, nada
+    // de ação de quem emite pedido, e o aviso quando o cliente não é de um vendedor ativo da equipe.
+    describe('supervisor que só aprova (docs/206)', () => {
+      const DA_EQUIPE = { ...LEITURA, vendedores_responsaveis: ['Ana Souza'] };
+      const SEM_CREDITO = { ...CLIENTE, credito: undefined, comercial: undefined } as unknown as PontoVenda;
+      const AVISO = 'Este cliente não está na carteira de um vendedor ativo da sua equipe. Por isso a leitura comercial não aparece aqui.';
+      const erro404 = (data: object) => Object.assign(new Error('404'), { isAxiosError: true, response: { status: 404, data } });
+
+      beforeEach(() => {
+        mockPermissoes = ['pedidos_venda.aprovar', 'pedidos_venda.modo_vendedor'];
+        mockLeituraSupervisorLigada = true;
+      });
+
+      it('cliente da equipe: busca o crédito no detalhe, abre o Financeiro com títulos e limite, sem ações de quem emite', async () => {
+        mockLeitura.mockResolvedValue(DA_EQUIPE);
+        mockDetalhe.mockResolvedValue(CLIENTE);
+        mockTitulos.mockResolvedValue({ titulos: [], resumo: { aberto: 1280, vencido: 1280, quantidade: 1, vencidos_qtd: 1, maior_atraso_dias: 5 } });
+        await abrirFicha({ cliente: SEM_CREDITO });
+        expect(mockDetalhe).toHaveBeenCalledWith('pdv-1');
+        expect(mockTitulos).toHaveBeenCalledWith('pdv-1');
+        expect(mockLimite).toHaveBeenCalledWith('pdv-1');
+        expect(mockPedidosLoja).toHaveBeenCalledWith('pdv-1');
+        const t = textos();
+        expect(t).toContain('Carteira de Ana Souza');
+        expect(t).toContain('Financeiro');
+        expect(t).not.toContain('Iniciar pedido');
+        expect(t).not.toContain('Registrar não venda');
+        expect(t).not.toContain('Montar pedido sugerido');
+        expect(t).not.toContain(AVISO);
+
+        await tocar('Pedidos');
+        expect(textos().some((x) => x.startsWith('Sem conexão') || x.startsWith('Não deu para buscar'))).toBe(false);
+      });
+
+      it('sem a leitura da equipe (parâmetro desligado): não busca o detalhe e não mostra o Financeiro, como antes', async () => {
+        mockLeituraSupervisorLigada = false;
+        await abrirFicha({ cliente: SEM_CREDITO });
+        expect(mockLeitura).not.toHaveBeenCalled();
+        expect(mockDetalhe).not.toHaveBeenCalled();
+        expect(mockTitulos).not.toHaveBeenCalled();
+        expect(textos()).not.toContain('Financeiro');
+        expect(textos()).not.toContain(AVISO);
+      });
+
+      it('cliente fora da carteira de um vendedor ativo da equipe: aviso no lugar da leitura', async () => {
+        mockLeitura.mockRejectedValue(erro404({ message: 'x', motivo: 'fora_da_carteira_da_equipe' }));
+        await abrirFicha({ cliente: SEM_CREDITO });
+        const t = textos();
+        expect(t).toContain(AVISO);
+        expect(t.some((x) => x.startsWith('Carteira de'))).toBe(false);
+        expect(t.some((x) => x.startsWith('Comprado no ano'))).toBe(false);
+        expect(mockDetalhe).not.toHaveBeenCalled();
+        expect(t).not.toContain('Financeiro');
+      });
+
+      it('404 sem o motivo ou erro de rede não viram o aviso', async () => {
+        mockLeitura.mockRejectedValue(erro404({ message: 'Not Found' }));
+        await abrirFicha({ cliente: SEM_CREDITO });
+        expect(textos()).not.toContain(AVISO);
+        act(() => tela.unmount());
+        queryClient.clear();
+
+        mockLeitura.mockRejectedValue(Object.assign(new Error('Network Error'), { isAxiosError: true }));
+        await abrirFicha({ cliente: SEM_CREDITO });
+        expect(textos()).not.toContain(AVISO);
+      });
+
+      it('quem emite pedido continua com "Registrar não venda" e sem o aviso', async () => {
+        mockPermissoes = ['pedidos_venda.criar', 'pedidos_venda.modo_vendedor'];
+        await abrirFicha();
+        expect(textos()).toContain('Registrar não venda');
+        expect(textos()).toContain('Iniciar pedido');
+        expect(textos()).not.toContain(AVISO);
       });
     });
   });

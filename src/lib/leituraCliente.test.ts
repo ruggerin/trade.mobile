@@ -17,6 +17,7 @@ jest.mock('./db/database', () => ({ ehErroDeRede: (e: { isAxiosError?: boolean; 
 import { buscarLeituraCliente, buscarLeituraClienteHabilitada, type CompradoNoAno, type ParecidosCompram } from './api/leituraCliente';
 import {
   barrasDaEvolucao,
+  foraDaCarteiraDaEquipe,
   motivoDoParecido,
   notaDoMesParcial,
   oportunidadesDoCliente,
@@ -195,5 +196,18 @@ describe('textoResponsaveis (docs/203)', () => {
     expect(textoResponsaveis(['Ana Souza'])).toBe('Carteira de Ana Souza');
     expect(textoResponsaveis(['Ana Souza', 'Beto Alves'])).toBe('Carteira de Ana Souza e Beto Alves');
     expect(textoResponsaveis(['Ana', 'Beto', 'Carla', 'Davi'])).toBe('Carteira de Ana, Beto e mais 2');
+  });
+});
+
+// docs/206: o 404 da leitura com o motivo vira aviso; erro de rede e outro 404 não.
+describe('cliente fora da carteira da equipe', () => {
+  const erro = (response?: object) => Object.assign(new Error('x'), { isAxiosError: true, response });
+  it('só o 404 com o motivo da API', () => {
+    expect(foraDaCarteiraDaEquipe(erro({ status: 404, data: { motivo: 'fora_da_carteira_da_equipe' } }))).toBe(true);
+    expect(foraDaCarteiraDaEquipe(erro({ status: 404, data: { message: 'Not Found' } }))).toBe(false);
+    expect(foraDaCarteiraDaEquipe(erro({ status: 403, data: { motivo: 'fora_da_carteira_da_equipe' } }))).toBe(false);
+    expect(foraDaCarteiraDaEquipe(erro())).toBe(false);
+    expect(foraDaCarteiraDaEquipe(null)).toBe(false);
+    expect(foraDaCarteiraDaEquipe(new Error('qualquer'))).toBe(false);
   });
 });

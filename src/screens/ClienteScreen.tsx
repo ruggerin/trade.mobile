@@ -24,12 +24,12 @@ import {
   CHAVE_LEITURA_CLIENTE,
   CHAVE_LEITURA_SUPERVISOR,
 } from '../lib/api/leituraCliente';
-import { oportunidadesDoCliente, produtosDasOportunidades, rotuloCompradoNoAno, textoResponsaveis, textoVariacaoAno, type TipoOportunidade } from '../lib/leituraCliente';
+import { foraDaCarteiraDaEquipe, oportunidadesDoCliente, produtosDasOportunidades, rotuloCompradoNoAno, textoResponsaveis, textoVariacaoAno, type TipoOportunidade } from '../lib/leituraCliente';
 import { podeAprovarPedido } from '../lib/modoSupervisor';
 import { buscarPedidosLimite } from '../lib/api/limiteCredito';
 import { listarMinhasNaoVendas } from '../lib/api/naoVendas';
 import { listarMeusPedidosVenda } from '../lib/api/pedidosVenda';
-import { buscarTitulosCliente, type TituloCliente } from '../lib/api/pontosVenda';
+import { buscarPontoVenda, buscarTitulosCliente, type TituloCliente } from '../lib/api/pontosVenda';
 import { useAuth } from '../lib/auth/AuthContext';
 import { situacaoDoCliente } from '../lib/carteira';
 import { atalhoFinanceiro, textoDoTituloParaCliente } from '../lib/financeiroCliente';
@@ -123,14 +123,9 @@ export function ClienteScreen({ navigation, route }: Props) {
     queryFn: () => listarMeusPedidosVenda({ ponto_venda_uuid: cliente.id, per_page: 30 }),
   });
   const pedidosErpQuery = useQuery({ queryKey: ['pedidos-loja', cliente.id], queryFn: () => buscarPedidosLoja(cliente.id), retry: false });
-  // Títulos um a um (rota de títulos da integração). Sem acesso ou sem integração: fica o resumo do crédito.
-  const titulosQuery = useQuery({ queryKey: ['titulos-cliente', cliente.id], queryFn: () => buscarTitulosCliente(cliente.id), retry: false, enabled: cliente.credito !== undefined });
-  // Pedidos de aumento de limite (docs/150): histórico na aba Financeiro e se o botão aparece.
-  const limiteQuery = useQuery({ queryKey: ['pedidos-limite', cliente.id], queryFn: () => buscarPedidosLimite(cliente.id), retry: false, enabled: cliente.credito !== undefined });
   const mixQuery = useQuery({ queryKey: ['mix-compras', cliente.id], queryFn: () => buscarMixCliente(cliente.id), retry: false, enabled: acoes.emitePedido });
   const tradeQuery = useQuery({ queryKey: ['ocorrencias-trade', cliente.id], queryFn: () => buscarOcorrenciasTrade(cliente.id), retry: false, enabled: acoes.emitePedido && comTrade });
   // Leitura comercial (docs/188): só com CLIENTE_LEITURA_COMERCIAL_APP ligado; sem internet, a última guardada.
-  const atalhoFinanceiroQuery = useQuery({ queryKey: ['parametro', CHAVE_ATALHO_FINANCEIRO], queryFn: buscarAtalhoFinanceiroHabilitado, enabled: cliente.credito !== undefined, staleTime: 5 * 60_000 });
   const leituraLigadaQuery = useQuery({ queryKey: ['parametro', CHAVE_LEITURA_CLIENTE], queryFn: buscarLeituraClienteHabilitada, enabled: acoes.emitePedido, staleTime: 5 * 60_000 });
   // Supervisor (docs/203): quem aprova pedido vê a mesma leitura no cliente de um RCA da equipe, com o
   // nome do vendedor no topo. O servidor decide a equipe; cliente de fora volta 404 e a ficha fica como antes.
@@ -145,6 +140,26 @@ export function ClienteScreen({ navigation, route }: Props) {
   });
   const leitura = pedeLeitura ? leituraQuery.data : undefined;
   const responsaveis = textoResponsaveis(leitura?.vendedores_responsaveis);
+  // docs/206: quem só aprova abriu um cliente que não é de um RCA ativo da equipe — aviso no lugar
+  // da leitura (a API manda o motivo; erro de rede ou outro erro não viram este aviso).
+  const foraDaEquipe = pedeLeitura && !acoes.emitePedido && leituraQuery.isError && foraDaCarteiraDaEquipe(leituraQuery.error);
+  // Cliente da equipe (docs/206): a carteira guardada no aparelho do supervisor não traz o crédito do
+  // cliente de outro vendedor; o detalhe da API traz, e com ele a aba Financeiro (títulos e limite).
+  const daEquipe = !!leitura?.vendedores_responsaveis?.length;
+  const detalheEquipeQuery = useQuery({
+    queryKey: ['ponto-venda-da-equipe', cliente.id],
+    queryFn: () => buscarPontoVenda(cliente.id),
+    retry: false,
+    enabled: daEquipe && cliente.credito === undefined,
+  });
+  const detalheEquipe = daEquipe && cliente.credito === undefined ? detalheEquipeQuery.data : undefined;
+  const clienteFicha: PontoVenda = detalheEquipe && detalheEquipe.credito !== undefined ? { ...cliente, credito: detalheEquipe.credito, comercial: detalheEquipe.comercial } : cliente;
+  const veCredito = clienteFicha.credito !== undefined;
+  // Títulos um a um (rota de títulos da integração). Sem acesso ou sem integração: fica o resumo do crédito.
+  const titulosQuery = useQuery({ queryKey: ['titulos-cliente', cliente.id], queryFn: () => buscarTitulosCliente(cliente.id), retry: false, enabled: veCredito });
+  // Pedidos de aumento de limite (docs/150): histórico na aba Financeiro e se o botão aparece.
+  const limiteQuery = useQuery({ queryKey: ['pedidos-limite', cliente.id], queryFn: () => buscarPedidosLimite(cliente.id), retry: false, enabled: veCredito });
+  const atalhoFinanceiroQuery = useQuery({ queryKey: ['parametro', CHAVE_ATALHO_FINANCEIRO], queryFn: buscarAtalhoFinanceiroHabilitado, enabled: veCredito, staleTime: 5 * 60_000 });
   // "Sem conexão" só quando o aparelho não alcançou o servidor; 403/500 com internet é outro texto.
   const erroDaAba = (q: { isError: boolean; error: unknown }): ErroDaAba => (!q.isError ? null : ehErroDeRede(q.error) ? 'rede' : 'servidor');
   const { atualizando, puxarParaAtualizar } = useRecarregarAoFocar(
@@ -174,8 +189,8 @@ export function ClienteScreen({ navigation, route }: Props) {
   const pedidosApp = pedidosAppQuery.data?.pedidos_venda ?? [];
   const pedidosErp = pedidosErpQuery.data ?? [];
   const ind = indicadoresDoCliente(pedidosApp, pedidosErp.map((p) => p.data_pedido), hoje);
-  const credito = cliente.credito ?? null;
-  const comercial = cliente.comercial;
+  const credito = clienteFicha.credito ?? null;
+  const comercial = clienteFicha.comercial;
   const condicoes = condicoesQuery.data;
   const nomePlano = (id: string | null | undefined) => (id ? condicoes?.planos_pagamento.find((p) => p.id === id)?.descricao : undefined);
   const nomeCobranca = (id: string | null | undefined) => (id ? condicoes?.cobrancas.find((c) => c.id === id)?.descricao : undefined);
@@ -308,7 +323,7 @@ export function ClienteScreen({ navigation, route }: Props) {
   const kpiTicket = <Kpi rotulo="Ticket médio" valor={ind.ticketMedio !== null ? formatarMoeda(ind.ticketMedio) : '—'} sub="pedidos do app, 90 dias" />;
   const abas: [Aba, string][] = [
     ['resumo', 'Resumo'],
-    ...(cliente.credito !== undefined ? ([['financeiro', 'Financeiro']] as [Aba, string][]) : []),
+    ...(veCredito ? ([['financeiro', 'Financeiro']] as [Aba, string][]) : []),
     ['pedidos', 'Pedidos'],
     ...(acoes.emitePedido ? ([['mix', 'Mix']] as [Aba, string][]) : []),
     ...(acoes.emitePedido && comTrade ? ([['trade', qtdTrade ? `Trade (${qtdTrade})` : 'Trade']] as [Aba, string][]) : []),
@@ -374,6 +389,11 @@ export function ClienteScreen({ navigation, route }: Props) {
       <ScrollView contentContainerStyle={s.conteudo} refreshControl={<RefreshControl refreshing={atualizando} onRefresh={puxarParaAtualizar} />}>
         {aba === 'resumo' && (
           <>
+            {foraDaEquipe && (
+              <Aviso nivel="info" icone="account-off-outline">
+                Este cliente não está na carteira de um vendedor ativo da sua equipe. Por isso a leitura comercial não aparece aqui.
+              </Aviso>
+            )}
             {!!aviso && (
               <Aviso nivel="impede" icone={r.bloqueado ? 'lock-outline' : 'alert-circle-outline'}>
                 {aviso}
@@ -386,7 +406,7 @@ export function ClienteScreen({ navigation, route }: Props) {
               </View>
             )}
             {/* Atalho Financeiro (docs/195): vencido e a vencer à vista, abre a aba de títulos (#447). */}
-            {cliente.credito !== undefined && atalhoFinanceiroQuery.data === true && (
+            {veCredito && atalhoFinanceiroQuery.data === true && (
               <AtalhoFinanceiro
                 atalho={atalhoFinanceiro(titulosQuery.data?.titulos, credito, hoje)}
                 onPress={() => setAba('financeiro')}
@@ -506,7 +526,7 @@ export function ClienteScreen({ navigation, route }: Props) {
 
         {aba === 'financeiro' && (
           <AbaFinanceiro
-            cliente={cliente}
+            cliente={clienteFicha}
             hoje={hoje}
             titulos={titulosQuery.data}
             carregando={titulosQuery.isLoading}
@@ -561,7 +581,13 @@ export function ClienteScreen({ navigation, route }: Props) {
                   </View>
                 )}
                 {(filtro === 'app' ? pedidosApp.length : filtro === 'erp' ? pedidosErp.length : pedidosApp.length + pedidosErp.length) === 0 && (
-                  <Text style={s.vazio}>{pedidosAppQuery.isError ? 'Sem conexão para buscar os pedidos.' : 'Nenhum pedido ainda.'}</Text>
+                  <Text style={s.vazio}>
+                    {erroDaAba(pedidosAppQuery) === 'rede' || erroDaAba(pedidosErpQuery) === 'rede'
+                      ? 'Sem conexão para buscar os pedidos.'
+                      : pedidosAppQuery.isError || pedidosErpQuery.isError
+                        ? 'Não deu para buscar os pedidos agora. Puxe para baixo para tentar de novo.'
+                        : 'Nenhum pedido ainda.'}
+                  </Text>
                 )}
               </>
             )}
@@ -631,9 +657,12 @@ export function ClienteScreen({ navigation, route }: Props) {
               <Text style={[s.botaoSecTexto, { color: cores.primariaEscura }]}>Pedido por foto</Text>
             </Pressable>
           )}
-          <Pressable style={({ pressed }) => [s.botaoSec, pressed && { opacity: 0.85 }]} onPress={acoes.registrarNaoVenda} accessibilityRole="button">
-            <Text style={s.botaoSecTexto}>Registrar não venda</Text>
-          </Pressable>
+          {/* Não venda é de quem emite pedido (a API recusa para quem só aprova, docs/206). */}
+          {acoes.emitePedido && (
+            <Pressable style={({ pressed }) => [s.botaoSec, pressed && { opacity: 0.85 }]} onPress={acoes.registrarNaoVenda} accessibilityRole="button">
+              <Text style={s.botaoSecTexto}>Registrar não venda</Text>
+            </Pressable>
+          )}
         </View>
       </View>
     </View>
