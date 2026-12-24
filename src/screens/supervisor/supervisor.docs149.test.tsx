@@ -8,6 +8,8 @@ const mockRecusar = jest.fn(async (_id: string, _motivo: string) => ({}));
 let mockInicio: unknown;
 let mockAutorizacoes: unknown[] = [];
 let mockUsuario: unknown;
+let mockSituacaoAssistente: unknown = { disponivel: false, estado: 'desligado', mensagem: null };
+const mockBuscarSituacao = jest.fn(async (_escopo?: string) => mockSituacaoAssistente);
 
 jest.mock('../../lib/api/equipeVendas', () => ({
   DIAS_CORTES: [7, 15, 30],
@@ -16,6 +18,8 @@ jest.mock('../../lib/api/equipeVendas', () => ({
   aprovarPedidoVenda: (id: string) => mockAprovar(id),
   recusarPedidoVenda: (id: string, motivo: string) => mockRecusar(id, motivo),
 }));
+// docs/198 §2: o cartão do assistente da equipe consulta a situação com escopo "equipe".
+jest.mock('../../lib/api/assistente', () => ({ buscarSituacaoAssistente: (escopo?: string) => mockBuscarSituacao(escopo) }));
 jest.mock('../../lib/network', () => ({ useEstaOnline: () => true }));
 jest.mock('../../lib/api/notificacoes', () => ({ buscarContadorNotificacoes: jest.fn(async () => 3), guardarContador: jest.fn() }));
 jest.mock('../../lib/useRecarregarAoFocar', () => ({ useRecarregarAoFocar: () => ({ atualizando: false, puxarParaAtualizar: jest.fn() }) }));
@@ -104,6 +108,19 @@ describe('Início do supervisor', () => {
     expect(t.some((x) => /Emitir pedido|Iniciar pedido/.test(x))).toBe(false);
     act(() => botao(arvore, 'Minha carteira').props.onPress());
     expect(mockNavegar).toHaveBeenCalledWith('Inicio');
+  });
+
+  it('docs/198: assistente da equipe só aparece ligado e abre com o escopo da equipe', async () => {
+    const semCartao = await montar(<InicioSupervisorScreen />);
+    expect(mockBuscarSituacao).toHaveBeenCalledWith('equipe');
+    expect(textos(semCartao)).not.toContain('Sobre a sua equipe, metas, autorizações e cortes');
+
+    mockSituacaoAssistente = { disponivel: true, escopo: 'equipe', estado: 'ok', mensagem: null, equipe: 3 };
+    const arvore = await montar(<InicioSupervisorScreen />);
+    expect(textos(arvore)).toContain('Sobre a sua equipe, metas, autorizações e cortes');
+    act(() => botao(arvore, 'O que está esperando a minha autorização?').props.onPress());
+    expect(mockNavegar).toHaveBeenCalledWith('Assistente', { escopo: 'equipe', pergunta: 'O que está esperando a minha autorização?' });
+    mockSituacaoAssistente = { disponivel: false, estado: 'desligado', mensagem: null };
   });
 
   it('quem só aprova não vê "Minha carteira"', async () => {
