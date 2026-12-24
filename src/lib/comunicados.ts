@@ -173,10 +173,11 @@ export function nomeArquivoLocal(comunicadoId: string, anexo: AnexoComunicado): 
 }
 
 /**
- * Resposta do servidor ao mandar uma ação da fila: rede/5xx/401 = tenta de novo; 404 (não é mais
+ * Resposta do servidor ao mandar uma ação da fila: rede/5xx/401/426 = tenta de novo; 404 (não é mais
  * meu, recurso desligado) ou 422 (não pede confirmação) = descarta, não adianta repetir.
  */
 export function destinoDaFalha(status: number | null): 'TENTAR_DE_NOVO' | 'DESCARTAR' {
-  if (status === null || status >= 500 || status === 401 || status === 408 || status === 429) return 'TENTAR_DE_NOVO';
+  // 426: app abaixo da versão mínima (docs/201) — guarda e manda depois de atualizar.
+  if (status === null || status >= 500 || status === 401 || status === 408 || status === 426 || status === 429) return 'TENTAR_DE_NOVO';
   return 'DESCARTAR';
 }

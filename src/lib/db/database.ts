@@ -652,6 +652,9 @@ export function ehErroTransitorio(err: unknown): boolean {
   if (ehErroDeRede(err)) return true;
   if (!(err && typeof err === 'object' && 'isAxiosError' in err)) return true;
   const status = (err as { response?: { status?: number } }).response?.status;
+  // 426 = app abaixo da versão mínima (docs/201): não é recusa do que foi enviado. Fica na fila e vai
+  // depois de atualizar; tratar como recusa marcaria visita/registro/pedido como ERRO.
+  if (status === 426) return true;
   return typeof status === 'number' && status >= 500;
 }
 

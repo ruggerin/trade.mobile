@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BotaoNotificacoes } from '../components/BotaoNotificacoes';
 import { BotaoVoltarInicio } from '../components/BotaoVoltarInicio';
 import { FaixaAtualizacao } from '../components/FaixaAtualizacao';
+import { FaixaVersaoMinima } from '../components/FaixaVersaoMinima';
 import { OfertaBiometriaModal } from '../components/OfertaBiometriaModal';
 import { PermissaoRastreamentoModal } from '../components/PermissaoRastreamentoModal';
 import { AvisoRastreamento, BloqueioRastreamento } from '../components/RastreamentoExigencia';
@@ -234,6 +235,8 @@ export function MainTabs() {
     />
     {/* docs/112 — update OTA baixado: um toque aplica, sem "Forçar parada". Some durante visita. */}
     <FaixaAtualizacao />
+    {/* docs/201 — abaixo da última versão mínima conhecida, sem internet: só avisa, nunca trava. */}
+    <FaixaVersaoMinima />
     <RastreamentoContext.Provider value={rastreamento}>
     <Tab.Navigator
       // Modo vendas: sem barra de abas — a home do vendedor leva a tudo (as rotas continuam, para o

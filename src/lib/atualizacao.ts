@@ -58,3 +58,13 @@ export function identificacaoDoUpdate(): string | null {
   if (Updates.isEmbeddedLaunch || !Updates.updateId) return 'embutido';
   return Updates.updateId.slice(0, 8);
 }
+
+/**
+ * Runtime do código nativo (runtimeVersion "fingerprint" do expo-updates, docs/107): só update OTA
+ * do mesmo runtime chega a este APK. Vai no cabeçalho X-App-Runtime (docs/201) para o suporte ver
+ * quem está num APK que nenhum OTA alcança. Nada no Expo Go / dev.
+ */
+export function runtimeDoApp(): string | null {
+  if (!Updates.isEnabled) return null;
+  return Updates.runtimeVersion ? Updates.runtimeVersion.slice(0, 64) : null;
+}
