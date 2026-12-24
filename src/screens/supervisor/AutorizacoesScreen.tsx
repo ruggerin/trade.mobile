@@ -15,6 +15,8 @@ import { cores, espaco, raio, tipografia } from '../../theme';
 import { AvisoSemInternet, EstadoVazio, TopoSupervisor } from './comum';
 import { FalarComVendedor } from '../../components/FalarComVendedor';
 import { textoDaFalha } from '../../lib/api/rotaAusente';
+import { buscarLeituraSupervisorHabilitada, CHAVE_LEITURA_SUPERVISOR } from '../../lib/api/leituraCliente';
+import { lojaParaFicha } from '../../components/inicio/BlocoDoTrade';
 
 type Decisao = { tipo: 'aprovar' } | { tipo: 'recusar'; motivo: string };
 
@@ -47,6 +49,20 @@ export function AutorizacoesScreen() {
   const pendentesDeEnvio = useRef<Record<string, Decisao>>({});
   // Nome do cliente de cada decisão, para o aviso de falha depois de sair da tela.
   const clientes = useRef<Record<string, string>>({});
+  // Leitura comercial do cliente para o supervisor (docs/203): "Ver leitura do cliente" abre a ficha.
+  const leituraSupervisor = useQuery({ queryKey: ['parametro', CHAVE_LEITURA_SUPERVISOR], queryFn: buscarLeituraSupervisorHabilitada, staleTime: 5 * 60_000, retry: false });
+  const [abrindoCliente, setAbrindoCliente] = useState<string | null>(null);
+  async function abrirCliente(id: string) {
+    if (abrindoCliente) return;
+    setAbrindoCliente(id);
+    try {
+      const loja = await lojaParaFicha(id);
+      if (loja) navigation.navigate('Cliente', { cliente: loja });
+      else Alert.alert('Cliente fora do celular', 'Não deu para abrir este cliente agora. Confira a internet e tente de novo.');
+    } finally {
+      setAbrindoCliente(null);
+    }
+  }
 
   useLayoutEffect(() => navigation.setOptions({ headerShown: false }), [navigation]);
 
@@ -152,6 +168,8 @@ export function AutorizacoesScreen() {
             agora={agora}
             online={online}
             onVer={() => navigation.navigate('AcompanhamentoPedido', { pedidoId: a.id })}
+            onVerCliente={leituraSupervisor.data === true && a.cliente.id ? () => void abrirCliente(a.cliente.id!) : undefined}
+            abrindoCliente={abrindoCliente === a.cliente.id}
             onAprovar={() => decidir(a.id, { tipo: 'aprovar' })}
             onRecusar={() => mudar(a.id, { fase: 'recusando', escolhido: null, observacao: '' })}
             onMudarRecusa={(e) => mudar(a.id, e)}
@@ -183,6 +201,9 @@ function CartaoAutorizacao(p: {
   agora: number;
   online: boolean;
   onVer: () => void;
+  /** docs/203: só com a leitura do supervisor ligada e o cliente com id. */
+  onVerCliente?: () => void;
+  abrindoCliente?: boolean;
   onAprovar: () => void;
   onRecusar: () => void;
   onMudarRecusa: (e: Estado) => void;
@@ -215,6 +236,11 @@ function CartaoAutorizacao(p: {
         {a.vendedor.nome ?? 'Vendedor'}
         {a.numero ? ` · Pedido ${a.numero}` : ''} · {a.itens} {a.itens === 1 ? 'item' : 'itens'}
       </Text>
+      {!!p.onVerCliente && (
+        <Pressable onPress={p.onVerCliente} disabled={p.abrindoCliente} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Ver leitura do cliente ${a.cliente.fantasia ?? ''}`.trim()}>
+          <Text style={s.verCliente}>{p.abrindoCliente ? 'Abrindo o cliente…' : 'Ver leitura do cliente ›'}</Text>
+        </Pressable>
+      )}
 
       {a.motivos.map((m) =>
         m.tipo === 'PRECO_ABAIXO_MINIMO' ? (
@@ -368,6 +394,7 @@ const s = StyleSheet.create({
   fim: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: espaco.sm, padding: espaco.md, borderRadius: raio.md },
   fimTexto: { flex: 1, fontSize: 13, fontWeight: '700' },
   desfazer: { fontSize: 13.5, fontWeight: '800', color: cores.primaria },
+  verCliente: { fontSize: 13.5, fontWeight: '700', color: cores.primaria },
   vazio: { ...tipografia.corpoSecundario, color: cores.textoSecundario, padding: espaco.lg },
   nota: { ...tipografia.corpoSecundario, fontSize: 12, color: cores.textoSecundario, paddingHorizontal: 2 },
 });

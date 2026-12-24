@@ -21,6 +21,9 @@ jest.mock('../../lib/api/equipeVendas', () => ({
 // docs/198 §2: o cartão do assistente da equipe consulta a situação com escopo "equipe".
 jest.mock('../../lib/api/assistente', () => ({ buscarSituacaoAssistente: (escopo?: string) => mockBuscarSituacao(escopo) }));
 jest.mock('../../lib/network', () => ({ useEstaOnline: () => true }));
+// docs/203: a leitura do supervisor fica desligada aqui (o link "Ver leitura do cliente" tem teste próprio).
+jest.mock('../../lib/api/leituraCliente', () => ({ CHAVE_LEITURA_SUPERVISOR: 'CLIENTE_LEITURA_COMERCIAL_SUPERVISOR', buscarLeituraSupervisorHabilitada: jest.fn(async () => false) }));
+jest.mock('../../components/inicio/BlocoDoTrade', () => ({ lojaParaFicha: jest.fn(async () => null) }));
 jest.mock('../../lib/api/notificacoes', () => ({ buscarContadorNotificacoes: jest.fn(async () => 3), guardarContador: jest.fn() }));
 jest.mock('../../lib/useRecarregarAoFocar', () => ({ useRecarregarAoFocar: () => ({ atualizando: false, puxarParaAtualizar: jest.fn() }) }));
 jest.mock('../../lib/auth/AuthContext', () => ({ useAuth: () => ({ usuario: mockUsuario }) }));

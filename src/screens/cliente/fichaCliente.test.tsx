@@ -12,6 +12,7 @@ let mockPermissoes = ['pedidos_venda.criar', 'pedidos_venda.modo_vendedor'];
 const mockMix = jest.fn();
 const mockOcorrencias = jest.fn();
 let mockLeituraLigada = false;
+let mockLeituraSupervisorLigada = false;
 const mockLeitura = jest.fn();
 
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
@@ -49,7 +50,9 @@ jest.mock('../../lib/api/fichaCliente', () => ({
 }));
 jest.mock('../../lib/api/leituraCliente', () => ({
   CHAVE_LEITURA_CLIENTE: 'CLIENTE_LEITURA_COMERCIAL_APP',
+  CHAVE_LEITURA_SUPERVISOR: 'CLIENTE_LEITURA_COMERCIAL_SUPERVISOR',
   buscarLeituraClienteHabilitada: jest.fn(async () => mockLeituraLigada),
+  buscarLeituraSupervisorHabilitada: jest.fn(async () => mockLeituraSupervisorLigada),
   buscarLeituraCliente: (...a: unknown[]) => mockLeitura(...a),
 }));
 jest.mock('../../lib/api/condicoesPagamento', () => ({ buscarCondicoesPagamento: jest.fn(async () => ({ planos_pagamento: [], cobrancas: [], filiais: [] })) }));
@@ -117,6 +120,7 @@ beforeEach(() => {
   mockTrade = true;
   mockPermissoes = ['pedidos_venda.criar', 'pedidos_venda.modo_vendedor'];
   mockLeituraLigada = false;
+  mockLeituraSupervisorLigada = false;
   mockLeitura.mockReset();
   mockMix.mockResolvedValue({
     sortimento_total: 4,
@@ -561,6 +565,65 @@ describe('ficha do cliente', () => {
         mais[0].props.onPress();
       });
       expect(mockNavigate).toHaveBeenLastCalledWith('PedidoVenda', expect.objectContaining({ pontoVenda: { id: 'pdv-1', fantasia: CLIENTE.fantasia } }));
+    });
+
+    // docs/203: o supervisor (aprova pedido) vê a mesma leitura no cliente de um RCA da equipe.
+    describe('leitura do supervisor (docs/203)', () => {
+      const DO_SUPERVISOR = { ...LEITURA, vendedores_responsaveis: ['Ana Souza'] };
+
+      it('parâmetro do supervisor desligado: quem só aprova não chama a leitura, como antes', async () => {
+        mockPermissoes = ['pedidos_venda.aprovar', 'pedidos_venda.modo_vendedor'];
+        mockLeituraLigada = true;
+        await abrirFicha();
+        expect(mockLeitura).not.toHaveBeenCalled();
+        expect(textos().some((x) => x.startsWith('Carteira de'))).toBe(false);
+        expect(textos().some((x) => x.startsWith('Comprado no ano'))).toBe(false);
+      });
+
+      it('ligado: o supervisor vê a leitura com o vendedor responsável no topo, sem montar pedido', async () => {
+        mockPermissoes = ['pedidos_venda.aprovar', 'pedidos_venda.modo_vendedor'];
+        mockLeituraSupervisorLigada = true;
+        mockLeitura.mockResolvedValue(DO_SUPERVISOR);
+        await abrirFicha();
+        expect(mockLeitura).toHaveBeenCalledWith('pdv-1');
+        const t = textos();
+        expect(t).toContain('Carteira de Ana Souza');
+        expect(t).toContain('Comprado no ano (2026)');
+        expect(t).toContain('Evolução das compras');
+        expect(t).toContain('Promotor esteve há 3 dias · 2 rupturas abertas');
+        expect(t).not.toContain('Montar pedido sugerido');
+        // O nome vem no topo, antes da grade.
+        expect(t.indexOf('Carteira de Ana Souza')).toBeLessThan(t.indexOf('Comprado no ano (2026)'));
+      });
+
+      it('supervisor que também vende: no cliente da equipe não oferece "Montar pedido sugerido"', async () => {
+        mockPermissoes = ['pedidos_venda.criar', 'pedidos_venda.aprovar', 'pedidos_venda.modo_vendedor'];
+        mockLeituraSupervisorLigada = true;
+        mockLeitura.mockResolvedValue(DO_SUPERVISOR);
+        mockOcorrencias.mockResolvedValue({ ocorrencias: [rupturaDe(OLEO)], dias: 30, ciente_disponivel: false });
+        await abrirFicha();
+        expect(textos()).toContain('Oportunidades neste cliente');
+        expect(textos()).not.toContain('Montar pedido sugerido');
+      });
+
+      it('cliente fora da equipe (404): a ficha fica como antes, sem leitura', async () => {
+        mockPermissoes = ['pedidos_venda.aprovar', 'pedidos_venda.modo_vendedor'];
+        mockLeituraSupervisorLigada = true;
+        mockLeitura.mockRejectedValue(Object.assign(new Error('404'), { isAxiosError: true, response: { status: 404 } }));
+        await abrirFicha();
+        expect(mockLeitura).toHaveBeenCalled();
+        expect(textos().some((x) => x.startsWith('Carteira de'))).toBe(false);
+        expect(textos().some((x) => x.startsWith('Comprado no ano'))).toBe(false);
+      });
+
+      it('vendedor (sem aprovar) com o parâmetro do supervisor ligado: igual a antes, sem nome no topo', async () => {
+        mockLeituraLigada = true;
+        mockLeituraSupervisorLigada = true;
+        mockLeitura.mockResolvedValue(LEITURA);
+        await abrirFicha();
+        expect(textos()).toContain('Comprado no ano (2026)');
+        expect(textos().some((x) => x.startsWith('Carteira de'))).toBe(false);
+      });
     });
   });
 });
