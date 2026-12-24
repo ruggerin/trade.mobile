@@ -1,21 +1,81 @@
-import { useEffect } from 'react';
-import { Image, Pressable, StyleSheet, View } from 'react-native';
+import * as Updates from 'expo-updates';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Image, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../components/base/Texto';
+import { atualizacaoDisponivelNoBuild, baixarAtualizacaoSeHouver } from '../lib/atualizacao';
 import { useAuth } from '../lib/auth/AuthContext';
+import { contarPendenciasEnvio } from '../lib/filaEnvio';
+import { VERSAO_APP } from '../lib/versao';
+import { tentarAtualizarPorOta, useVersaoMinima } from '../lib/versaoMinima';
 import { cores, espaco, raio, tipografia } from '../theme';
 
 // Telas que seguram o app antes das abas (docs/67): versão abaixo da mínima (426) e sessão
 // esperando a biometria do aparelho.
 
+/**
+ * "Atualize o Horus" (docs/67 Fase 2, docs/201). A API disse que esta versão está abaixo da mínima.
+ * Primeiro tenta o OTA sozinho (baixa e recarrega: a tela já parou tudo, não há visita nem formulário
+ * para perder). Sem OTA para este APK (instalação antiga, de outro runtime), sobra a instrução de
+ * reinstalar. Nada local é apagado: a fila de envio continua guardada e vai depois de atualizar.
+ */
 export function AtualizarAppScreen() {
+  const { usuario } = useAuth();
+  const { minima, motivo } = useVersaoMinima();
+  const [etapa, setEtapa] = useState<'PROCURANDO' | 'RECARREGANDO' | 'INSTRUCAO'>('PROCURANDO');
+  const [pendentes, setPendentes] = useState<number | null>(null);
+
+  async function tentar() {
+    setEtapa('PROCURANDO');
+    const resultado = await tentarAtualizarPorOta({
+      otaNoBuild: atualizacaoDisponivelNoBuild,
+      baixarOta: baixarAtualizacaoSeHouver,
+      recarregar: () => Updates.reloadAsync(),
+    });
+    setEtapa(resultado === 'RECARREGANDO' ? 'RECARREGANDO' : 'INSTRUCAO');
+  }
+
+  useEffect(() => {
+    void tentar();
+  }, []);
+
+  useEffect(() => {
+    if (!usuario) return;
+    void contarPendenciasEnvio(usuario.id).then(setPendentes).catch(() => setPendentes(null));
+  }, [usuario?.id]);
+
   return (
     <View style={styles.container}>
       <Image source={require('../../assets/horus-logo.png')} style={styles.logo} resizeMode="contain" />
       <Text style={styles.titulo}>Atualize o Horus</Text>
-      <Text style={styles.texto}>
-        Esta versão do app não é mais aceita. Atualize pela loja de aplicativos (ou peça o link ao seu gestor) para
-        continuar.
-      </Text>
+      {etapa === 'INSTRUCAO' ? (
+        <>
+          <Text style={styles.texto}>
+            {motivo ?? 'Esta versão do app não é mais aceita.'}
+            {minima ? ` Versão mínima: ${minima}. Este celular está com a ${VERSAO_APP}.` : ''}
+          </Text>
+          <Text style={styles.texto}>
+            Instale a versão nova pelo link que o seu gestor enviou (ou pela loja de aplicativos) e entre de novo. Não
+            precisa desinstalar antes.
+          </Text>
+          <View style={styles.caixaGuardado}>
+            <Text style={styles.textoGuardado}>
+              {pendentes
+                ? `${pendentes === 1 ? '1 visita está guardada' : `${pendentes} visitas estão guardadas`} neste celular. Nada foi apagado: o envio continua depois de atualizar.`
+                : 'Nada do que está guardado neste celular foi apagado: o que faltar enviar vai depois de atualizar.'}
+            </Text>
+          </View>
+          <Pressable style={({ pressed }) => [styles.botao, pressed && styles.pressionado]} onPress={() => void tentar()}>
+            <Text style={styles.botaoTexto}>Procurar atualização de novo</Text>
+          </Pressable>
+        </>
+      ) : (
+        <>
+          <ActivityIndicator size="large" color={cores.primaria} style={styles.carregando} />
+          <Text style={styles.texto}>
+            {etapa === 'RECARREGANDO' ? 'Atualização baixada. Abrindo a versão nova...' : 'Procurando a atualização...'}
+          </Text>
+        </>
+      )}
     </View>
   );
 }
@@ -89,6 +149,23 @@ const styles = StyleSheet.create({
   },
   link: {
     marginTop: espaco.lg,
+  },
+  carregando: {
+    marginBottom: espaco.lg,
+  },
+  caixaGuardado: {
+    alignSelf: 'stretch',
+    backgroundColor: cores.fundo,
+    borderColor: cores.borda,
+    borderWidth: 1,
+    borderRadius: raio.md,
+    padding: espaco.md,
+    marginBottom: espaco.xl,
+  },
+  textoGuardado: {
+    fontSize: 14,
+    color: cores.texto,
+    textAlign: 'center',
   },
   linkTexto: {
     color: cores.primaria,
