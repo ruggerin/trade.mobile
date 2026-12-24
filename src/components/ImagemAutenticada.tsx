@@ -5,6 +5,7 @@ import { ActivityIndicator, Image, StyleSheet, View, type ImageStyle, type Style
 import { useAuth } from '../lib/auth/AuthContext';
 import { headersAutenticados } from '../lib/seguranca/chaveAparelho';
 import { cores } from '../theme';
+import { Text } from './base/Texto';
 
 /**
  * Foto que pode vir de um caminho local (já copiado pro armazenamento persistente do app — ver
@@ -14,6 +15,13 @@ import { cores } from '../theme';
  * então baixa pra um arquivo local com o header certo primeiro, e mostra esse arquivo. Cacheia
  * por URL (não rebaixa se já tiver).
  */
+/** A rota de foto de evidência responde 410 quando a retenção LGPD apagou o arquivo (docs/200 §3). */
+export class FotoExpurgadaErro extends Error {
+  constructor() {
+    super('Foto expurgada');
+  }
+}
+
 export function ImagemAutenticada({
   uri,
   style,
@@ -29,7 +37,8 @@ export function ImagemAutenticada({
   const query = useQuery({
     queryKey: ['imagem-autenticada', uri],
     enabled: remota && !!token,
-    retry: 1,
+    // Expurgada não volta: não adianta tentar de novo.
+    retry: (falhas, erro) => !(erro instanceof FotoExpurgadaErro) && falhas < 1,
     staleTime: 5 * 60_000,
     queryFn: async () => {
       const nomeArquivo = uri.replace(/[^a-zA-Z0-9]/g, '_').slice(-100);
@@ -40,6 +49,7 @@ export function ImagemAutenticada({
       const r = await FileSystem.downloadAsync(uri, destino, { headers: await headersAutenticados(uri, token!) });
       if (r.status !== 200) {
         await FileSystem.deleteAsync(destino, { idempotent: true }).catch(() => {});
+        if (r.status === 410) throw new FotoExpurgadaErro();
         throw new Error(`HTTP ${r.status}`);
       }
       return r.uri;
@@ -52,6 +62,18 @@ export function ImagemAutenticada({
     return (
       <View style={[styles.estado, style]}>
         <ActivityIndicator color={cores.primaria} size="small" />
+      </View>
+    );
+  }
+
+  // LGPD: o registro continua, só o arquivo foi apagado pela retenção da empresa.
+  if (remota && query.error instanceof FotoExpurgadaErro) {
+    return (
+      <View style={[styles.estado, style]} accessibilityLabel="Foto expurgada pela retenção de dados (LGPD)">
+        <MaterialCommunityIcons name="image-off-outline" size={22} color={cores.textoTerciario} />
+        <Text style={styles.expurgada} numberOfLines={2}>
+          Foto expurgada
+        </Text>
       </View>
     );
   }
@@ -77,5 +99,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: cores.borda,
+  },
+  expurgada: {
+    marginTop: 2,
+    fontSize: 10,
+    textAlign: 'center',
+    color: cores.textoTerciario,
   },
 });
