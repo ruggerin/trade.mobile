@@ -58,11 +58,7 @@ export function AtualizarAppScreen() {
             precisa desinstalar antes.
           </Text>
           <View style={styles.caixaGuardado}>
-            <Text style={styles.textoGuardado}>
-              {pendentes
-                ? `${pendentes === 1 ? '1 visita está guardada' : `${pendentes} visitas estão guardadas`} neste celular. Nada foi apagado: o envio continua depois de atualizar.`
-                : 'Nada do que está guardado neste celular foi apagado: o que faltar enviar vai depois de atualizar.'}
-            </Text>
+            <Text style={styles.textoGuardado}>{textoGuardadoNoCelular(pendentes)}</Text>
           </View>
           <Pressable style={({ pressed }) => [styles.botao, pressed && styles.pressionado]} onPress={() => void tentar()}>
             <Text style={styles.botaoTexto}>Procurar atualização de novo</Text>
@@ -78,6 +74,17 @@ export function AtualizarAppScreen() {
       )}
     </View>
   );
+}
+
+/**
+ * Quanto está guardado para enviar. contarPendenciasEnvio soma tudo da fila (visitas, pedidos, não
+ * vendas, clientes novos, correções de localização, comunicados, notificações, material, movimentos e
+ * reposições): o texto fala em "itens para enviar", não em visitas.
+ */
+export function textoGuardadoNoCelular(pendentes: number | null): string {
+  if (!pendentes) return 'Nada do que está guardado neste celular foi apagado: o que faltar enviar vai depois de atualizar.';
+  const quanto = pendentes === 1 ? '1 item para enviar está guardado' : `${pendentes} itens para enviar estão guardados`;
+  return `${quanto} neste celular (visitas, pedidos e outros registros). Nada foi apagado: o envio continua depois de atualizar.`;
 }
 
 export function DesbloqueioScreen() {

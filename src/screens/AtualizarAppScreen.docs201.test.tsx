@@ -22,7 +22,7 @@ jest.mock('../lib/versaoMinima', () => ({
   useVersaoMinima: () => ({ minima: '1.5.0', confirmadaOnline: true, motivo: 'Esta versão do app não é mais aceita.' }),
 }));
 
-import { AtualizarAppScreen } from './BloqueioScreen';
+import { AtualizarAppScreen, textoGuardadoNoCelular } from './BloqueioScreen';
 
 jest.setTimeout(60_000);
 
@@ -64,8 +64,20 @@ it('sem OTA (APK antigo): motivo, versões, instrução e a fila guardada', asyn
   expect(t).toContain('Esta versão do app não é mais aceita.');
   expect(t).toContain('Versão mínima: 1.5.0');
   expect(t).toContain('1.4.0');
-  expect(t).toContain('2 visitas estão guardadas neste celular. Nada foi apagado');
+  expect(t).toContain('2 itens para enviar estão guardados neste celular');
+  expect(t).toContain('Nada foi apagado');
+  // A contagem soma pedidos, não vendas, comunicados etc.: o texto não pode dizer "visitas".
+  expect(t).not.toContain('visitas estão guardadas');
   expect(mockContar).toHaveBeenCalledWith('u1');
+});
+
+it('texto do que está guardado não chama de visita o que é pedido ou outro registro', () => {
+  // Ex.: 0 visitas e 3 pedidos na fila: contarPendenciasEnvio devolve 3.
+  expect(textoGuardadoNoCelular(3)).toMatch(/^3 itens para enviar estão guardados neste celular/);
+  expect(textoGuardadoNoCelular(1)).toMatch(/^1 item para enviar está guardado/);
+  expect(textoGuardadoNoCelular(0)).toContain('Nada do que está guardado');
+  expect(textoGuardadoNoCelular(null)).toContain('Nada do que está guardado');
+  expect(textoGuardadoNoCelular(3)).not.toMatch(/visitas? (está|estão) guardad/);
 });
 
 it('build sem expo-updates: vai direto para a instrução', async () => {
